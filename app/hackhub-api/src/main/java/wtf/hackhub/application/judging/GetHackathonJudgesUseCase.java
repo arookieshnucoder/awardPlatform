@@ -10,6 +10,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * 读取活动的手动评委分配，并补充账号的展示资料。
+ */
 @Service
 public class GetHackathonJudgesUseCase {
 
@@ -21,6 +24,12 @@ public class GetHackathonJudgesUseCase {
 		this.profileRepository = profileRepository;
 	}
 
+	/**
+	 * 查询指定活动的所有手动评委。
+	 *
+	 * @param hackathonId 活动 ID
+	 * @return 包含评委身份及邀请信息的列表
+	 */
 	@Transactional(readOnly = true)
 	public List<JudgeEntry> execute(UUID hackathonId) {
 		return judgeRepository.findAllByHackathonId(hackathonId).stream().map(judge -> {
@@ -32,6 +41,17 @@ public class GetHackathonJudgesUseCase {
 		}).toList();
 	}
 
+	/**
+	 * 一条手动评委分配及对应账号资料。
+	 *
+	 * @param id 评委分配记录 ID
+	 * @param hackathonId 活动 ID
+	 * @param userId 评委账号 ID
+	 * @param name 显示名称
+	 * @param email 评委账号邮箱，可为空
+	 * @param invitedBy 发出邀请的账号 ID
+	 * @param invitedAt 分配评委的时间
+	 */
 	public record JudgeEntry(UUID id, UUID hackathonId, UUID userId, String name, String email, UUID invitedBy,
 			Instant invitedAt) {
 	}

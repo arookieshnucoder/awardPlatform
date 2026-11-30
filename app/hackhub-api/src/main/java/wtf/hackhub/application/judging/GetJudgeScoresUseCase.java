@@ -23,6 +23,9 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+/**
+ * 查询委员会评分明细，并为活动生成委员会分、通用分及票数汇总。
+ */
 @Service
 public class GetJudgeScoresUseCase {
 
@@ -44,6 +47,14 @@ public class GetJudgeScoresUseCase {
 		this.criteriaRepository = criteriaRepository;
 	}
 
+	/**
+	 * 查询活动的评分明细，按调用人管理权限选择查看范围。
+	 *
+	 * @param hackathonId 活动 ID
+	 * @param requestingUserId 发起请求的账号 ID
+	 * @param isManager 调用人是否可查看整个活动的分数
+	 * @return 全活动评分或请求人本人的评分明细
+	 */
 	@Transactional(readOnly = true)
 	public List<JudgeScore> getScoresForHackathon(UUID hackathonId, UUID requestingUserId, boolean isManager) {
 		if (isManager) {
@@ -52,6 +63,12 @@ public class GetJudgeScoresUseCase {
 		return judgeScoreRepository.findAllByHackathonIdAndJudgeId(hackathonId, requestingUserId);
 	}
 
+	/**
+	 * 批量查出提名、委员会分数、通用评分及指标配置，按活动模式生成排行榜摘要。
+	 *
+	 * @param hackathonId 活动 ID
+	 * @return 按通用汇总分排序的逐条提名摘要
+	 */
 	@Transactional(readOnly = true)
 	public List<ScoreSummary> getSummary(UUID hackathonId) {
 		Hackathon hackathon = hackathonRepository.findById(hackathonId)
@@ -117,16 +134,38 @@ public class GetJudgeScoresUseCase {
 		return ranked;
 	}
 
+	/**
+	 * 统计对当前全部指标都提交过评分的评委。
+	 *
+	 * @param scores 本次处理的指标评分明细
+	 * @param criteria 当前活动的评分指标集合
+	 * @return 完成全部指标的不同评委人数
+	 */
 	static int completedJudgeCount(List<JudgeScore> scores, List<VotingCriteria> criteria) {
 		var byJudge = scores.stream().collect(Collectors.groupingBy(JudgeScore::getJudgeId));
 		return (int) byJudge.values().stream().filter(judgeScores -> criteria.stream().allMatch(c ->
 				judgeScores.stream().anyMatch(s -> c.getId().equals(s.getCriterionId())))).count();
 	}
 
+	/**
+	 * 使用活动配置权重汇总委员会评分。
+	 *
+	 * @param scores 本次处理的指标评分明细
+	 * @param criteria 当前活动的评分指标集合
+	 * @return 完成评委评分的平均加权分
+	 */
 	static BigDecimal weightedPanelScore(List<JudgeScore> scores, List<VotingCriteria> criteria) {
 		return weightedPanelScore(scores, criteria, null);
 	}
 
+	/**
+	 * 按适用权重计算每位完整评分评委的加权分，再取平均值。
+	 *
+	 * @param scores 本次处理的指标评分明细
+	 * @param criteria 当前活动的评分指标集合
+	 * @param idea 用于选择 BD 赛道权重的提名实体，可为空
+	 * @return 保留两位小数的委员会分数
+	 */
 	static BigDecimal weightedPanelScore(List<JudgeScore> scores, List<VotingCriteria> criteria, Idea idea) {
 		if (criteria.isEmpty()) {
 			return BigDecimal.valueOf(scores.stream().mapToInt(JudgeScore::getScore).average().orElse(0))
@@ -149,6 +188,21 @@ public class GetJudgeScoresUseCase {
 		return completed == 0 ? BigDecimal.ZERO : total.divide(BigDecimal.valueOf(completed), 2, RoundingMode.HALF_UP);
 	}
 
+	/**
+	 * 单条提名的评分汇总，分别保留委员会结果、通用评分及独立的员工票数。
+	 *
+	 * @param ideaId 提名 ID
+	 * @param ideaTitle 提名标题
+	 * @param panelScore 委员会评分的平均加权分，可为空
+	 * @param communityScore 通用评分的加权分
+	 * @param blendedScore 按活动评分模式选用或合成的分数
+	 * @param communityVoterCount 通用评分的去重评分人数
+	 * @param teamId 关联的团队 ID，可为空
+	 * @param teamName 团队名称，可为空
+	 * @param rank 通用汇总名次，无分数时为 0
+	 * @param judgeCount 完成全部指标的评委人数
+	 * @param voteCount 员工投票总数
+	 */
 	public record ScoreSummary(UUID ideaId, String ideaTitle, BigDecimal panelScore, BigDecimal communityScore,
 			BigDecimal blendedScore, int communityVoterCount, UUID teamId, String teamName, int rank, int judgeCount, int voteCount) {
 	}

@@ -12,6 +12,9 @@ import wtf.hackhub.infrastructure.persistence.auth.ProfileRepository;
 import java.util.UUID;
 import java.util.Locale;
 
+/**
+ * 通过企业 SSO 的租户及对象 ID 绑定平台账号，为 BD 审批目录保留已验证邮箱。
+ */
 @Service
 @ConditionalOnProperty(name = "app.sso.enabled", havingValue = "true")
 public class SsoLoginUseCase {
@@ -26,11 +29,31 @@ public class SsoLoginUseCase {
 		this.login = login;
 	}
 
+	/**
+	 * 处理不附带部门字段的已认证 SSO 身份。
+	 *
+	 * @param tenantId 企业 SSO 租户 ID
+	 * @param objectId 企业租户内稳定的账号对象 ID
+	 * @param email 企业 SSO 返回的邮箱
+	 * @param name 显示名称
+	 * @return 平台登录会话的令牌对
+	 */
 	@Transactional
 	public LoginUseCase.TokenPair execute(UUID tenantId, UUID objectId, String email, String name) {
 		return execute(tenantId, objectId, email, name, null);
 	}
 
+	/**
+	 * 按租户和对象 ID 查找账号。已绑定账号同步目录属性，首次使用时创建账号和绑定。
+	 *
+	 * @param tenantId 企业 SSO 租户 ID
+	 * @param objectId 企业租户内稳定的账号对象 ID
+	 * @param email 企业 SSO 返回的邮箱
+	 * @param name 企业 SSO 返回的姓名
+	 * @param department 企业 SSO 返回的部门，可为空
+	 * @return 平台登录会话的令牌对
+	 * @throws OAuth2AuthenticationException SSO 资料无效或邮箱对应的账号尚未完成绑定时
+	 */
 	@Transactional
 	public LoginUseCase.TokenPair execute(UUID tenantId, UUID objectId, String email, String name, String department) {
 		var matches = jdbc.query("SELECT profile_id FROM sso_identities WHERE tenant_id = ? AND object_id = ?",
@@ -60,6 +83,12 @@ public class SsoLoginUseCase {
 		return login.issueForAuthenticatedProfile(profile);
 	}
 
+	/**
+	 * 校验并规范化 SSO 邮箱，供员工身份匹配。
+	 *
+	 * @param email 企业 SSO 返回的邮箱
+	 * @return 小写的合法邮箱，输入未通过校验时为空
+	 */
 	private static String verifiedEmail(String email) {
 		return email != null && email.length() <= 255 && email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
 				? email.toLowerCase(Locale.ROOT) : null;

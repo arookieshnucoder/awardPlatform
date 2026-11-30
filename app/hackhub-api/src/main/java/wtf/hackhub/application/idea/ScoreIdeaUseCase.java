@@ -13,6 +13,9 @@ import java.math.BigDecimal;
 import java.util.Locale;
 import java.util.UUID;
 
+/**
+ * 处理兼容的通用逐指标评分，同时维护提名上的通用评分汇总值。
+ */
 @Service
 public class ScoreIdeaUseCase {
 
@@ -27,6 +30,15 @@ public class ScoreIdeaUseCase {
 		this.criteriaRepository = criteriaRepository;
 	}
 
+	/**
+	 * 保存当前用户在同一提名和指标上的评分，并重新计算通用加权分和去重人数。
+	 *
+	 * @param ideaId 提名 ID
+	 * @param userId 通用评分人的账号 ID
+	 * @param criteriaId 评分指标 ID
+	 * @param score 提交的指标分数
+	 * @return 保存后的通用评分实体
+	 */
 	@Transactional
 	public IdeaScore execute(UUID ideaId, UUID userId, UUID criteriaId, int score) {
 		Idea idea = ideaRepository.findById(ideaId)

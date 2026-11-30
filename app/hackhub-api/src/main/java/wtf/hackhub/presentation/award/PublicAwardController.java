@@ -23,6 +23,7 @@ import java.util.UUID;
 /**
  * Read-only website data; private campaigns, drafts and review scores remain
  * protected.
+ * 公开活动和提名展示的只读 HTTP 入口。
  */
 @RestController
 @RequestMapping("/api/v1/public/awards")
@@ -43,6 +44,12 @@ public class PublicAwardController {
 		this.mapper = mapper;
 	}
 
+	/**
+	 * 分页查询公开且已离开草稿状态的活动。
+	 *
+	 * @param pageable 分页参数
+	 * @return 公开活动摘要分页
+	 */
 	@GetMapping
 	public Page<AwardSummary> list(Pageable pageable) {
 		return awards
@@ -51,6 +58,13 @@ public class PublicAwardController {
 				.map(h -> new AwardSummary(h.getId(), h.getTitle(), h.getStatus().name().toLowerCase()));
 	}
 
+	/**
+	 * 列出可公开展示的活动提名，按审批和草稿状态筛选。
+	 *
+	 * @param id 公开活动 ID
+	 * @param pageable 分页参数
+	 * @return 公开提名摘要分页
+	 */
 	@GetMapping("/{id}/nominations")
 	public Page<Nomination> nominations(@PathVariable UUID id, Pageable pageable) {
 		var award = awards.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -60,6 +74,12 @@ public class PublicAwardController {
 				.map(this::nomination);
 	}
 
+	/**
+	 * 把提名实体转换为公开卡片数据，并兼容历史姓名及图片引用。
+	 *
+	 * @param idea 提名实体
+	 * @return 可公开展示的提名摘要
+	 */
 	private Nomination nomination(Idea idea) {
 		String name = idea.getTitle();
 		String orgCode = "";
@@ -96,8 +116,35 @@ public class PublicAwardController {
 				idea.getRepositoryUrl(), idea.getDemoUrl(), idea.getTeamId() == null ? "individual" : "team");
 	}
 
+	/**
+	 * 公开活动列表的一条摘要。
+	 *
+	 * @param id 活动 ID
+	 * @param title 活动标题
+	 * @param status 活动状态
+	 */
 	public record AwardSummary(UUID id, String title, String status) {
 	}
+	/**
+	 * 未登录访问的提名卡片模型，包含可公开展示的内容和票数。
+	 *
+	 * @param id 提名 ID
+	 * @param title 提名标题
+	 * @param description 提名说明文本
+	 * @param hackathon_id 活动 ID
+	 * @param nominee_name 被提名人显示名
+	 * @param nominee_org_code 被提名人部门代码
+	 * @param category 提名赛道名称
+	 * @param technologies 提名标签
+	 * @param images 公开展示用的图片链接
+	 * @param votes 员工投票总数
+	 * @param status 通用提交状态
+	 * @param created_at 创建时间
+	 * @param submission_date 最近更新时间
+	 * @param github_url 可选的源码仓库地址
+	 * @param demo_url 可选的演示地址
+	 * @param nomination_type individual 或 team
+	 */
 	public record Nomination(UUID id, String title, String description, UUID hackathon_id, String nominee_name,
 			String nominee_org_code, String category, List<String> technologies, List<String> images, int votes,
 			String status, Instant created_at, Instant submission_date, String github_url, String demo_url,

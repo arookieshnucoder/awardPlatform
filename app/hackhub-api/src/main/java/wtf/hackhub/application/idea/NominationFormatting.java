@@ -6,7 +6,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** Validates the optional structured formatting stored with a nomination. */
+/**
+ * Validates the optional structured formatting stored with a nomination.
+ * 校验提名富文本 JSON 并生成与其一致的纯文本回答。
+ */
 final class NominationFormatting {
 	private static final Set<String> LINE_FIELDS = Set.of("runs", "list");
 	private static final Set<String> MARKS = Set.of("bold", "italic", "underline");
@@ -19,6 +22,13 @@ final class NominationFormatting {
 
 	private NominationFormatting() { }
 
+	/**
+	 * 从 Individual 富文本生成带标题的三段正文，兼容只有纯文本的请求。
+	 *
+	 * @param attachments 提名附件引用与业务元数据
+	 * @param description 提名说明文本
+	 * @return 用于展示和持久化的提名描述
+	 */
 	static String individualDescription(JsonNode attachments, String description) {
 		for (var item : attachments) {
 			if (!"nomination".equals(item.path("type").asText()) || !item.has("formattedAnswers")) continue;
@@ -34,6 +44,12 @@ final class NominationFormatting {
 		return description;
 	}
 
+	/**
+	 * 核对 Team 富文本还原后的文本与各表单字段一致。
+	 *
+	 * @param nomination JSON 中的提名元数据项
+	 * @throws IllegalArgumentException 富文本结构无效或文本不一致时
+	 */
 	static void validateTeamAnswers(JsonNode nomination) {
 		if (!nomination.has("formattedAnswers")) return;
 		var answers = readAnswers(nomination.get("formattedAnswers"));
@@ -43,6 +59,12 @@ final class NominationFormatting {
 		}
 	}
 
+	/**
+	 * 解析三段富文本回答，并验证行和表格结构及大小限制。
+	 *
+	 * @param answers 富文本回答 JSON
+	 * @return 三段还原后的纯文本回答
+	 */
 	private static List<String> readAnswers(JsonNode answers) {
 		if (!answers.isArray() || answers.size() != 3) throw invalidFormatting();
 		var result = new ArrayList<String>();
@@ -68,6 +90,13 @@ final class NominationFormatting {
 		int cells;
 	}
 
+	/**
+	 * 校验一块表格并把单元格按行写入纯文本缓冲区。
+	 *
+	 * @param block 待转换的表格 JSON
+	 * @param text 追加纯文本的缓冲区
+	 * @param size 当前回答的结构计数
+	 */
 	private static void appendTable(JsonNode block, StringBuilder text, AnswerSize size) {
 		var table = block.path("table");
 		if (block.size() != 1 || !table.isArray() || table.isEmpty() || table.size() > 30)
@@ -91,6 +120,13 @@ final class NominationFormatting {
 		}
 	}
 
+	/**
+	 * 将一行富文本中的合法片段展开为纯文本。
+	 *
+	 * @param line 待转换的行 JSON
+	 * @param text 追加纯文本的缓冲区
+	 * @param size 当前回答的结构计数
+	 */
 	private static void appendLine(JsonNode line, StringBuilder text, AnswerSize size) {
 		if (++size.lines > 4000 || !line.isObject() || !line.path("runs").isArray()
 				|| line.properties().stream().anyMatch(field -> !LINE_FIELDS.contains(field.getKey())))
@@ -109,6 +145,11 @@ final class NominationFormatting {
 		}
 	}
 
+	/**
+	 * 构造提交格式校验失败时的统一异常。
+	 *
+	 * @return 表示富文本格式不受支持的异常
+	 */
 	private static IllegalArgumentException invalidFormatting() {
 		return new IllegalArgumentException("Invalid nomination answer formatting.");
 	}

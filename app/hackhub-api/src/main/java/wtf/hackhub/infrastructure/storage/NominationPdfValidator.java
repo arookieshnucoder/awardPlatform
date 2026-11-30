@@ -6,7 +6,10 @@ import org.apache.tika.Tika;
 import org.springframework.stereotype.Component;
 import wtf.hackhub.infrastructure.config.AppProperties;
 
-/** Checks the stored object, never the client-supplied attachment size or MIME type. */
+/**
+ * Checks the stored object, never the client-supplied attachment size or MIME type.
+ * 从对象存储验证提名上传的 PDF 附件。
+ */
 @Component
 public class NominationPdfValidator {
 
@@ -22,6 +25,11 @@ public class NominationPdfValidator {
 				: buckets.getOrDefault("project-attachments", "hackhub-project-attachments");
 	}
 
+	/**
+	 * 验证提名附件的文件大小与 PDF 文件头。
+	 *
+	 * @param key 要验证的提名附件对象键
+	 */
 	public void validate(String key) {
 		try (var input = minio.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build())) {
 			// The object response includes both metadata and bytes, avoiding a separate HEAD request.

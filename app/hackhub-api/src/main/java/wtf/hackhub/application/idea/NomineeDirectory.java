@@ -12,7 +12,10 @@ import java.util.*;
 import java.util.regex.*;
 import java.util.stream.Collectors;
 
-/** Shared roster identity resolution for persisted nominations and voting. */
+/**
+ * Shared roster identity resolution for persisted nominations and voting.
+ * 提供 BD 投票员工资格、组织代码和提名展示资料的查询与兼容补全。
+ */
 @Service
 public class NomineeDirectory {
 	private static final Pattern NAME_TOKEN = Pattern.compile("[a-z0-9]+");
@@ -25,6 +28,13 @@ public class NomineeDirectory {
 		participantRepository = participants;
 		this.approvalDirectory = approvalDirectory;
 	}
+	/**
+	 * 补全历史提名中缺少的被提名人资料，再按当前目录填充展示字段。
+	 *
+	 * @param attachments 提名附件引用与业务元数据
+	 * @param creatorId 提名创建者的账号 ID
+	 * @return 补全后的 JSON 数组字符串
+	 */
 	public String enrichLegacy(String attachments, UUID creatorId) {
 		try {
 			var mapper = new ObjectMapper();
@@ -49,6 +59,13 @@ public class NomineeDirectory {
 			throw new IllegalArgumentException("Invalid nomination attachments");
 		}
 	}
+	/**
+	 * 使用被提名人账号与员工目录补全姓名和部门。
+	 *
+	 * @param attachments 提名资料与附件 JSON，可为空
+	 * @param required 是否要求每个被提名人都能解析到部门
+	 * @return 补全后的 JSON 数组字符串
+	 */
 	public String enrich(String attachments, boolean required) {
 		if (attachments == null || attachments.isBlank())
 			return attachments;
@@ -78,6 +95,12 @@ public class NomineeDirectory {
 			throw new IllegalArgumentException("Invalid nomination attachments");
 		}
 	}
+	/**
+	 * 优先从账号部门解析员工资料，缺少部门时尝试员工名单。
+	 *
+	 * @param profile 待匹配或校验的账号资料
+	 * @return 可用于部门判断的员工资料，否则为空
+	 */
 	public Optional<VotingParticipant> resolveParticipant(Profile profile) {
 		if (profile.getOrgCode() != null && !profile.getOrgCode().isBlank()) {
 			return Optional.of(new VotingParticipant("profile:" + profile.getId(), profile.getOrgCode().trim(),
@@ -86,15 +109,33 @@ public class NomineeDirectory {
 		return resolveRosterParticipant(profile);
 	}
 
+	/**
+	 * 判断账号能否通过投票资格检查。
+	 *
+	 * @param profile 待匹配或校验的账号资料
+	 * @return 管理员或能匹配员工名单时为 true
+	 */
 	public boolean isAdminOrRosterParticipant(Profile profile) {
 		return profile.getRole() == Profile.Role.ADMIN || isRosterParticipant(profile);
 	}
 
+	/**
+	 * 判断账号是否能唯一匹配员工名单。
+	 *
+	 * @param profile 待匹配或校验的账号资料
+	 * @return 唯一匹配并具备部门信息时为 true
+	 */
 	public boolean isRosterParticipant(Profile profile) {
 		return resolveRosterParticipant(profile).isPresent();
 	}
 
-	/** Resolve display names with one profile query per showcase page. */
+	/**
+	 * Resolve display names with one profile query per showcase page.
+	 * 批量补齐 Browse &amp; Vote 展示所需的被提名人姓名。
+	 *
+	 * @param ideas 待处理的提名实体列表
+	 * @return 以提名 ID 为键的展示姓名映射
+	 */
 	public Map<UUID, String> showcaseNames(List<Idea> ideas) {
 		var mapper = new ObjectMapper();
 		Map<UUID, UUID> nomineeIds = new HashMap<>();
@@ -131,6 +172,10 @@ public class NomineeDirectory {
 	/**
 	 * Resolve an actual roster entry, without treating an account department as
 	 * membership.
+	 * 按账号邮箱前缀、姓名、审批目录资料依次查找唯一员工。
+	 *
+	 * @param profile 待匹配或校验的账号资料
+	 * @return 匹配成功且有部门的员工记录，否则为空
 	 */
 	public Optional<VotingParticipant> resolveRosterParticipant(Profile profile) {
 		String emailLocalPart = profile.getEmail().split("@", 2)[0].replaceFirst("(?i)^fixed-term[._-]*", "");
@@ -159,6 +204,12 @@ public class NomineeDirectory {
 				&& !matches.get(0).getOrganizationalUnit().isBlank() ? Optional.of(matches.get(0)) : Optional.empty();
 	}
 
+	/**
+	 * 将邮箱或姓名字符串规范化，用于员工名单查询。
+	 *
+	 * @param value 待规范化的原始字符串
+	 * @return 员工姓名匹配键
+	 */
 	public static String normalizeIdentity(String value) {
 		int slash = value.lastIndexOf('/');
 		String englishName = slash >= 0 ? value.substring(slash + 1) : value;
@@ -169,6 +220,12 @@ public class NomineeDirectory {
 		return tokens.stream().collect(Collectors.joining());
 	}
 
+	/**
+	 * 提取投票规则使用的部门前缀。
+	 *
+	 * @param organizationalUnit 员工所属的组织单元
+	 * @return 标准化后的部门代码
+	 */
 	public static String departmentCode(String organizationalUnit) {
 		organizationalUnit = organizationalUnit.trim();
 		int separator = organizationalUnit.indexOf('-');

@@ -6,6 +6,9 @@ import wtf.hackhub.infrastructure.persistence.judging.HackathonJudgeRepository;
 
 import java.util.UUID;
 
+/**
+ * 撤销活动中的手动评委分配。
+ */
 @Service
 public class RemoveJudgeUseCase {
 
@@ -15,6 +18,12 @@ public class RemoveJudgeUseCase {
 		this.judgeRepository = judgeRepository;
 	}
 
+	/**
+	 * 移除指定账号在活动中的评委分配。
+	 *
+	 * @param hackathonId 活动 ID
+	 * @param userId 要移除的评委账号 ID
+	 */
 	@Transactional
 	public void execute(UUID hackathonId, UUID userId) {
 		if (!judgeRepository.existsByHackathonIdAndUserId(hackathonId, userId)) {

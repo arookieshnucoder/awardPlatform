@@ -32,11 +32,24 @@ public class HackathonEventPublisher {
 				Map.of("event", "IDEA_SUBMITTED", "ideaId", ideaId, "ideaTitle", ideaTitle));
 	}
 
+	/**
+	 * 发送员工投票累计值变更，供 Browse &amp; Vote 同步票数。
+	 *
+	 * @param hackathonId 活动 ID
+	 * @param ideaId 提名 ID
+	 * @param voteCount 投票事务完成后的员工总票数
+	 */
 	public void publishVoteUpdate(UUID hackathonId, UUID ideaId, long voteCount) {
 		messaging.convertAndSend("/topic/hackathon." + hackathonId + ".updates",
 				Map.of("event", "VOTE_UPDATED", "ideaId", ideaId, "voteCount", voteCount));
 	}
 
+	/**
+	 * 发送提名评分已变更的通知，供评分和排名页面刷新。
+	 *
+	 * @param hackathonId 活动 ID
+	 * @param ideaId 提名 ID
+	 */
 	public void publishJudgeScoresUpdated(UUID hackathonId, UUID ideaId) {
 		messaging.convertAndSend("/topic/hackathon." + hackathonId + ".updates",
 				Map.of("event", "JUDGE_SCORES_UPDATED", "ideaId", ideaId));

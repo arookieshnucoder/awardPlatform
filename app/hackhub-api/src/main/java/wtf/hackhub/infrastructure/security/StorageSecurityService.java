@@ -10,7 +10,10 @@ import wtf.hackhub.infrastructure.persistence.team.TeamMemberRepository;
 
 import java.util.UUID;
 
-/** Authorizes logical bucket + resource path before any storage operation. */
+/**
+ * Authorizes logical bucket + resource path before any storage operation.
+ * 将对象路径关联到账号、活动、团队和审批状态，控制 BD 提名附件的上传和下载权限。
+ */
 @Service
 public class StorageSecurityService {
 	private final TeamMemberRepository members;
@@ -26,6 +29,15 @@ public class StorageSecurityService {
 		this.ideas = ideas;
 	}
 
+	/**
+	 * 验证请求身份、对象路径和相关资源访问权限。
+	 *
+	 * @param bucket 用于授权的逻辑桶名
+	 * @param path 上传时的目录前缀或下载时的对象键
+	 * @param upload 是否正在请求上传
+	 * @param auth 当前请求的认证上下文
+	 * @throws AccessDeniedException 身份缺失、路径无效或没有资源权限时
+	 */
 	public void requireAccess(String bucket, String path, boolean upload, Authentication auth) {
 		if (auth == null || !auth.isAuthenticated() || !(auth.getPrincipal() instanceof UUID userId)) {
 			throw new AccessDeniedException("Authentication required");
@@ -72,6 +84,15 @@ public class StorageSecurityService {
 			throw new AccessDeniedException("No access to this storage resource");
 	}
 
+	/**
+	 * 查找引用该附件的提名，检查发布或审批读取规则以及活动访问权限。
+	 *
+	 * @param key 提名引用的对象存储键
+	 * @param resourceId 旧附件所属团队 ID 或 BD 提名所属活动 ID
+	 * @param ownerId BD 提名附件所有人，旧团队附件为空
+	 * @param auth 当前请求的认证上下文
+	 * @return 能够读取附件时为 true
+	 */
 	private boolean canReadPublishedAttachment(String key, UUID resourceId, UUID ownerId, Authentication auth) {
 		return ideas.findByAttachmentKey(key).stream()
 				.anyMatch(

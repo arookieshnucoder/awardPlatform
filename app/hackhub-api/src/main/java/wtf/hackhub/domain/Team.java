@@ -6,6 +6,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * 活动中的平台团队，对应 teams。BD Team 提名通过 teamId 关联该实体，提名表单的核心成员名单保存在提名资料中。
+ */
 @Entity
 @Table(name = "teams", uniqueConstraints = @UniqueConstraint(columnNames = {"name", "hackathon_id"}))
 public class Team {
@@ -44,6 +47,14 @@ public class Team {
 	protected Team() {
 	}
 
+	/**
+	 * 构造归属于指定活动和创建人的团队。
+	 *
+	 * @param name 团队名称
+	 * @param description 团队介绍
+	 * @param hackathonId 活动 ID
+	 * @param createdBy 创建或提交该记录的账号 ID
+	 */
 	public Team(String name, String description, UUID hackathonId, UUID createdBy) {
 		this.name = name;
 		this.description = description;

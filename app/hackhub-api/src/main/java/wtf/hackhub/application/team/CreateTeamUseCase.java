@@ -11,6 +11,9 @@ import wtf.hackhub.infrastructure.persistence.team.TeamRepository;
 
 import java.util.UUID;
 
+/**
+ * 负责平台团队的创建，Team 提名在缺少已有团队时复用这一用例。
+ */
 @Service
 public class CreateTeamUseCase {
 
@@ -29,6 +32,13 @@ public class CreateTeamUseCase {
 	 * Atomically creates a team AND adds the creator as leader. Fixes the atomicity
 	 * bug in the original teamService.ts where createTeam() and addTeamMember()
 	 * were separate non-transactional calls.
+	 * 校验活动状态、团队名和创建者的活动成员身份，随后在同一事务内保存团队与队长记录。
+	 *
+	 * @param name 团队名称，Team 提名通常使用项目名
+	 * @param description 初始团队介绍
+	 * @param hackathonId 活动 ID
+	 * @param createdByUserId 创建团队的账号 ID
+	 * @return 已保存的团队对象
 	 */
 	@Transactional
 	public Team execute(String name, String description, UUID hackathonId, UUID createdByUserId) {

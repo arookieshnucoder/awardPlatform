@@ -9,6 +9,9 @@ import wtf.hackhub.infrastructure.persistence.hackathon.HackathonRepository;
 
 import java.util.UUID;
 
+/**
+ * 向活动手动分配评委并记录操作人。
+ */
 @Service
 public class InviteJudgeUseCase {
 
@@ -23,6 +26,14 @@ public class InviteJudgeUseCase {
 		this.memberRepository = memberRepository;
 	}
 
+	/**
+	 * 校验活动与目标账号，再创建或复用活动评委分配。
+	 *
+	 * @param hackathonId 活动 ID
+	 * @param targetUserId 被操作的目标账号 ID
+	 * @param invitedBy 发出邀请的账号 ID
+	 * @return 活动与评委之间的持久化分配记录
+	 */
 	@Transactional
 	public HackathonJudge execute(UUID hackathonId, UUID targetUserId, UUID invitedBy) {
 		var hackathon = hackathonRepository.findById(hackathonId)
