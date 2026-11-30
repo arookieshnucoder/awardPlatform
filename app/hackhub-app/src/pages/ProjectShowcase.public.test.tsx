@@ -41,16 +41,19 @@ describe('Public award browsing', () => {
     const [english, chinese] = rules.getAllByRole('list')
     expect(rules.getByText('Individual Awards — Voting Rules')).toBeInTheDocument()
     expect(rules.getByText('个人奖项投票规则')).toBeInTheDocument()
-    expect(english).toHaveTextContent('These two quotas are counted separately.')
-    expect(chinese).toHaveTextContent('本部门最多 2 位候选人、其他部门合计最多 2 位候选人投票。两类名额分别计算。')
+    expect(english).toHaveTextContent('You may cast up to 5 Individual votes in total across all three categories.')
+    expect(english).not.toHaveTextContent('your department')
+    expect(chinese).toHaveTextContent('个人奖项的三个赛道共享同一额度，合计最多可投 5 票。')
+    expect(chinese).not.toHaveTextContent('本部门候选人')
+    expect(screen.getByRole('textbox', { name: 'Filter by department' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Team', exact: true }))
 
     expect(rules.getByText('Team Awards — Voting Rules')).toBeInTheDocument()
     expect(rules.getByText('团队奖项投票规则')).toBeInTheDocument()
-    expect(english).toHaveTextContent('You may vote for up to 3 nominees per category.')
-    expect(chinese).toHaveTextContent('每个赛道最多可为 3 个团队提名投票。')
-    expect(chinese).not.toHaveTextContent('两类名额分别计算。')
+    expect(english).toHaveTextContent('You may cast up to 5 votes in each Team category, for up to 15 Team votes in total.')
+    expect(chinese).toHaveTextContent('团队奖项每个赛道最多可投 5 票，三个赛道合计最多 15 票。')
+    expect(chinese).not.toHaveTextContent('本部门候选人')
   })
 
   it('shows one category badge per voting card for both nomination types', async () => {

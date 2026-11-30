@@ -76,6 +76,7 @@ import { TeamService } from '../services/teamService'
 import { JudgingService } from '../services/judgingService'
 import {
   DIGITAL_PIONEER_TRACKS,
+  DIGITAL_PIONEER_VOTING_RULES,
   getDigitalPioneerTracks,
   normalizeDigitalPioneerTrack,
 } from '../config/digitalPioneer'
@@ -84,6 +85,8 @@ import './DigitalPioneer.css'
 
 const BD_VOTING_MESSAGE = 'Only folks from the BD department can vote.'
 const BD_NOMINATION_MESSAGE = 'Only associates from the BD China can submit'
+const { teamVotesPerCategory, individualVotesPerAward } = DIGITAL_PIONEER_VOTING_RULES
+const totalTeamVotes = teamVotesPerCategory * getDigitalPioneerTracks('team').length
 
 function nomineeNameFromEmail(email?: string): string | undefined {
   const localPart = email?.split('@', 2)[0].replace(/^fixed-term\./i, '')
@@ -938,7 +941,6 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
         ? { ...item, user_vote: !removing, votes: Math.max(0, item.votes + (removing ? -1 : 1)) } : item))
       setSelectedProject((current) => current?.id === projectId
         ? { ...current, user_vote: !removing, votes: Math.max(0, current.votes + (removing ? -1 : 1)) } : current)
-      setCartOpened(true)
       await refreshVoteState([projectId], sequence)
     } catch (error) {
       if (sequence === loadSequence.current) {
@@ -1399,16 +1401,16 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
         {!canDelete && <section className="dp-voting-rules" aria-label="Voting rules" lang="en" translate="no">
           <Text fw={700}>{votingType === 'team' ? 'Team Awards — Voting Rules' : 'Individual Awards — Voting Rules'}</Text>
           <ol style={{ paddingLeft: 22 }}>
-            <li>Click &quot;Vote&quot; to submit; click &quot;Submitted&quot; again to withdraw your vote.</li>
-            {votingType === 'team' ? <li>You may vote for up to 3 nominees per category.</li>
-              : <li>You may vote for up to 2 nominees within your department and up to 2 nominees in other departments per category. These two quotas are counted separately.</li>}
+            {votingType === 'team' ? <li>You may cast up to {teamVotesPerCategory} votes in each Team category, for up to {totalTeamVotes} Team votes in total.</li>
+              : <li>You may cast up to {individualVotesPerAward} Individual votes in total across all three categories.</li>}
+            <li>You can click &quot;Vote&quot; to submit or &quot;Submitted&quot; to withdraw a vote if you’d like to change your selection.</li>
           </ol>
           <div lang="zh-CN">
             <Text fw={700}>{votingType === 'team' ? '团队奖项投票规则' : '个人奖项投票规则'}</Text>
             <ol style={{ paddingLeft: 22 }}>
-              <li>点击「Vote」提交投票。再次点击「Submitted」可撤回该票。</li>
-              {votingType === 'team' ? <li>每个赛道最多可为 3 个团队提名投票。</li>
-                : <li>每个赛道可为本部门最多 2 位候选人、其他部门合计最多 2 位候选人投票。两类名额分别计算。</li>}
+              {votingType === 'team' ? <li>团队奖项每个赛道最多可投 {teamVotesPerCategory} 票，三个赛道合计最多 {totalTeamVotes} 票。</li>
+                : <li>个人奖项的三个赛道共享同一额度，合计最多可投 {individualVotesPerAward} 票。</li>}
+              <li>点击「Vote」即可投票。如需调整选择，可点击「Submitted」撤回该票。</li>
             </ol>
           </div>
         </section>}

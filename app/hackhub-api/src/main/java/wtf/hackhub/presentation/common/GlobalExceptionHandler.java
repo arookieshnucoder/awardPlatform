@@ -160,7 +160,6 @@ public class GlobalExceptionHandler {
 	}
 
 	@ExceptionHandler({VoteIdeaUseCase.VoteLimitExceededException.class,
-			VoteIdeaUseCase.OwnDepartmentVoteLimitExceededException.class,
 			VoteIdeaUseCase.ProjectDepartmentUnknownException.class})
 	public ProblemDetail handleVotingRuleConflict(RuntimeException ex) {
 		ProblemDetail p = ProblemDetail.forStatus(HttpStatus.CONFLICT);

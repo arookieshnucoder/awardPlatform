@@ -1,18 +1,24 @@
 package wtf.hackhub.application.idea;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.test.context.support.WithMockUser;
 import wtf.hackhub.support.PostgresIntegrationTest;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @WithMockUser(roles = "ADMIN")
 class VotingSubmissionIT extends PostgresIntegrationTest {
+	private static final List<String> CATEGORIES = List.of("Customer Values", "Innovation Breakthrough",
+			"Collaboration to Win");
+
 	@Autowired
 	VoteIdeaUseCase votes;
 
@@ -32,9 +38,13 @@ class VotingSubmissionIT extends PostgresIntegrationTest {
 	}
 
 	UUID idea(UUID award, UUID owner) {
+		return idea(award, owner, CATEGORIES.getFirst());
+	}
+
+	UUID idea(UUID award, UUID owner, String category) {
 		return jdbc.queryForObject(
-				"INSERT INTO ideas(title,description,hackathon_id,created_by,category) VALUES ('Case','Evidence',?,?,'Customer Values') RETURNING id",
-				UUID.class, award, owner);
+				"INSERT INTO ideas(title,description,hackathon_id,created_by,category) VALUES ('Case','Evidence',?,?,?) RETURNING id",
+				UUID.class, award, owner, category);
 	}
 
 	@Test
@@ -55,7 +65,7 @@ class VotingSubmissionIT extends PostgresIntegrationTest {
 	}
 
 	@Test
-	void admin_keeps_existing_department_rules_without_requiring_roster_membership() {
+	void admin_with_resolved_voter_profile_can_vote_without_roster_membership() {
 		UUID admin = UUID.fromString(insertProfile("unlisted-admin@fixture.test", "Unlisted Admin", "admin"));
 		jdbc.update("UPDATE profiles SET org_code='BD/DPA-SRE3' WHERE id=?", admin);
 		UUID campaign = award(admin), individual = idea(campaign, admin), team = teamIdea(campaign, admin);
@@ -68,9 +78,9 @@ class VotingSubmissionIT extends PostgresIntegrationTest {
 	void failed_batch_rolls_back_every_vote_and_counter() {
 		UUID voter = participant("BD/DPA-SRE3");
 		UUID award = award(voter);
-		List<UUID> ids = List.of(idea(award, voter), idea(award, voter), idea(award, voter));
+		List<UUID> ids = IntStream.range(0, 6).mapToObj(i -> idea(award, voter)).toList();
 		assertThatThrownBy(() -> votes.submit(ids, voter))
-				.isInstanceOf(VoteIdeaUseCase.OwnDepartmentVoteLimitExceededException.class);
+				.isInstanceOf(VoteIdeaUseCase.VoteLimitExceededException.class);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM idea_votes WHERE user_id=?", Integer.class, voter))
 				.isZero();
 		assertThat(jdbc.queryForObject("SELECT sum(votes) FROM ideas WHERE hackathon_id=?", Integer.class, award))
@@ -98,38 +108,61 @@ class VotingSubmissionIT extends PostgresIntegrationTest {
 				.isEqualTo(2);
 	}
 	UUID teamIdea(UUID award, UUID owner) {
+		return teamIdea(award, owner, CATEGORIES.getFirst());
+	}
+
+	UUID teamIdea(UUID award, UUID owner, String category) {
 		UUID team = jdbc.queryForObject(
 				"INSERT INTO teams(name,description,hackathon_id,created_by) VALUES (gen_random_uuid()::text,'TEST',?,?) RETURNING id",
 				UUID.class, award, owner);
-		UUID id = idea(award, owner);
+		UUID id = idea(award, owner, category);
 		jdbc.update("UPDATE ideas SET team_id=? WHERE id=?", team, id);
 		return id;
 	}
 	@Test
-	void team_three_without_department_constraints_and_individual_separate() {
+	void team_can_cast_five_per_category_and_individual_votes_use_a_separate_allowance() {
 		UUID voter = participant("BD/DPA-SRE3"), award = award(voter);
-		UUID first = teamIdea(award, voter), second = teamIdea(award, voter), third = teamIdea(award, voter),
-				fourth = teamIdea(award, voter);
-		votes.submit(List.of(first), voter);
-		votes.submit(List.of(second), voter);
-		votes.submit(List.of(third), voter);
-		votes.submit(List.of(first), voter);
-		assertThatThrownBy(() -> votes.submit(List.of(fourth), voter))
-				.isInstanceOf(VoteIdeaUseCase.VoteLimitExceededException.class);
-		votes.submit(List.of(idea(award, voter)), voter);
-		votes.submit(List.of(idea(award, voter)), voter);
-		assertThatThrownBy(() -> votes.submit(List.of(idea(award, voter)), voter))
-				.isInstanceOf(VoteIdeaUseCase.OwnDepartmentVoteLimitExceededException.class);
-		jdbc.update("UPDATE ideas SET category='Collaboration to Win' WHERE id=?", fourth);
-		votes.submit(List.of(fourth), voter);
-		assertThat(jdbc.queryForObject("SELECT count(*) FROM idea_votes WHERE user_id=?", Integer.class, voter))
-				.isEqualTo(6);
+		for (String category : CATEGORIES) {
+			var teamIds = IntStream.range(0, 5).mapToObj(i -> teamIdea(award, voter, category)).toList();
+			votes.submit(teamIds, voter);
+			votes.submit(teamIds, voter);
+			UUID sixth = teamIdea(award, voter, category);
+			assertThatThrownBy(() -> votes.submit(List.of(sixth), voter))
+					.isInstanceOf(VoteIdeaUseCase.VoteLimitExceededException.class).hasMessageContaining("This Team category");
+		}
+		assertBallotSizeAndCounters(voter, award, 15);
+		var individualIds = IntStream.range(0, 5).mapToObj(i -> idea(award, voter)).toList();
+		votes.submit(individualIds, voter);
+		assertBallotSizeAndCounters(voter, award, 20);
 	}
+
 	@Test
-	void concurrent_team_clicks_cannot_exceed_three() throws Exception {
+	void individual_limit_blocks_the_sixth_vote_across_categories_and_retries_are_safe() {
 		UUID voter = participant("BD/DPA-SRE3"), award = award(voter);
-		var ids = java.util.stream.IntStream.range(0, 5).mapToObj(n -> teamIdea(award, voter)).toList();
-		try (var pool = java.util.concurrent.Executors.newFixedThreadPool(5)) {
+		var ids = IntStream.range(0, 6).mapToObj(i -> idea(award, voter, CATEGORIES.get(i % 3))).toList();
+		votes.submit(ids.subList(0, 4), voter);
+		assertThatThrownBy(() -> votes.submit(ids.subList(4, 6), voter))
+				.isInstanceOf(VoteIdeaUseCase.VoteLimitExceededException.class).hasMessageContaining("three Individual categories");
+		assertBallotSizeAndCounters(voter, award, 4);
+		votes.submit(List.of(ids.get(4), ids.get(4)), voter);
+		votes.submit(ids.subList(0, 5), voter);
+		assertBallotSizeAndCounters(voter, award, 5);
+
+		votes.deleteRecord(ids.getFirst(), voter);
+		votes.deleteRecord(ids.getFirst(), voter);
+		assertBallotSizeAndCounters(voter, award, 4);
+		votes.submit(List.of(ids.getLast()), voter);
+		votes.submit(List.of(ids.getLast()), voter);
+		assertBallotSizeAndCounters(voter, award, 5);
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	void concurrent_submissions_cannot_exceed_the_applicable_five_vote_limit(boolean team) throws Exception {
+		UUID voter = participant("BD/DPA-SRE3"), award = award(voter);
+		var ids = IntStream.range(0, 6)
+				.mapToObj(i -> team ? teamIdea(award, voter) : idea(award, voter, CATEGORIES.get(i % 3))).toList();
+		try (var pool = java.util.concurrent.Executors.newFixedThreadPool(6)) {
 			var start = new java.util.concurrent.CountDownLatch(1);
 			var futures = ids.stream().map(id -> pool.submit(() -> {
 				start.await();
@@ -145,10 +178,16 @@ class VotingSubmissionIT extends PostgresIntegrationTest {
 			for (var f : futures)
 				if (f.get(20, java.util.concurrent.TimeUnit.SECONDS))
 					ok++;
-			assertThat(ok).isEqualTo(3);
+			assertThat(ok).isEqualTo(5);
 		}
+		assertBallotSizeAndCounters(voter, award, 5);
+	}
+
+	private void assertBallotSizeAndCounters(UUID voter, UUID award, int expected) {
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM idea_votes WHERE user_id=?", Integer.class, voter))
-				.isEqualTo(3);
+				.isEqualTo(expected);
+		assertThat(jdbc.queryForObject("SELECT sum(votes) FROM ideas WHERE hackathon_id=?", Integer.class, award))
+				.isEqualTo(expected);
 	}
 
 }

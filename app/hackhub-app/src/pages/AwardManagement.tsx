@@ -12,6 +12,10 @@ import { api } from '../lib/apiClient'
 import { VotingCriteriaManager } from '../components/VotingCriteriaManager'
 import { useLanguage } from '../contexts/LanguageContext'
 import { translateUiText } from '../contexts/uiTranslations'
+import { DIGITAL_PIONEER_VOTING_RULES, getDigitalPioneerTracks } from '../config/digitalPioneer'
+
+const { teamVotesPerCategory, individualVotesPerAward } = DIGITAL_PIONEER_VOTING_RULES
+const totalTeamVotes = teamVotesPerCategory * getDigitalPioneerTracks('team').length
 import './DigitalPioneer.css'
 
 export function AwardManagement() {
@@ -155,7 +159,9 @@ export function AwardManagement() {
             <Card className="dp-form-shell dp-light-surface" p={{ base: 'lg', md: 32 }}>
               <Title order={3}>Evaluation Standard</Title>
               <Text mt="md">Individual and Team nominations use their category criteria: Customer Values / Innovation 40% / 30% / 30%; Collaboration 30% / 35% / 35%. All verified roster HoDs may score.</Text>
-              {canManage && <Text mt="lg">Associate voting: Team up to 3 votes per category without department restrictions. Individual up to 4 votes per category. Up to 2 votes may go to the voter's department and up to 2 to other departments. Both allowances are optional, with no voting or withdrawal order. Department is the Org.code prefix before “-”: BD/DPA-SRE3 → BD/DPA; BD/BA-AP → BD/BA. Committee rankings use the weighted evaluation score.</Text>}
+              {canManage && <Text mt="lg">{language === 'zh'
+                ? `员工投票规则。团队奖项每个赛道最多可投 ${teamVotesPerCategory} 票，合计最多 ${totalTeamVotes} 票。个人奖项三个赛道合计最多可投 ${individualVotesPerAward} 票。组委会排名依据加权评分。`
+                : `Associate voting rules. Team awards allow up to ${teamVotesPerCategory} votes per category and ${totalTeamVotes} in total. Individual awards allow up to ${individualVotesPerAward} votes total across all three categories. Committee rankings use the weighted evaluation score.`}</Text>}
             </Card>
           </>
         )}

@@ -1,6 +1,8 @@
 package wtf.hackhub.presentation.idea;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -236,12 +238,17 @@ class IdeaControllerTest {
 				.andExpect(status().isNotFound());
 	}
 
-	@Test
-	void vote_rule_violation_returns_409_with_detail() throws Exception {
-		when(voteIdeaUseCase.execute(any(), any())).thenThrow(new VoteIdeaUseCase.VoteLimitExceededException(4));
-		mvc.perform(post("/api/v1/ideas/" + IDEA_ID + "/votes").with(MockAuthHelper.asParticipant(USER_ID)))
+	@ParameterizedTest
+	@CsvSource({
+			"true, 'This Team category allows up to 5 votes. To change your selection, you can withdraw a vote in this category first.'",
+			"false, 'The three Individual categories share a limit of 5 votes. To change your selection, you can withdraw an Individual vote in any category first.'"})
+	void vote_rule_violation_returns_409_with_detail(boolean teamVote, String detail) throws Exception {
+		doThrow(new VoteIdeaUseCase.VoteLimitExceededException(5, teamVote)).when(voteIdeaUseCase)
+				.submit(List.of(IDEA_ID), USER_ID);
+		mvc.perform(post("/api/v1/me/votes").with(MockAuthHelper.asParticipant(USER_ID))
+				.contentType(MediaType.APPLICATION_JSON).content("{\"ideaIds\":[\"" + IDEA_ID + "\"]}"))
 				.andExpect(status().isConflict()).andExpect(jsonPath("$.title").value("Voting Rule Conflict"))
-				.andExpect(jsonPath("$.detail").value("Each participant can cast at most 4 votes per award category."));
+				.andExpect(jsonPath("$.detail").value(detail));
 	}
 
 	@Test

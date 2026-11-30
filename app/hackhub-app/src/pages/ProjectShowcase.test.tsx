@@ -380,17 +380,28 @@ describe('ProjectShowcase', () => {
     const page = await getIdeas.getMockImplementation()!()
     getIdeas.mockResolvedValueOnce({ ...page, content: page.content.map((idea) => ({ ...idea, userHasVoted: true, votes: 3 })) })
   }
-  it('submits a click immediately and shows only server-confirmed records', async () => {
+  it('submits a vote without opening the panel and shows the confirmed record when opened manually', async () => {
     renderVoting()
     const vote = await screen.findByRole('button', { name: 'Vote, 2 votes' })
     await mockSubmitted()
     await userEvent.click(vote)
     await waitFor(() => expect(submitVotes).toHaveBeenCalledExactlyOnceWith(['idea-1']))
     expect(await screen.findByRole('button', { name: 'Submitted, 3 votes' })).toBeInTheDocument()
+    const myVotes = screen.getByRole('button', { name: 'My votes (1)' })
+    expect(myVotes).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('dialog', { name: 'My Votes (1)' })).not.toBeInTheDocument()
+    await userEvent.click(myVotes)
+    expect(within(screen.getByRole('dialog', { name: 'My Votes (1)' })).getByRole('button', {
+      name: 'Locate Customer Portal Renewal',
+    })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Submit', exact: true })).not.toBeInTheDocument()
     expect(voteIdea).not.toHaveBeenCalled()
   })
-  it.each(['Each participant can cast at most 3 votes per award category.', 'At most 2 votes may be cast for projects from your department.', 'Unable to connect.'])('shows a modal and leaves failed votes unsubmitted: %s', async (message) => {
+  it.each([
+    'This Team category allows up to 5 votes. To change your selection, you can withdraw a vote in this category first.',
+    'The three Individual categories share a limit of 5 votes. To change your selection, you can withdraw an Individual vote in any category first.',
+    'Unable to connect.',
+  ])('shows a modal and leaves failed votes unsubmitted: %s', async (message) => {
     submitVotes.mockRejectedValueOnce(new Error(message))
     renderVoting()
     await userEvent.click(await screen.findByRole('button', { name: 'Vote, 2 votes' }))
@@ -408,7 +419,7 @@ describe('ProjectShowcase', () => {
     await userEvent.click(submitted)
     await waitFor(() => expect(deleteVoteRecord).toHaveBeenCalledExactlyOnceWith('idea-1'))
     expect(await screen.findByRole('button', { name: 'Vote, 2 votes' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByRole('button', { name: 'My votes (0)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'My votes (0)' })).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('dialog', { name: 'Delete Voting Record?' })).not.toBeInTheDocument()
   })
   it('keeps a submitted vote in the cart if cancellation fails', async () => {

@@ -40,7 +40,7 @@ describe('AwardManagement', () => {
     expect(await screen.findByText('Assigned award')).toBeInTheDocument()
     expect(screen.queryByText('Other award')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Committee scoring' })).toHaveAttribute('href', '/hackathons/award-1/judge')
-    expect(screen.queryByText(/Associate voting: 4 votes/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Associate voting rules/)).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Create award campaign' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Delete award' })).not.toBeInTheDocument()
     expect(api.get).toHaveBeenCalledWith('/api/v1/profiles/me/judge-assignments')
@@ -77,7 +77,7 @@ describe('AwardManagement', () => {
     } finally { user.role = 'participant' }
   })
 
-  it('keeps committee assignment, rankings and department rules accessible to administrators', async () => {
+  it('keeps committee assignment, rankings and voting rules accessible to administrators', async () => {
     user.role = 'admin'
     try {
       show('/awards/award-1')
@@ -88,7 +88,10 @@ describe('AwardManagement', () => {
       expect(screen.queryByText('Voting Results by Category')).not.toBeInTheDocument()
       expect(JudgingService.getScoreSummary).not.toHaveBeenCalled()
       expect(screen.getByRole('link', { name: 'Scores & rankings' })).toHaveAttribute('href', '/hackathons/award-1/leaderboard')
-      expect(screen.getByText(/BD\/DPA-SRE3 → BD\/DPA/)).toBeInTheDocument()
+      const votingRules = screen.getByText(/Associate voting rules/)
+      expect(votingRules).toHaveTextContent('Team awards allow up to 5 votes per category and 15 in total')
+      expect(votingRules).toHaveTextContent('Individual awards allow up to 5 votes total across all three categories')
+      expect(votingRules).not.toHaveTextContent('your department')
       expect(screen.queryByText(/Maximum Team Size/)).not.toBeInTheDocument()
     } finally { user.role = 'participant' }
   })

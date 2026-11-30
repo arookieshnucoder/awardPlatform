@@ -82,37 +82,35 @@ class AwardDepartmentsIT extends PostgresIntegrationTest {
 				UUID.class, accounts.get("Yaolong.Zhang"));
 	}
 	UUID idea(UUID award, String name) {
+		return idea(award, name, true);
+	}
+	UUID idea(UUID award, String name, boolean teamNomination) {
 		UUID nominee = accounts.get(name);
-		UUID team = jdbc.queryForObject(
+		UUID team = teamNomination ? jdbc.queryForObject(
 				"INSERT INTO teams(name,hackathon_id,created_by) VALUES (gen_random_uuid()::text,?,?) RETURNING id",
-				UUID.class, award, nominee);
+				UUID.class, award, nominee) : null;
 		return jdbc.queryForObject(
 				"INSERT INTO ideas(title,description,hackathon_id,team_id,created_by,category,status,project_attachments) VALUES ('Contribution','Impact',?,?,?,'Customer Values','submitted',?::jsonb) RETURNING id",
 				UUID.class, award, team, nominee,
 				"[{\"type\":\"nomination\",\"nomineeUserId\":\"" + nominee + "\",\"nomineeOrgCode\":\"FORGED\"}]");
 	}
 	@Test
-	void real_swd_and_hrl_accounts_obey_partial_full_and_withdrawal_vote_rules() {
+	void voters_in_different_departments_have_the_same_individual_limit() {
 		UUID award = award();
 		Map<String, UUID> cases = new HashMap<>();
 		for (String name : accounts.keySet())
-			cases.put(name, idea(award, name));
+			cases.put(name, idea(award, name, false));
 		UUID swd = accounts.get("ZOU Yi");
-		assertThat(votes.execute(cases.get("LUO Joya"), swd).voted()).isTrue();
-		assertThat(votes.execute(cases.get("LI Yangchun Ted"), swd).voted()).isTrue();
-		assertThatThrownBy(() -> votes.execute(cases.get("ZOU Yi"), swd))
-				.isInstanceOf(VoteIdeaUseCase.OwnDepartmentVoteLimitExceededException.class);
-		votes.execute(cases.get("WANG Nick"), swd);
-		votes.execute(cases.get("CHEN Xingxing"), swd);
+		for (String name : List.of("LUO Joya", "LI Yangchun Ted", "ZOU Yi", "WANG Nick", "CHEN Xingxing"))
+			assertThat(votes.execute(cases.get(name), swd).voted()).isTrue();
 		assertThatThrownBy(() -> votes.execute(cases.get("XIE Barrie"), swd))
 				.isInstanceOf(VoteIdeaUseCase.VoteLimitExceededException.class);
 		assertThat(votes.execute(cases.get("WANG Nick"), swd).voted()).isFalse();
-		assertThat(votes.execute(cases.get("CHEN Xingxing"), swd).voted()).isFalse();
+		assertThat(votes.execute(cases.get("XIE Barrie"), swd).voted()).isTrue();
 		UUID hrl = accounts.get("Yiheng.LU");
-		for (String name : List.of("XIE Barrie", "ZOU Yi"))
-			assertThat(votes.execute(cases.get(name), hrl).voted()).isTrue();
-		assertThatThrownBy(() -> votes.execute(cases.get("WANG Nick"), hrl)).hasMessageContaining("At most 2");
-		for (String name : List.of("Yaolong.Zhang", "Yining.MA"))
+		jdbc.update("INSERT INTO voting_participants(personnel_number,organizational_unit,display_name,normalized_name) VALUES (?,?,?,?)",
+				hrl.toString(), "HRL", "Yiheng.LU", NomineeDirectory.normalizeIdentity("Yiheng.LU"));
+		for (String name : List.of("XIE Barrie", "ZOU Yi", "WANG Nick", "Yaolong.Zhang", "Yining.MA"))
 			assertThat(votes.execute(cases.get(name), hrl).voted()).isTrue();
 		assertThatThrownBy(() -> votes.execute(cases.get("LUO Joya"), hrl))
 				.isInstanceOf(VoteIdeaUseCase.VoteLimitExceededException.class);
