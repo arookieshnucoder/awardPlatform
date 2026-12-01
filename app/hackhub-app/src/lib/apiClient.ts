@@ -35,9 +35,10 @@ type RequestOptions = Omit<RequestInit, 'body'> & {
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { body, skipAuth, ...rest } = options
+  const multipart = body instanceof FormData
 
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(multipart ? {} : { 'Content-Type': 'application/json' }),
     ...(rest.headers as Record<string, string>),
   }
 
@@ -50,7 +51,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     ...rest,
     headers,
     credentials: 'include', // send refresh token cookie
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: multipart ? body : body !== undefined ? JSON.stringify(body) : undefined,
   })
 
   // Attempt refresh on 401
@@ -62,7 +63,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
         ...rest,
         headers,
         credentials: 'include',
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: multipart ? body : body !== undefined ? JSON.stringify(body) : undefined,
       })
     }
     // A successful refresh may reveal a validation/server error, not an expired session.

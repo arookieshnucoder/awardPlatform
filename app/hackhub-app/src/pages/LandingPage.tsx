@@ -28,7 +28,7 @@ export function LandingPage({ children }: { children?: ReactNode }) {
   const nominationEligibility = useNominationEligibility()
   const [nominationType] = useNominationType()
   const { pathname, hash } = useLocation()
-  const showHero = pathname === '/' || pathname === '/overview'
+  const showHero = pathname === '/' || pathname === '/overview' || pathname === '/DigitalPioneerAward'
   const [menuOpen, setMenuOpen] = useState(false)
   const [videoReady, setVideoReady] = useState(false)
   const [loadVideo, setLoadVideo] = useState(false)

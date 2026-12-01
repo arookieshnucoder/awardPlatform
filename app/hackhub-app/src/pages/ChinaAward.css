@@ -1,0 +1,173 @@
+.china-award {
+  --ink: #111e34;
+  --muted: #48596d;
+  --line: #cbdae5;
+  --blue: #005691;
+  --navy: #002b49;
+  --spectrum: linear-gradient(100deg, #b90237, #e20015 14%, #84288a 31%, #193a84 49%, #007bc0 65%, #00a4bc 78%, #00875c 94%);
+  min-height: 100vh;
+  color: var(--ink);
+  font: 16px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
+  background:
+    radial-gradient(ellipse 52% 90% at 108% 42%, transparent 55%, #0077a311 55.2%, transparent 55.45%, transparent 61%, #0077a310 61.2%, transparent 61.45%),
+    linear-gradient(115deg, transparent 60%, #c5e3ee73 60.1%, #e3f0f580 76%, transparent 76.1%),
+    linear-gradient(125deg, #f9fafc 5%, #eaf4f8 54%, #f4f7fa 90%);
+  display: flex;
+  flex-direction: column;
+}
+
+.china-award * { box-sizing: border-box; }
+.china-award :is(h1, h2, h3, p) { margin: 0; }
+.china-award :is(button, input, select, textarea) { font: inherit; }
+.china-award button { cursor: pointer; color: inherit; border: 0; background: none; }
+.china-award button:disabled { opacity: .55; cursor: default; }
+.china-award :is(a, button, input, select, textarea):focus-visible { outline: 3px solid #007db4; outline-offset: 3px; }
+.china-award .wrap { width: min(1400px, calc(100% - clamp(36px, 7vw, 112px))); margin-inline: auto; }
+.china-award .brandline { height: 6px; background: #1f677f center / cover url("../components/ChinaAward/assets/spectrum.svg"); }
+.china-award header { position: relative; z-index: 3; background: #ffffffed; border-bottom: 1px solid var(--line); box-shadow: 0 3px 22px #15325408; }
+.china-award .bar { display: flex; align-items: center; gap: 30px; min-height: 74px; }
+.china-award .brand { display: inline-flex; align-items: center; gap: 19px; color: var(--navy); text-decoration: none; flex: none; }
+.china-award .brand img { width: 111px; height: 27px; object-fit: contain; }
+.china-award .brand b { border-left: 1px solid #b9c4c7; padding-left: 19px; font-size: 20px; letter-spacing: -.7px; line-height: 1.15; }
+.china-award nav { display: flex; align-self: stretch; gap: 25px; margin-left: auto; }
+.china-award nav a { display: flex; align-items: center; color: #263a4b; font-size: 14px; font-weight: 700; text-decoration: none; white-space: nowrap; border-bottom: 3px solid transparent; }
+.china-award nav a[aria-current="page"] { color: var(--blue); border-image: var(--spectrum) 1; }
+.china-award :is(.lang, .menu-toggle) { display: flex; align-items: center; gap: 7px; padding: 5px 0; white-space: nowrap; font-size: 14px; color: #34494f; }
+.china-award .lang { border-left: 1px solid var(--line); padding-left: 23px; }
+.china-award .menu-wrap { position: relative; }
+.china-award .menu-pop { position: absolute; right: 0; top: calc(100% + 12px); min-width: 190px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 14px 45px #132d4f23; }
+.china-award .menu-pop :is(a, button) { display: block; width: 100%; padding: 10px 12px; text-align: left; text-decoration: none; color: var(--navy); }
+.china-award .menu-pop :is(a, button):hover { background: #eaf3f8; }
+
+.china-award .reel { margin-top: clamp(20px, 2.6vw, 40px); border: 1px solid #c8d8e3; border-radius: 16px; overflow: hidden; background: #fff; box-shadow: 0 12px 40px -22px #21436360; }
+.china-award .theme-rbcn { --image: url("../components/ChinaAward/assets/rbcn.jpg"); }
+.china-award .theme-bd { --image: url("../components/ChinaAward/assets/bd.jpg"); }
+.china-award .theme-local { --image: linear-gradient(125deg, #163c57, #5bb4da); }
+.china-award .hero { display: flex; align-items: center; position: relative; isolation: isolate; overflow: hidden; min-height: clamp(355px, 30vw, 468px); background: #fafcfe; color: var(--navy); }
+.china-award .hero::before, .china-award .hero::after { content: ""; position: absolute; z-index: -1; pointer-events: none; }
+.china-award .hero::before { inset: 0 0 0 40%; background: #d7e9f0 var(--image) 76% center / cover no-repeat; clip-path: polygon(16% 0, 100% 0, 100% 100%, 0 100%); }
+.china-award .hero::after {
+  inset: 0 47% 0 0;
+  clip-path: polygon(0 0, 97% 0, 80% 100%, 0 100%);
+  background: radial-gradient(ellipse 100% 180% at -12% 105%, transparent 52%, #adcbd630 52.15%, transparent 52.4%, transparent 59%, #adcbd630 59.15%, transparent 59.4%),
+    linear-gradient(118deg, #fff 10%, #f4f9fb 60%, #e2eff4);
+}
+.china-award .hero-copy { width: 51%; padding: clamp(28px, 3.2vw, 52px); }
+.china-award .eyebrow { display: flex; align-items: center; gap: 10px; color: #38516b; text-transform: uppercase; letter-spacing: .12em; font-size: 11px; font-weight: 700; }
+.china-award .eyebrow::before { content: ""; width: 34px; height: 4px; background: var(--spectrum); }
+.china-award .hero h1 { margin: 14px 0; font-size: clamp(40px, 4.45vw, 72px); letter-spacing: -.054em; line-height: 1.02; text-wrap: balance; overflow-wrap: anywhere; }
+.china-award .hero .edition { display: block; color: #36617d; font-size: .38em; line-height: 1.4; letter-spacing: .015em; margin-bottom: .22em; }
+.china-award .hero p { color: var(--muted); font-size: 15px; max-width: 38ch; }
+.china-award .hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.china-award :is(.cta, .secondary) { display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 17px; min-height: 40px; border-radius: 6px; background: var(--navy); color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; }
+.china-award :is(.cta, .secondary):hover { background: #005691; }
+.china-award .reel-tools { display: flex; align-items: center; gap: 10px; padding: 10px clamp(14px, 2.4vw, 36px); border-top: 1px solid #dae5eb; }
+.china-award .reel-chapters { display: flex; gap: 18px; margin-right: auto; }
+.china-award .reel-chapters button { display: flex; align-items: center; gap: 7px; padding: 8px 0; font-size: 13px; font-weight: 700; color: #516574; }
+.china-award .reel-chapters button::before { content: ""; width: 9px; height: 3px; background: #bbcad4; }
+.china-award .reel-chapters button[aria-current="true"]::before { width: 25px; background: var(--spectrum); }
+.china-award .reel-tools output { font-size: 12px; letter-spacing: .08em; color: #425c73; }
+.china-award :is(.reel-arrow, .play-toggle) { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; position: relative; }
+.china-award .reel-arrow { font-size: 22px; color: var(--navy); }
+.china-award .reel-arrow:hover { background: #e8f1f7; }
+.china-award .play-toggle { width: 44px; height: 44px; background: var(--navy); color: white; }
+.china-award .play-toggle svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke-width: 2.6px; transform: rotate(-90deg); }
+.china-award .ring-base { stroke: #47657c; }
+.china-award .slide-progress { stroke: url("#award-ring"); stroke-dasharray: 100; stroke-dashoffset: 100; animation: china-award-progress 3.8s linear both; }
+.china-award .play-icon { width: 11px; height: 13px; border-inline: 3px solid #fff; }
+.china-award .play-toggle[data-paused="true"] .play-icon { width: 0; height: 0; margin-left: 3px; border: 0; border-top: 7px solid transparent; border-bottom: 7px solid transparent; border-left: 10px solid #fff; }
+@keyframes china-award-progress { to { stroke-dashoffset: 0; } }
+@keyframes china-award-type { from { opacity: .2; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
+@keyframes china-award-photo { from { background-position: 86% 50%; } to { background-position: 76% 50%; } }
+@media (prefers-reduced-motion: no-preference) {
+  .china-award .rail .hero-copy { animation: china-award-type .68s cubic-bezier(.18,.78,.22,1) both; }
+  .china-award .rail .hero::before { animation: china-award-photo 1.05s cubic-bezier(.18,.78,.22,1) both; }
+}
+
+.china-award .directory { padding-block: clamp(28px, 3.4vw, 56px) 30px; }
+.china-award :is(.section-head, .agenda-head) { display: flex; justify-content: space-between; align-items: center; gap: 18px; margin-bottom: 17px; }
+.china-award h2 { color: var(--navy); font-size: clamp(28px, 2.5vw, 39px); letter-spacing: -.045em; line-height: 1.15; }
+.china-award .title-with-count, .china-award .tools { display: flex; align-items: center; gap: 12px; }
+.china-award .count { font-size: 13px; color: #244965; background: #deebf3; border-radius: 18px; padding: 2px 9px; }
+.china-award .search { display: flex; align-items: center; gap: 8px; padding: 0 12px; height: 39px; color: #52656a; background: #fff; border: 1px solid #bfd1de; border-radius: 6px; }
+.china-award .search input { width: 148px; border: 0; color: var(--ink); background: transparent; font-size: 14px; }
+.china-award .tools select { height: 39px; padding: 0 10px; border: 1px solid #bfd1de; border-radius: 6px; background: #fff; color: var(--ink); font-size: 14px; }
+.china-award .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.china-award .card { position: relative; display: grid; grid-template-columns: 30% minmax(0, 1fr); min-height: 186px; overflow: hidden; background: #fff; border: 1px solid #ccdae4; border-radius: 12px; }
+.china-award .card:is(:hover, :focus-within) { border-color: #94b1c5; box-shadow: 0 9px 24px #1c426311; }
+.china-award .art { background: #b6d2e0 var(--image) center / cover no-repeat; }
+.china-award .card-body { padding: 18px 22px; min-width: 0; }
+.china-award :is(.card-first, .card-last) { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.china-award .card-first { min-height: 28px; }
+.china-award .card-last { margin-top: 16px; flex-wrap: wrap; }
+.china-award .card h3 { margin-top: 5px; font-size: clamp(20px, 1.65vw, 27px); color: var(--navy); line-height: 1.1; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.china-award .card-title { color: inherit; text-decoration: none; }
+.china-award .card-title:hover, .china-award .textlink:hover { text-decoration: underline; }
+.china-award .meta { font-size: 13px; color: var(--muted); margin-top: 8px; }
+.china-award .textlink { color: var(--blue); font-size: 14px; font-weight: 700; text-decoration: none; }
+.china-award .bookmark { width: 32px; height: 32px; display: inline-grid; place-items: center; color: #45677e; background: #f0f7fa; border-radius: 50%; flex: none; }
+.china-award .bookmark[aria-pressed="true"] { color: var(--blue); }
+.china-award .bookmark[aria-pressed="true"] svg { fill: #a3d7ea; }
+.china-award .status { padding: 3px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; color: #29465f; background: #e7eef5; white-space: nowrap; }
+.china-award .status.open { background: #ddf2e7; color: #106044; }
+.china-award .status.upcoming { background: #e1eef7; color: #114f78; }
+.china-award :is(.empty, .detail-note) { padding: 16px; color: #22445e; border: 1px solid var(--line); border-radius: 7px; background: #f7fbfd; }
+.china-award .subtle { color: var(--muted); font-size: 13px; }
+.china-award .agenda { padding-block: 22px 38px; }
+.china-award .agenda-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.china-award .milestone { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--navy); padding: 12px 0; border-top: 1px solid var(--line); }
+.china-award .milestone small { display: block; color: var(--muted); }
+.china-award .daybox { min-width: 48px; display: grid; place-items: center; padding: 3px; background: #fff; border: 1px solid var(--line); border-top: 3px solid var(--blue); border-radius: 4px; font-size: 11px; text-transform: uppercase; }
+.china-award .daybox b { line-height: 1; font-size: 20px; }
+.china-award footer { margin-top: auto; padding: 22px 0; background: #eaf1f5; color: #334e63; font-size: 13px; }
+
+.china-award .page { padding-block: 28px 40px; }
+.china-award .event-cover { margin-top: 16px; border: 1px solid var(--line); border-radius: 14px; }
+.china-award .event-content { margin: 24px auto 0; max-width: 1050px; padding: clamp(18px, 3.4vw, 48px); border: 1px solid var(--line); border-radius: 14px; background: #ffffffef; }
+.china-award .event-content :is(h2, h3) { margin-bottom: 10px; }
+.china-award .chapter { padding-bottom: 24px; margin-bottom: 24px; border-bottom: 1px solid var(--line); }
+.china-award .chapter p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.china-award .track-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; border-radius: 8px; overflow: hidden; background: #dbe6ed; }
+.china-award .track-grid article, .china-award .dates li { padding: 12px; background: #f5f9fc; }
+.china-award .dates { list-style: none; padding: 0; }
+.china-award .dates li { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #fff; }
+.china-award .dates time { color: var(--blue); font-weight: 700; }
+.china-award .creator { width: min(760px, calc(100vw - 32px)); max-height: 90vh; padding: 0; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: #fff; }
+.china-award .creator::backdrop { background: #0a233d96; }
+.china-award .modal-main { padding: clamp(18px, 3vw, 36px); }
+.china-award .modal-intro { color: var(--muted); margin: 9px 0 18px; }
+.china-award .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 15px; }
+.china-award .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: 14px; font-weight: 600; }
+.china-award .field :is(input, select, textarea) { min-width: 0; width: 100%; padding: 8px 10px; color: var(--ink); background: #fff; border: 1px solid #b6cbda; border-radius: 5px; }
+.china-award .field textarea { resize: vertical; }
+.china-award .event-form fieldset { margin: 12px 0; padding: 10px 14px 0; border: 1px solid #cfdee8; border-radius: 9px; }
+.china-award .event-form summary { padding: 10px 0; font-weight: 700; cursor: pointer; }
+.china-award .form-actions { display: flex; align-items: center; justify-content: flex-end; gap: 16px; margin-top: 18px; }
+.china-award .quiet { color: var(--muted); }
+.china-award .form-error { color: #9c252a; font-size: 14px; }
+
+@media (max-width: 780px) {
+  .china-award .bar { gap: 12px; flex-wrap: wrap; padding-top: 10px; min-height: 65px; }
+  .china-award .brand { flex: 1; gap: 8px; }
+  .china-award .brand img { width: 76px; }
+  .china-award .brand b { font-size: 17px; padding-left: 8px; }
+  .china-award nav { order: 4; width: 100%; margin: 0; }
+  .china-award nav a { min-height: 36px; }
+  .china-award .lang { padding-left: 8px; }
+  .china-award .hero { min-height: 480px; align-items: flex-end; }
+  .china-award .hero::before { inset: 0 0 33%; clip-path: none; }
+  .china-award .hero::after { inset: 35% 0 0; background: linear-gradient(0deg, #f8fcff 88%, #f8fcff00); clip-path: none; }
+  .china-award .hero-copy { width: 100%; position: relative; padding: 28px 23px 20px; }
+  .china-award .hero h1 { font-size: clamp(32px, 7vw, 45px); }
+  .china-award :is(.section-head, .agenda-head) { flex-wrap: wrap; }
+  .china-award .tools { flex-wrap: wrap; }
+  .china-award :is(.cards, .agenda-list) { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 425px) {
+  .china-award .hero { min-height: 440px; }
+  .china-award .reel-tools { gap: 4px; padding-inline: 7px; }
+  .china-award .reel-chapters { gap: 8px; }
+  .china-award .reel-arrow { width: 34px; }
+  .china-award .card-body { padding: 12px; }
+  .china-award :is(.track-grid, .form-grid) { grid-template-columns: minmax(0, 1fr); }
+}

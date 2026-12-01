@@ -1,0 +1,70 @@
+import { api } from '../lib/apiClient'
+
+export type Locale = 'en' | 'zh'
+export type Localized = { en: string; zh?: string }
+export type NominationType = 'team' | 'individual' | 'both'
+export type Stage = 'nomination' | 'resubmission' | 'approval' | 'voting' | 'scoring'
+export type AwardView = 'all' | 'following' | 'organized'
+export type AssetPurpose = 'cover' | 'background'
+export type AwardField = {
+  key: string
+  label: string
+  type: 'text' | 'richText' | 'members' | 'select' | 'image' | 'attachment'
+  required: boolean
+  maxWords?: number
+  options?: string[]
+}
+
+export type AwardDefinition = {
+  title: Localized
+  organizer: string
+  summary?: Localized | null
+  description?: Localized | null
+  rules?: Localized | null
+  prizes?: Localized | null
+  nominationType: NominationType
+  tracks: { id: string; name: Localized; description?: Localized }[]
+  timezone: string
+  windows: Partial<Record<Stage, { opensAt: string; closesAt: string }>>
+  poolMode: 'separate' | 'combined'
+  forms: Partial<Record<Exclude<NominationType, 'both'>, AwardField[]>>
+  voting?: { votesPerPool: number; allowWithdrawal: boolean; sameDepartmentLimit?: number } | null
+  criteria?: { label: string; weight: number }[]
+  coverImageId?: string | null
+  backgroundImageId?: string | null
+}
+
+export type AwardEvent = {
+  id: string
+  slug: string
+  entryType: 'legacy' | 'configured'
+  featuredOrder: number | null
+  version: number
+  published: boolean
+  followed: boolean
+  canManage: boolean
+  definition: AwardDefinition
+  coverUrl?: string | null
+  backgroundUrl?: string | null
+}
+
+const endpoint = '/api/v1/award-events'
+const eventEndpoint = (slug: string) => `${endpoint}/${encodeURIComponent(slug)}`
+
+export const awardDirectory = {
+  list: (view: AwardView) => api.get<AwardEvent[]>(`${endpoint}?view=${view}`),
+  get: (slug: string) => api.get<AwardEvent>(eventEndpoint(slug)),
+  create: (slug: string, definition: AwardDefinition) => api.post<AwardEvent>(endpoint, { slug, definition }),
+  save: (slug: string, version: number, definition: AwardDefinition) =>
+    api.put<AwardEvent>(`${eventEndpoint(slug)}/config/draft`, { version, definition }),
+  publish: (event: AwardEvent) => api.post<AwardEvent>(`${eventEndpoint(event.slug)}/publish`, { version: event.version }),
+  follow: (event: AwardEvent) => event.followed
+    ? api.delete(`${eventEndpoint(event.slug)}/follow`)
+    : api.put(`${eventEndpoint(event.slug)}/follow`),
+  image: (slug: string, purpose: AssetPurpose, file: File) => {
+    const body = new FormData()
+    body.append('purpose', purpose)
+    body.append('file', file)
+    return api.post<{ id: string }>(`${eventEndpoint(slug)}/images`, body)
+  },
+}

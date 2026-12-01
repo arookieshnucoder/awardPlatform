@@ -40,6 +40,7 @@ const committeeLoaders = {
   leaderboard: () => import('./pages/Leaderboard').then((module) => ({ default: module.Leaderboard })),
 }
 const AcceptInvitation = lazy(() => import('./pages/AcceptInvitation').then((module) => ({ default: module.AcceptInvitation })))
+const ChinaAward = lazy(() => import('./pages/ChinaAward'))
 
 function DeferredPage({ load }: { load: () => Promise<{ default: ComponentType }> }) {
   const [Page, setPage] = useState<ComponentType>()
@@ -132,8 +133,15 @@ function App() {
 
   if (location.pathname === '/login') return <Navigate to={loginDestination(location.search)} replace />
 
+  if (location.pathname === '/' && location.hash === '#overview') {
+    return <Navigate to="/DigitalPioneerAward#overview" replace />
+  }
+  if (location.pathname === '/' || /^\/award-events(?:\/|$)/.test(location.pathname)) {
+    return <Suspense fallback={<LoadingOverlay visible />}><ChinaAward /></Suspense>
+  }
+
   // Website sections share the original layout after authentication.
-  if (['/', '/overview', '/nominate', '/projects'].includes(location.pathname)) {
+  if (['/DigitalPioneerAward', '/overview', '/nominate', '/projects'].includes(location.pathname)) {
     return <RealtimeProvider><LandingPage>
       <Suspense fallback={<LoadingOverlay visible />}>
         {location.pathname === '/nominate' ? <ProjectShowcase nominationMode />
@@ -150,6 +158,7 @@ function App() {
       <LandingPage>
         <Suspense fallback={<LoadingOverlay visible />}>
           <Routes>
+            <Route path="/DigitalPioneerAward" element={<DigitalPioneerOverview />} />
             <Route path="/overview" element={<DigitalPioneerOverview />} />
             <Route path="/committee" element={<ReviewAccess><AwardManagement /></ReviewAccess>} />
             <Route path="/awards" element={<ReviewAccess><AwardManagement /></ReviewAccess>} />
