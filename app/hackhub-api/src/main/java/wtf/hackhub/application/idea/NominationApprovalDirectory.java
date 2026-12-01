@@ -25,6 +25,11 @@ public class NominationApprovalDirectory {
 	// The deployed roster and existing nominations use this key for Vinod.
 	private static final String VINOD_APPROVAL_KEY = "vio2kor@bosch.com";
 
+	/** The verified SSO address bound to this workbook reviewer; never infer a domain from an NT account. */
+	public static String verifiedAddressForRosterKey(String key) {
+		return VINOD_APPROVAL_KEY.equals(key) ? VINOD_VERIFIED_EMAIL : key;
+	}
+
 	public record Employee(String email, String nt, String name, String orgUnit, String nominatingHead, String hodNt,
 			String hodEmail, boolean allowSelfApproval) {
 	}

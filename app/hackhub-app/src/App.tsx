@@ -90,6 +90,13 @@ function BrowseVotingAccess({ children }: { children: ReactNode }) {
   </Container>
 }
 
+function CampaignProjectsRedirect() {
+  const { id } = useParams<{ id: string }>()
+  const query = new URLSearchParams(useLocation().search)
+  if (id) query.set('awardId', id)
+  return <Navigate to={'/projects?' + query} replace />
+}
+
 function App() {
   const location = useLocation()
   const { user, loading, initialized, initialize } = useAuthStore()
@@ -167,12 +174,12 @@ function App() {
             <Route path="/hackathons/create" element={isParticipant ? <Navigate to="/" replace /> : <CreateHackathon />} />
             <Route path="/hackathons/:id" element={isParticipant ? <Navigate to="/" replace /> : <HackathonAccess><AwardManagement /></HackathonAccess>} />
             <Route path="/hackathons/:id/edit" element={isParticipant ? <Navigate to="/" replace /> : <HackathonAccess><HackathonEdit /></HackathonAccess>} />
-            <Route path="/hackathons/:id/teams" element={<Navigate to="/projects" replace />} />
-            <Route path="/organizations/:orgId/hackathons/:id/teams" element={<Navigate to="/projects" replace />} />
+            <Route path="/hackathons/:id/teams" element={<CampaignProjectsRedirect />} />
+            <Route path="/organizations/:orgId/hackathons/:id/teams" element={<CampaignProjectsRedirect />} />
             <Route path="/teams" element={<Navigate to="/projects" replace />} />
             <Route path="/teams/:id" element={<Navigate to="/projects" replace />} />
             <Route path="/ideas" element={<Navigate to="/projects" replace />} />
-            <Route path="/hackathons/:id/ideas" element={<Navigate to="/projects" replace />} />
+            <Route path="/hackathons/:id/ideas" element={<CampaignProjectsRedirect />} />
             <Route path="/projects" element={<BrowseVotingAccess><DeferredPage load={loadProjectShowcase} /></BrowseVotingAccess>} />
             <Route path="/nominate" element={<ProjectShowcase nominationMode />} />
             <Route path="/my-nominations" element={<NominationApprovals />} />

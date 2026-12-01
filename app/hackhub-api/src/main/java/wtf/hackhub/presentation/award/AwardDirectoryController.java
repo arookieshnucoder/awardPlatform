@@ -5,11 +5,14 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import wtf.hackhub.application.award.AwardDefinition;
 import wtf.hackhub.application.award.AwardDirectory;
+import wtf.hackhub.application.award.AwardRosterImport;
 
 import java.io.IOException;
 import java.util.List;
@@ -19,9 +22,11 @@ import java.util.UUID;
 @RequestMapping("/api/v1/award-events")
 public class AwardDirectoryController {
 	private final AwardDirectory directory;
+	private final AwardRosterImport rosterImport;
 
-	public AwardDirectoryController(AwardDirectory directory) {
+	public AwardDirectoryController(AwardDirectory directory, AwardRosterImport rosterImport) {
 		this.directory = directory;
+		this.rosterImport = rosterImport;
 	}
 
 	public record Creation(@NotNull @Pattern(regexp = "[a-z0-9]+(?:-[a-z0-9]+)*") @jakarta.validation.constraints.Size(max = 63) String slug,
@@ -37,6 +42,11 @@ public class AwardDirectoryController {
 	public record Image(UUID id) {
 	}
 
+	@ExceptionHandler(AwardRosterImport.InvalidRoster.class)
+	public ProblemDetail invalidRoster(AwardRosterImport.InvalidRoster error) {
+		return ProblemDetail.forStatusAndDetail(error.getStatusCode(), error.getReason());
+	}
+
 	@GetMapping
 	public List<AwardDirectory.Event> list(@AuthenticationPrincipal UUID user, @RequestParam(defaultValue = "all") String view) {
 		return directory.list(user, view);
@@ -47,13 +57,26 @@ public class AwardDirectoryController {
 		return directory.get(user, slug);
 	}
 
-	@PostMapping
+	@PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
 	@ResponseStatus(HttpStatus.CREATED)
 	public AwardDirectory.Event create(@AuthenticationPrincipal UUID user, @RequestBody @Valid Creation request) {
 		return directory.create(user, request.slug(), request.definition());
 	}
 
-	@PutMapping("/{slug}/config/draft")
+	@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	@ResponseStatus(HttpStatus.CREATED)
+	public AwardDirectory.Event createWithRoster(@AuthenticationPrincipal UUID user, @RequestPart("request") @Valid Creation request,
+			@RequestPart("roster") MultipartFile roster) {
+		return rosterImport.create(user, request.slug(), request.definition(), roster);
+	}
+
+	@PutMapping(value = "/{slug}/config/draft", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	public AwardDirectory.Event saveWithRoster(@AuthenticationPrincipal UUID user, @PathVariable String slug,
+			@RequestPart("request") @Valid Revision request, @RequestPart("roster") MultipartFile roster) {
+		return rosterImport.save(user, slug, request.version(), request.definition(), roster);
+	}
+
+	@PutMapping(value = "/{slug}/config/draft", consumes = MediaType.APPLICATION_JSON_VALUE)
 	public AwardDirectory.Event save(@AuthenticationPrincipal UUID user, @PathVariable String slug,
 			@RequestBody @Valid Revision request) {
 		return directory.save(user, slug, request.version(), request.definition());

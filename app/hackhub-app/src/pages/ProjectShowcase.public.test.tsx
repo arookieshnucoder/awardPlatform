@@ -17,13 +17,15 @@ vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect()
 Element.prototype.scrollIntoView = vi.fn()
 
 vi.mock('../store/authStore', () => ({ useAuthStore: () => ({ user: null }) }))
+const { getAwards } = vi.hoisted(() => ({ getAwards: vi.fn().mockResolvedValue({ content: [{ id: 'award-1', title: '2026 Award', status: 'running',
+  votingRules: { digitalPioneer: true, teamPerCategory: 5, individualScope: 'award', individualLimit: 5, departmentLimit: null } }] }) }))
 const { getNominations } = vi.hoisted(() => ({ getNominations: vi.fn().mockResolvedValue({ content: [{
   id: 'nominee-1', title: 'Public nomination', description: 'Published achievement', nominee_name: 'Associate',
   nominee_org_code: 'BD/DPA-SRE3', hackathon_id: 'award-1', category: 'Customer Values', technologies: [],
   images: [], votes: 2, status: 'submitted', created_at: '', submission_date: '',
 }] }) }))
 vi.mock('../services/publicAwardService', () => ({ PublicAwardService: {
-  getAwards: vi.fn().mockResolvedValue({ content: [{ id: 'award-1', title: '2026 Award', status: 'running' }] }),
+  getAwards,
   getNominations,
 } }))
 function LoginTarget() { return <p>Login destination: {useLocation().search}</p> }
@@ -41,16 +43,30 @@ describe('Public award browsing', () => {
     const [english, chinese] = rules.getAllByRole('list')
     expect(rules.getByText('Individual Awards — Voting Rules')).toBeInTheDocument()
     expect(rules.getByText('个人奖项投票规则')).toBeInTheDocument()
-    expect(english).toHaveTextContent('These two quotas are counted separately.')
-    expect(chinese).toHaveTextContent('本部门最多 2 位候选人、其他部门合计最多 2 位候选人投票。两类名额分别计算。')
+    expect(english).toHaveTextContent('5 Individual votes in total across all categories.')
+    expect(chinese).toHaveTextContent('合计最多可投 5 票。')
 
     await user.click(screen.getByRole('button', { name: 'Team', exact: true }))
 
     expect(rules.getByText('Team Awards — Voting Rules')).toBeInTheDocument()
     expect(rules.getByText('团队奖项投票规则')).toBeInTheDocument()
-    expect(english).toHaveTextContent('You may vote for up to 3 nominees per category.')
-    expect(chinese).toHaveTextContent('每个赛道最多可为 3 个团队提名投票。')
+    expect(english).toHaveTextContent('up to 5 votes in each Team category, for up to 15 Team votes in total.')
+    expect(chinese).toHaveTextContent('每个赛道最多可投 5 票，三个赛道合计最多 15 票。')
     expect(chinese).not.toHaveTextContent('两类名额分别计算。')
+  })
+
+  it('keeps an unbound BD entry empty and lets visitors explicitly choose another voting campaign', async () => {
+    const other = { id: 'other', title: 'Other award', status: 'running',
+      votingRules: { digitalPioneer: false, teamPerCategory: 3, individualScope: 'category', individualLimit: 4, departmentLimit: 2 } }
+    getAwards.mockResolvedValueOnce({ content: [other] }).mockResolvedValueOnce({ content: [other] })
+    getNominations.mockClear()
+    getNominations.mockResolvedValueOnce({ content: [] })
+    page()
+    expect(await screen.findByText('Digital Pioneer Award has no linked voting campaign.')).toBeInTheDocument()
+    expect(getNominations).not.toHaveBeenCalled()
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Voting award' }), 'other')
+    expect(await screen.findByRole('region', { name: 'Voting rules' })).toHaveTextContent('These two quotas are counted separately.')
+    expect(getNominations).toHaveBeenCalledExactlyOnceWith('other', 0)
   })
 
   it('shows one category badge per voting card for both nomination types', async () => {

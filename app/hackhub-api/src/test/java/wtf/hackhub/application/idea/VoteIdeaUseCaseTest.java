@@ -8,6 +8,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import wtf.hackhub.domain.*;
 import wtf.hackhub.infrastructure.persistence.IdeaMutationLock;
 import wtf.hackhub.infrastructure.persistence.auth.ProfileRepository;
+import wtf.hackhub.infrastructure.persistence.hackathon.HackathonRepository;
 import wtf.hackhub.infrastructure.persistence.idea.*;
 import java.util.*;
 import static org.assertj.core.api.Assertions.*;
@@ -20,8 +21,9 @@ class VoteIdeaUseCaseTest {
 	ProfileRepository profiles = mock(ProfileRepository.class);
 	VotingParticipantRepository roster = mock(VotingParticipantRepository.class);
 	IdeaMutationLock lock = mock(IdeaMutationLock.class);
+	HackathonRepository campaigns = mock(HackathonRepository.class);
 	VoteIdeaUseCase useCase = new VoteIdeaUseCase(ideas, votes, profiles,
-			new NomineeDirectory(profiles, roster, mock(NominationApprovalDirectory.class)), lock);
+			new NomineeDirectory(profiles, roster, mock(NominationApprovalDirectory.class)), lock, new LegacyVotingRules(campaigns, 4, 5));
 	UUID voter, award = UUID.randomUUID();
 	Map<UUID, Idea> nominations = new HashMap<>();
 	Map<UUID, Profile> people = new HashMap<>();
@@ -31,6 +33,7 @@ class VoteIdeaUseCaseTest {
 	UUID person(String name, String org) {
 		UUID id = UUID.randomUUID();
 		people.put(id, new Profile(name + "@bosch.com", name, "hash"));
+		ReflectionTestUtils.setField(people.get(id), "id", id);
 		if (org != null)
 			participants.put(VoteIdeaUseCase.normalizeIdentity(name),
 					new VotingParticipant(id.toString(), org, name, VoteIdeaUseCase.normalizeIdentity(name)));
@@ -197,13 +200,66 @@ class VoteIdeaUseCaseTest {
 		UUID own = nomination("BD/DPA-SRE3", "Customer Values");
 		UUID outside = nomination("BD/BA-AP", "Innovation Breakthrough");
 		var selected = List.of(new IdeaVote(own, voter), new IdeaVote(outside, voter));
-		when(votes.findAllByUserId(voter)).thenReturn(selected);
+		when(votes.findBallotCampaignIds(voter)).thenReturn(List.of(award));
+		when(votes.findAllByUserIdAndHackathonId(voter, award)).thenReturn(selected);
 		useCase.clearAll(voter);
 		var ordered = inOrder(profiles, votes);
 		ordered.verify(profiles).findByIdForUpdate(voter);
-		ordered.verify(votes).findAllByUserId(voter);
+		ordered.verify(votes).findBallotCampaignIds(voter);
+		ordered.verify(votes).findAllByUserIdAndHackathonId(voter, award);
 		ordered.verify(votes).deleteAll(selected);
 		verifyNoInteractions(lock);
+	}
+
+	@Test
+	void linked_award_shares_five_individual_votes_across_tracks_and_allows_five_teams_each_track() {
+		UUID bd = award;
+		when(campaigns.findDigitalPioneerCampaignId()).thenReturn(Optional.of(bd));
+		for (int i = 0; i < 5; i++) {
+			useCase.execute(nomination("BD/DPA-SRE3", i % 2 == 0 ? "Customer Values" : "Collaboration to Win"), voter);
+		}
+		assertThatThrownBy(() -> useCase.execute(nomination("BD/BA-AP", "Innovation Breakthrough"), voter))
+				.isInstanceOf(VoteIdeaUseCase.VoteLimitExceededException.class).hasMessageContaining("Individual categories share a limit of 5");
+		for (String track : List.of("Customer Values", "Innovation Breakthrough")) {
+			for (int i = 0; i < 6; i++) {
+				UUID id = nomination("BD/BA-AP", track);
+				ReflectionTestUtils.setField(nominations.get(id), "teamId", UUID.randomUUID());
+				if (i < 5) useCase.submit(bd, List.of(id), voter);
+				else assertThatThrownBy(() -> useCase.submit(bd, List.of(id), voter))
+						.isInstanceOf(VoteIdeaUseCase.VoteLimitExceededException.class);
+			}
+		}
+		award = UUID.randomUUID();
+		useCase.execute(nomination("BD/DPA-SRE3", "Customer Values"), voter);
+		useCase.execute(nomination("BD/DPA-SRE3", "Customer Values"), voter);
+		assertThatThrownBy(() -> useCase.execute(nomination("BD/DPA-SRE3", "Customer Values"), voter))
+				.isInstanceOf(VoteIdeaUseCase.OwnDepartmentVoteLimitExceededException.class);
+	}
+
+	@Test
+	void digital_pioneer_preserves_the_resolved_voting_identity_requirement() {
+		when(campaigns.findDigitalPioneerCampaignId()).thenReturn(Optional.of(award));
+		UUID admin = person("unlisted.admin", null);
+		ReflectionTestUtils.setField(people.get(admin), "role", Profile.Role.ADMIN);
+		var id = nomination("BD/BA-AP", "Customer Values");
+		assertThatThrownBy(() -> useCase.submit(award, List.of(id), admin))
+				.isInstanceOf(VoteIdeaUseCase.ParticipantNotEligibleException.class);
+		assertThat(ballot).isEmpty();
+	}
+
+	@Test
+	void cross_award_batch_and_mismatched_withdrawal_are_rejected_before_any_write() {
+		UUID firstAward = award;
+		UUID first = nomination("BD/BA-AP", "Customer Values");
+		award = UUID.randomUUID();
+		UUID second = nomination("BD/BA-AP", "Customer Values");
+		ballot.put(second, new IdeaVote(second, voter));
+		assertThatThrownBy(() -> useCase.submit(List.of(first, second), voter)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> useCase.submit(firstAward, List.of(second), voter)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> useCase.deleteRecord(firstAward, second, voter)).isInstanceOf(IllegalArgumentException.class);
+		assertThat(ballot).containsOnlyKeys(second);
+		verify(votes, never()).save(any());
+		verify(votes, never()).delete(any());
 	}
 
 	@Test

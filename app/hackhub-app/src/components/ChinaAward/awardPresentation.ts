@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { nominationClosesAt, nominationResubmissionClosesAt } from '../../config/nominationWindow'
 import { votingEndsAt, votingStartsAt } from '../../config/votingWindow'
 import type { AwardEvent, Locale, Localized, Stage } from '../../services/awardDirectoryService'
@@ -11,6 +12,7 @@ export const stages: Record<Stage, Localized> = {
   voting: { en: 'Voting', zh: '投票' },
   scoring: { en: 'Scoring', zh: '评分' },
 }
+const stageIds = Object.keys(stages) as Stage[]
 
 export function text(value: Localized | null | undefined, locale: Locale) {
   return value?.[locale] || value?.en || ''
@@ -19,6 +21,7 @@ export function text(value: Localized | null | undefined, locale: Locale) {
 export const overviewPath = (event: AwardEvent) => `${directoryPath}/e/${event.slug}`
 export const eventPath = (event: AwardEvent) => event.entryType === 'legacy' ? legacyPath : overviewPath(event)
 export const editPath = (event: AwardEvent) => `${directoryPath}/manage?edit=${event.slug}`
+export const backdrop = (url?: string | null) => url ? { '--image': `url("${url}")` } as CSSProperties : undefined
 
 export function theme(event: AwardEvent) {
   if (event.entryType === 'legacy') return 'theme-bd'
@@ -26,6 +29,11 @@ export function theme(event: AwardEvent) {
 }
 
 export type Milestone = { at: number; label: Localized }
+
+export function unscheduledStages(event: AwardEvent): Localized[] {
+  if (event.entryType === 'legacy') return []
+  return stageIds.filter(stage => !event.definition.windows[stage]).map(stage => stages[stage])
+}
 
 export function milestones(event: AwardEvent): Milestone[] {
   if (event.entryType === 'legacy') {
@@ -36,7 +44,7 @@ export function milestones(event: AwardEvent): Milestone[] {
       { at: votingEndsAt, label: { en: 'Public voting closes', zh: '大众投票结束' } },
     ]
   }
-  return (Object.keys(stages) as Stage[]).flatMap((stage) => {
+  return stageIds.flatMap((stage) => {
     const window = event.definition.windows[stage]
     return window ? [
       { at: Date.parse(window.opensAt), label: { en: `${stages[stage].en} opens`, zh: `${stages[stage].zh}开始` } },

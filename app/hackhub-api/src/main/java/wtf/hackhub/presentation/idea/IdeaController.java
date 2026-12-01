@@ -164,7 +164,7 @@ public class IdeaController {
 	@PostMapping("/api/v1/me/votes")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void submitVotes(@Valid @RequestBody SubmitVotesRequest req, @AuthenticationPrincipal UUID userId) {
-		voteIdeaUseCase.submit(req.ideaIds(), userId);
+		voteIdeaUseCase.submit(req.hackathonId(), req.ideaIds(), userId);
 		req.ideaIds().stream().distinct().forEach(this::publishVote);
 	}
 
@@ -174,23 +174,24 @@ public class IdeaController {
 		catch (RuntimeException ignored) { /* Clients also revalidate totals over HTTP. */ }
 	}
 
-	public record SubmitVotesRequest(
+	public record SubmitVotesRequest(UUID hackathonId,
 			@jakarta.validation.constraints.NotEmpty List<@jakarta.validation.constraints.NotNull UUID> ideaIds) {
 	}
 
 	@Operation(summary = "Delete one voting record belonging to the signed-in user")
 	@DeleteMapping("/api/v1/me/votes/{ideaId}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	public void deleteVoteRecord(@PathVariable UUID ideaId, @AuthenticationPrincipal UUID userId) {
-		voteIdeaUseCase.deleteRecord(ideaId, userId);
+	public void deleteVoteRecord(@PathVariable UUID ideaId, @RequestParam(required = false) UUID hackathonId,
+			@AuthenticationPrincipal UUID userId) {
+		voteIdeaUseCase.deleteRecord(hackathonId, ideaId, userId);
 		publishVote(ideaId);
 	}
 
-	@Operation(summary = "Clear all votes belonging to the signed-in user")
+	@Operation(summary = "Clear the signed-in user's ballot for one award")
 	@DeleteMapping("/api/v1/me/votes")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	public void clearMyVotes(@AuthenticationPrincipal UUID userId) {
-		voteIdeaUseCase.clearAll(userId);
+	public void clearMyVotes(@RequestParam(required = false) UUID hackathonId, @AuthenticationPrincipal UUID userId) {
+		voteIdeaUseCase.clearAll(hackathonId, userId);
 	}
 
 	@DeleteMapping("/api/v1/hackathons/{hackathonId}/votes")

@@ -1,12 +1,14 @@
 package wtf.hackhub.application.idea;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.test.context.support.WithMockUser;
 import wtf.hackhub.support.PostgresIntegrationTest;
 
 import java.util.List;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -125,6 +127,47 @@ class VotingSubmissionIT extends PostgresIntegrationTest {
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM idea_votes WHERE user_id=?", Integer.class, voter))
 				.isEqualTo(6);
 	}
+	@Test
+	void linked_digital_pioneer_and_a_second_legacy_award_keep_independent_ballots() throws Exception {
+		UUID voter = UUID.fromString(insertProfile("award-scope@fixture.test", "Award Voter", "admin"));
+		jdbc.update("UPDATE profiles SET org_code='BD/DPA-SRE3' WHERE id=?", voter);
+		UUID bd = award(voter), other = award(voter);
+		// The integration harness truncates directory rows along with the legacy tables.
+		jdbc.execute("""
+				WITH entry AS (
+				    INSERT INTO award_events(id,slug,entry_type,current_version)
+				    VALUES(gen_random_uuid(),'bdcn-digital-pioneer-2026','legacy',1)
+				    ON CONFLICT (slug) DO UPDATE SET legacy_hackathon_id=NULL RETURNING id,current_version)
+				INSERT INTO award_event_versions(event_id,version,definition)
+				SELECT id,current_version,'{}'::jsonb FROM entry ON CONFLICT DO NOTHING
+				""");
+		jdbc.update("UPDATE hackathons SET title='2026 Digital Pioneer Award' WHERE id IN (?,?)", bd, other);
+		jdbc.update("UPDATE hackathons SET description='Recognizing contributions in Customer Values, Innovation Breakthrough, and Collaboration to Win.' WHERE id=?", bd);
+		jdbc.execute(new ClassPathResource("db/migration/V036__link_digital_pioneer_voting_campaign.sql").getContentAsString(StandardCharsets.UTF_8));
+		assertThat(jdbc.queryForObject("SELECT legacy_hackathon_id FROM award_events WHERE slug='bdcn-digital-pioneer-2026'", UUID.class)).isEqualTo(bd);
+		for (int i = 0; i < 5; i++) {
+			UUID individual = idea(bd, voter);
+			if (i % 2 == 0) jdbc.update("UPDATE ideas SET category='Collaboration to Win' WHERE id=?", individual);
+			votes.submit(bd, List.of(individual, teamIdea(bd, voter)), voter);
+		}
+		assertThatThrownBy(() -> votes.submit(bd, List.of(idea(bd, voter)), voter))
+				.isInstanceOf(VoteIdeaUseCase.VoteLimitExceededException.class);
+		assertThatThrownBy(() -> votes.execute(teamIdea(bd, voter), voter)).isInstanceOf(VoteIdeaUseCase.VoteLimitExceededException.class);
+		UUID otherTeamTrack = teamIdea(bd, voter);
+		jdbc.update("UPDATE ideas SET category='Collaboration to Win' WHERE id=?", otherTeamTrack);
+		votes.execute(otherTeamTrack, voter);
+
+		UUID otherTeam = teamIdea(other, voter);
+		votes.submit(other, List.of(otherTeam, teamIdea(other, voter), teamIdea(other, voter)), voter);
+		assertThatThrownBy(() -> votes.execute(teamIdea(other, voter), voter)).isInstanceOf(VoteIdeaUseCase.VoteLimitExceededException.class);
+		assertThatThrownBy(() -> votes.submit(bd, List.of(otherTeam), voter)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> votes.deleteRecord(bd, otherTeam, voter)).isInstanceOf(IllegalArgumentException.class);
+		votes.clearAll(other, voter);
+		assertThat(jdbc.queryForList("SELECT DISTINCT i.hackathon_id FROM idea_votes v JOIN ideas i ON i.id=v.idea_id WHERE user_id=?", UUID.class, voter))
+				.containsExactly(bd);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM idea_votes WHERE user_id=?", Integer.class, voter)).isEqualTo(11);
+	}
+
 	@Test
 	void concurrent_team_clicks_cannot_exceed_three() throws Exception {
 		UUID voter = participant("BD/DPA-SRE3"), award = award(voter);

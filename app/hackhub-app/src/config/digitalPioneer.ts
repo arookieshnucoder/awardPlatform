@@ -141,8 +141,6 @@ export const DIGITAL_PIONEER_RECOMMENDATIONS = [
 ] as const
 
 export const DIGITAL_PIONEER_VOTING_RULES = {
-  votesPerTrack: 4,
-  minimumOutsideDepartment: 2,
   shortlistPerTrack: 10,
   finalistPerTrack: 5,
 } as const

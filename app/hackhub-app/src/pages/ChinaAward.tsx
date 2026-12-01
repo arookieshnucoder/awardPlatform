@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, matchPath, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { IconGlobe, IconMenu2, IconSearch, IconStar } from '@tabler/icons-react'
@@ -6,7 +6,14 @@ import { useAuthStore } from '../store/authStore'
 import { awardDirectory, type AwardEvent, type AwardView, type Locale } from '../services/awardDirectoryService'
 import { AwardReel } from '../components/ChinaAward/AwardReel'
 import { AwardEditor } from '../components/ChinaAward/AwardEditor'
-import { directoryPath, editPath, eventPath, formatDate, legacyPath, milestones, overviewPath, statusOf, text, theme } from '../components/ChinaAward/awardPresentation'
+import { AwardRulesPreview } from '../components/ChinaAward/AwardRulesPreview'
+import { AwardTimeline } from '../components/ChinaAward/AwardTimeline'
+import { EventRoster } from '../components/ChinaAward/EventRoster'
+import ConfiguredAwardWorkflow from '../components/ChinaAward/ConfiguredAwardWorkflow'
+import { sectionStage, stageNotice } from '../components/ChinaAward/workflowStage'
+import { showEntryNotice } from '../lib/entryNotice'
+import { awardWorkflow, workflowKey } from '../services/configuredAwardWorkflow'
+import { backdrop, directoryPath, editPath, eventPath, formatDate, legacyPath, milestones, overviewPath, statusOf, text, theme } from '../components/ChinaAward/awardPresentation'
 import boschLogo from '../components/ChinaAward/assets/bosch.svg'
 import './ChinaAward.css'
 
@@ -28,7 +35,6 @@ const typeNames = {
   individual: { en: 'Individual', zh: '个人' },
   both: { en: 'Individual & team', zh: '个人和团队' },
 }
-const backdrop = (url?: string | null) => url ? { '--image': `url("${url}")` } as CSSProperties : undefined
 
 function useFollow(userId: string) {
   const cache = useQueryClient()
@@ -50,18 +56,16 @@ function Bookmark({ event, locale, userId }: { event: AwardEvent; locale: Locale
   </>
 }
 
-function Directory({ view, home = false, locale, userId, organizer }: {
-  view: AwardView; home?: boolean; locale: Locale; userId: string; organizer: boolean
+function Directory({ view, home = false, locale, userId }: {
+  view: AwardView; home?: boolean; locale: Locale; userId: string
 }) {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<keyof typeof statusNames>('all')
   const events = useQuery({
     queryKey: ['award-directory', userId, view],
     queryFn: () => awardDirectory.list(view),
-    enabled: view !== 'organized' || organizer,
   })
   const zh = locale === 'zh'
-  if (view === 'organized' && !organizer) return <Navigate to={directoryPath} replace />
 
   const all = events.data ?? []
   const now = Date.now()
@@ -75,7 +79,7 @@ function Directory({ view, home = false, locale, userId, organizer }: {
     .filter(({ at }) => at >= now).sort((a, b) => a.at - b.at).slice(0, 3)
 
   return <main className="wrap">
-    {home && <AwardReel events={all.filter((event) => event.featuredOrder !== null)} locale={locale} />}
+    {home && <AwardReel events={all} locale={locale} />}
     <section className="directory" id="directory" aria-labelledby="award-directory-heading">
       <div className="section-head">
         <div className="title-with-count"><h2 id="award-directory-heading">{text(views[view], locale)}</h2><span className="count">{matches.length}</span></div>
@@ -86,7 +90,7 @@ function Directory({ view, home = false, locale, userId, organizer }: {
             {(Object.keys(statusNames) as (keyof typeof statusNames)[]).filter((key) => key !== 'draft' || view === 'organized')
               .map((key) => <option key={key} value={key}>{text(statusNames[key], locale)}</option>)}
           </select>
-          {view === 'organized' && <Link className="secondary" to={directoryPath + '/manage'}>{zh ? '＋ 创建活动' : '+ Create event'}</Link>}
+          {view !== 'following' && <Link className="secondary" to={directoryPath + '/manage'}>{zh ? '＋ 创建活动' : '+ Create event'}</Link>}
         </div>
       </div>
       {events.isPending && <p role="status">{zh ? '正在加载活动…' : 'Loading events…'}</p>}
@@ -96,14 +100,17 @@ function Directory({ view, home = false, locale, userId, organizer }: {
           const current = statusOf(event, now)
           const next = milestones(event).find(({ at }) => at >= now)
           return <article className={`card ${theme(event)}`} key={event.id} style={backdrop(event.coverUrl)}>
-            <div className="art" aria-hidden />
-            <div className="card-body">
-              <div className="card-first"><span className={`status ${current}`}>{text(statusNames[current], locale)}</span><Bookmark {...{ event, locale, userId }} /></div>
-              <h3><Link className="card-title" to={eventPath(event)}>{text(event.definition.title, locale)}</Link></h3>
-              <p className="meta">{event.definition.organizer} · {text(typeNames[event.definition.nominationType], locale)} · {event.definition.tracks.length}{zh ? ' 条赛道' : ' tracks'}</p>
-              <div className="card-last"><span className="subtle">{next && formatDate(next.at, locale, { day: 'numeric', month: 'short' }) + ' · ' + text(next.label, locale)}</span>
-                <Link className="textlink" to={eventPath(event)}>{zh ? '查看活动 →' : 'View event →'}</Link></div>
-            </div>
+            <Link className="card-link" to={eventPath(event)} aria-labelledby={`award-title-${event.id}`}>
+              <div className="art" aria-hidden />
+              <div className="card-body">
+                <div className="card-first"><span className={`status ${current}`}>{text(statusNames[current], locale)}</span></div>
+                <h3 id={`award-title-${event.id}`}>{text(event.definition.title, locale)}</h3>
+                <p className="meta">{event.definition.organizer} · {text(typeNames[event.definition.nominationType], locale)} · {event.definition.tracks.length}{zh ? ' 条赛道' : ' tracks'}</p>
+                <div className="card-last"><span className="subtle">{next && formatDate(next.at, locale, { day: 'numeric', month: 'short' }) + ' · ' + text(next.label, locale)}</span>
+                  <span className="textlink">{zh ? '查看活动 →' : 'View event →'}</span></div>
+              </div>
+            </Link>
+            <Bookmark {...{ event, locale, userId }} />
           </article>
         })}
       </div> : <div className="empty">
@@ -128,6 +135,8 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
   const { hash } = useLocation()
   const cache = useQueryClient()
   const record = useQuery({ queryKey: ['award-directory', userId, 'event', slug], queryFn: () => awardDirectory.get(slug) })
+  const access = useQuery({ queryKey: [...workflowKey(userId, slug), 'access'], queryFn: () => awardWorkflow.access(slug),
+    enabled: record.data?.entryType === 'configured' && record.data.published })
   const publication = useMutation({ mutationFn: awardDirectory.publish, onSuccess: () => cache.invalidateQueries({ queryKey: ['award-directory', userId] }) })
   const zh = locale === 'zh'
   useEffect(() => {
@@ -137,13 +146,21 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
   if (!record.data) return <main className="wrap directory"><p role="alert">{zh ? '活动无法访问。' : 'This event is unavailable.'}</p><Link to={directoryPath}>{text(views.all, locale)}</Link></main>
   const event = record.data
   if (event.entryType === 'legacy') return <Navigate to={legacyPath} replace />
-  if (section && section !== 'nominate' && section !== 'browse') return <Navigate to={overviewPath(event)} replace />
+  if (section && !['nominate', 'mine', 'approvals', 'browse', 'votes', 'records', 'scoring', 'results', 'people'].includes(section)) return <Navigate to={overviewPath(event)} replace />
+  if (section === 'people' && !event.canManage) return <main className="wrap page"><p role="alert">{zh ? '需要本活动的管理员权限。' : 'Event administrator access is required.'}</p></main>
   const definition = event.definition
-  const stageLinks = <div className="hero-actions">
-    <Link className="cta" to={overviewPath(event) + '/nominate'}>{zh ? '开始提名' : 'Start Your Nomination'} →</Link>
-    <Link className="secondary" to={overviewPath(event) + '/browse'}>{zh ? '浏览与投票' : 'Browse & Vote'} →</Link>
-  </div>
-  return <main className="wrap page">
+  const needsSharedRubric = Object.keys(definition.criteriaByType ?? {}).length > 0
+  const links = [
+    ['nominate', zh ? '开始提名' : 'Start Your Nomination', access.data?.canNominate],
+    ['mine', zh ? '我的提名' : 'My Nominations', event.published],
+    ['approvals', zh ? 'HoD 审批' : 'HoD Approvals', access.data?.canApprove],
+    ['browse', zh ? '浏览与投票' : 'Browse & Vote', event.published && (access.data?.canVote || access.data?.canScore || event.canManage)],
+    ['votes', zh ? '我的投票' : 'My Voting Records', access.data?.canVote],
+    ['scoring', zh ? '委员会评分' : 'Committee Scoring', access.data?.canScore],
+    ['results', zh ? '评分与排名' : 'Scores & Rankings', event.published && (event.canManage || access.data?.canScore)],
+    ['people', zh ? '人员与权限' : 'People & Permissions', event.canManage],
+  ] as const
+  return <main className="wrap page award-detail">
     <Link className="textlink" to={event.published ? directoryPath : viewPaths.organized}>← {text(event.published ? views.all : views.organized, locale)}</Link>
     <section className={`hero event-cover ${theme(event)}`} style={backdrop(event.backgroundUrl ?? event.coverUrl)}>
       <div className="hero-copy">
@@ -152,46 +169,51 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
         <div className="hero-actions">
           <Bookmark {...{ event, locale, userId }} />
           {!event.published && event.canManage && <>
-            <Link className="secondary" to={editPath(event)}>{zh ? '编辑草稿' : 'Edit draft'}</Link>
-            <button type="button" className="secondary" disabled={publication.isPending} onClick={() => publication.mutate(event)}>{zh ? '发布活动概览' : 'Publish event overview'}</button>
+            <Link className="secondary" to={editPath(event) + (needsSharedRubric ? '#scoring' : '')}>{needsSharedRubric
+              ? (zh ? '设置活动统一评分标准' : 'Set event-wide scoring criteria') : (zh ? '编辑草稿' : 'Edit draft')}</Link>
+            {!needsSharedRubric && (definition.windows.nomination
+              ? <button type="button" className="secondary" disabled={publication.isPending} onClick={() => publication.mutate(event)}>{zh ? '发布活动概览' : 'Publish event overview'}</button>
+              : <Link className="secondary" to={editPath(event) + '#timeline'}>{zh ? '设置提名时间以发布' : 'Set nomination dates to publish'}</Link>)}
           </>}
         </div>
         {publication.error && <p className="form-error" role="alert">{publication.error.message}</p>}
       </div>
     </section>
-    {section ? <section className="event-content">
-      <h2>{section === 'nominate' ? (zh ? '提名' : 'Nomination') : (zh ? '浏览与投票' : 'Browse & Vote')}</h2>
-      <p className="detail-note">{zh ? '本届流程尚未启用。活动概览可查看已配置的时间和规则。' : 'This workflow is not enabled yet. View the event overview for its planned dates and rules.'}</p>
-      <Link to={overviewPath(event)} className="textlink">{zh ? '返回活动概览' : 'Back to overview'}</Link>
-    </section> : <div className="event-content">
+    <div className="event-worklinks" aria-label={zh ? '活动操作' : 'Event actions'}>
+      {links.filter(([, , allowed]) => allowed).map(([path, label]) => <Link key={path} aria-current={path === section ? 'page' : undefined}
+        className="secondary" to={overviewPath(event) + '/' + path} onClick={e => showEntryNotice(e, stageNotice(event, sectionStage(path)))}>{label}</Link>)}
+    </div>
+    {access.isError && <p role="alert">{access.error.message} <button onClick={() => void access.refetch()}>{zh ? '重试' : 'Retry'}</button></p>}
+    {section ? <div key={userId + '/' + slug + '/' + section}>
+      {section === 'people' ? <div className="event-content"><EventRoster {...{ slug, userId, locale }} /></div> : event.published
+        ? <ConfiguredAwardWorkflow {...{ event, userId, locale, section }} />
+        : <p className="event-content">{zh ? '发布后开放活动办理。' : 'Publish this event before opening its workflows.'}</p>}
+    </div> : <div className="event-content">
       {definition.description && <section className="chapter"><h2>{zh ? '活动介绍' : 'Introduction'}</h2><p>{text(definition.description, locale)}</p></section>}
-      <section className="chapter"><h2>{zh ? '奖项赛道与标准' : 'Categories & Criteria'}</h2>
+      <section className="chapter"><h2>{zh ? '奖项赛道' : 'Award tracks'}</h2>
         <div className="track-grid">{definition.tracks.map((track) => <article key={track.id}><h3>{text(track.name, locale)}</h3>
-          {track.description && <p>{text(track.description, locale)}</p>}</article>)}</div>
+          {track.description && <p>{text(track.description, locale) || track.description.zh}</p>}</article>)}</div>
       </section>
-      <section className="chapter" id="timeline"><h2>{zh ? '时间线' : 'Timeline'}</h2><ul className="dates">
-        {milestones(event).map(({ at, label }) => <li key={`${at}:${label.en}`}><time dateTime={new Date(at).toISOString()}>{formatDate(at, locale, undefined, definition.timezone)}</time>{text(label, locale)}</li>)}
-      </ul></section>
+      <AwardTimeline event={event} locale={locale} />
       {definition.rules && <section className="chapter"><h2>{zh ? '评选规则' : 'Award rules'}</h2><p>{text(definition.rules, locale)}</p></section>}
+      <AwardRulesPreview definition={definition} locale={locale} />
       {definition.prizes && <section className="chapter"><h2>{zh ? '奖品' : 'Prize'}</h2><p>{text(definition.prizes, locale)}</p></section>}
-      {event.published && stageLinks}
     </div>}
   </main>
 }
 
-function Manage({ locale, userId, organizer }: { locale: Locale; userId: string; organizer: boolean }) {
+function Manage({ locale, userId }: { locale: Locale; userId: string }) {
   const [search] = useSearchParams()
   const slug = search.get('edit')
   const event = useQuery({
     queryKey: ['award-directory', userId, 'event', slug],
     queryFn: () => awardDirectory.get(slug ?? ''),
-    enabled: organizer && Boolean(slug),
+    enabled: Boolean(slug),
   })
-  if (!organizer) return <Navigate to={directoryPath} replace />
   if (slug && event.isPending) return <p className="wrap" role="status">{locale === 'zh' ? '正在加载草稿…' : 'Loading draft…'}</p>
   if (slug && (!event.data?.canManage || event.data.published)) return <Navigate to={viewPaths.organized} replace />
   return <>
-    <Directory view="organized" {...{ locale, userId, organizer }} />
+    <Directory view="organized" {...{ locale, userId }} />
     <AwardEditor key={slug ?? 'new'} event={event.data} {...{ locale, userId }} />
   </>
 }
@@ -208,6 +230,7 @@ function Help({ locale }: { locale: Locale }) {
 
 export default function ChinaAward() {
   const { user, logout } = useAuthStore()
+  const cache = useQueryClient()
   const location = useLocation()
   const [locale, setLocale] = useState<Locale>(() => {
     try { return localStorage.getItem('china-award-language') === 'zh' ? 'zh' : 'en' } catch { return 'en' }
@@ -223,24 +246,26 @@ export default function ChinaAward() {
   }, [location.pathname, location.hash])
   if (!user) return null
   const zh = locale === 'zh'
-  const organizer = user.role === 'admin' || user.role === 'manager'
-  const common = { userId: user.id, locale, organizer }
+  const common = { userId: user.id, locale }
   const sectionMatch = matchPath(directoryPath + '/e/:slug/:section?', location.pathname)
   const sectionRoot = sectionMatch && directoryPath + '/e/' + encodeURIComponent(sectionMatch.params.slug ?? '')
+  const guardEntry = (e: React.MouseEvent<HTMLAnchorElement>, section: string) => {
+    const event = cache.getQueryData<AwardEvent>(['award-directory', user.id, 'event', sectionMatch?.params.slug])
+    if (event?.entryType === 'configured') showEntryNotice(e, stageNotice(event, sectionStage(section)))
+  }
   const changeLanguage = () => {
     const next = zh ? 'en' : 'zh'
     setLocale(next)
     try { localStorage.setItem('china-award-language', next) } catch { /* The current session can still switch languages. */ }
   }
   return <div className="china-award" lang={zh ? 'zh-CN' : 'en'}>
-    <div className="brandline" />
-    <header><div className="wrap bar">
-      <Link to="/" className="brand"><img src={boschLogo} alt="Bosch" /><b>China Award</b></Link>
+    <header className="award-header"><div className="brandline" aria-hidden="true" /><div className="bar">
+      <Link to="/" className="brand" aria-label="Bosch China Award"><img src={boschLogo} alt="Bosch" /><b>China Award</b></Link>
       <nav aria-label={zh ? '活动导航' : 'Event navigation'}>
         {sectionRoot ? <>
           <Link to={sectionRoot} aria-current={!sectionMatch.params.section ? 'page' : undefined}>{zh ? '概览' : 'Overview'}</Link>
-          <Link to={sectionRoot + '/nominate'} aria-current={sectionMatch.params.section === 'nominate' ? 'page' : undefined}>{zh ? '提名' : 'Nomination'}</Link>
-          <Link to={sectionRoot + '/browse'} aria-current={sectionMatch.params.section === 'browse' ? 'page' : undefined}>{zh ? '浏览与投票' : 'Browse & Vote'}</Link>
+          <Link to={sectionRoot + '/nominate'} onClick={e => guardEntry(e, 'nominate')} aria-current={sectionMatch.params.section === 'nominate' ? 'page' : undefined}>{zh ? '提名' : 'Nomination'}</Link>
+          <Link to={sectionRoot + '/browse'} onClick={e => guardEntry(e, 'browse')} aria-current={sectionMatch.params.section === 'browse' ? 'page' : undefined}>{zh ? '浏览与投票' : 'Browse & Vote'}</Link>
         </> : <>
           <Link to={directoryPath} aria-current={location.pathname === directoryPath ? 'page' : undefined}>{text(views.all, locale)}</Link>
           <Link to={directoryPath + '/help'} aria-current={location.pathname.endsWith('/help') ? 'page' : undefined}>{zh ? '帮助' : 'Help'}</Link>
@@ -248,10 +273,10 @@ export default function ChinaAward() {
       </nav>
       <button type="button" className="lang" onClick={changeLanguage} aria-label={zh ? 'Switch to English' : '切换到中文'}><IconGlobe size={18} />{zh ? 'EN' : '中文'}</button>
       <div className="menu-wrap" onKeyDown={(e) => { if (e.key === 'Escape') setMenu(false) }} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(false) }}>
-        <button type="button" className="menu-toggle" aria-expanded={menu} aria-controls="award-menu" onClick={() => setMenu(!menu)}><IconMenu2 size={19} />{zh ? '菜单' : 'Menu'}</button>
+        <button type="button" className="menu-toggle" aria-label={zh ? '菜单' : 'Menu'} aria-expanded={menu} aria-controls="award-menu" onClick={() => setMenu(!menu)}><IconMenu2 size={19} /><span>{zh ? '菜单' : 'Menu'}</span></button>
         <div className="menu-pop" id="award-menu" hidden={!menu}>
           <Link to={viewPaths.following} onClick={() => setMenu(false)}>{text(views.following, locale)}</Link>
-          {organizer && <Link to={viewPaths.organized} onClick={() => setMenu(false)}>{text(views.organized, locale)}</Link>}
+          <Link to={viewPaths.organized} onClick={() => setMenu(false)}>{text(views.organized, locale)}</Link>
           <button type="button" onClick={() => void logout()}>{zh ? '退出登录' : 'Sign out'}</button>
         </div>
       </div>

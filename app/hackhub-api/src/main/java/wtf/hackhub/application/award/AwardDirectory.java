@@ -25,10 +25,12 @@ import java.util.UUID;
 public class AwardDirectory {
 	private static final String DIRECTORY = """
 			SELECT e.id, e.slug, e.entry_type, e.owner_profile_id, e.featured_order,
-				e.current_version, e.published_at, v.definition, f.profile_id IS NOT NULL AS followed
+				e.current_version, e.published_at, v.definition, f.profile_id IS NOT NULL AS followed,
+				coalesce(m.is_admin, false) AS delegated_admin
 			FROM award_events e
 			JOIN award_event_versions v ON v.event_id = e.id AND v.version = e.current_version
 			LEFT JOIN award_follows f ON f.event_id = e.id AND f.profile_id = ?
+			LEFT JOIN award_event_members m ON m.event_id = e.id AND m.profile_id = ?
 			""";
 	private static final Map<String, String> IMAGE_EXTENSIONS = Map.of(
 			"image/jpeg", ".jpg", "image/png", ".png", "image/webp", ".webp");
@@ -51,16 +53,11 @@ public class AwardDirectory {
 			String coverUrl, String backgroundUrl) {
 	}
 
-	private record Caller(UUID id, String role) {
-		boolean admin() { return "admin".equals(role); }
-		boolean organizer() { return admin() || "manager".equals(role); }
-	}
-
 	private record Row(UUID id, String slug, String entryType, UUID owner, Integer featuredOrder, int version,
-			OffsetDateTime publishedAt, AwardDefinition definition, boolean followed) {
+			OffsetDateTime publishedAt, AwardDefinition definition, boolean followed, boolean delegatedAdmin) {
 		boolean published() { return publishedAt != null; }
-		boolean canManage(Caller caller) {
-			return "configured".equals(entryType) && (caller.admin() || (caller.organizer() && caller.id().equals(owner)));
+		boolean canManage(UUID user) {
+			return "configured".equals(entryType) && (user.equals(owner) || delegatedAdmin);
 		}
 	}
 
@@ -68,13 +65,12 @@ public class AwardDirectory {
 		var caller = caller(user);
 		var rows = switch (view) {
 			case "all" -> db.query(DIRECTORY + " WHERE e.published_at IS NOT NULL ORDER BY e.featured_order NULLS LAST, e.created_at DESC, e.id",
-					this::map, user);
+					this::map, user, user);
 			case "following" -> db.query(DIRECTORY + " WHERE e.published_at IS NOT NULL AND f.profile_id IS NOT NULL ORDER BY e.created_at DESC, e.id",
-					this::map, user);
+					this::map, user, user);
 			case "organized" -> {
-				requireOrganizer(caller);
-				yield db.query(DIRECTORY + " WHERE e.entry_type = 'configured' AND (? OR e.owner_profile_id = ?) ORDER BY e.created_at DESC, e.id",
-						this::map, user, caller.admin(), user);
+				yield db.query(DIRECTORY + " WHERE e.entry_type = 'configured' AND (m.is_admin OR e.owner_profile_id = ?) ORDER BY e.created_at DESC, e.id",
+						this::map, user, user, user);
 			}
 			default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown directory view.");
 		};
@@ -82,19 +78,23 @@ public class AwardDirectory {
 	}
 
 	public Event get(UUID user, String slug) {
+		return get(user, slug, true);
+	}
+
+	Event get(UUID user, String slug, boolean includeImages) {
 		var caller = caller(user);
 		var row = find(user, slug);
 		if (!row.published() && !row.canManage(caller)) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND);
 		}
-		return event(row, caller);
+		return event(row, caller, includeImages);
 	}
 
 	@Transactional
 	public Event create(UUID user, String slug, AwardDefinition definition) {
-		var caller = caller(user);
-		requireOrganizer(caller);
+		caller(user);
 		definition.validate();
+		definition.validateTrackDescriptions(List.of());
 		var id = UUID.randomUUID();
 		if (definition.coverImageId() != null || definition.backgroundImageId() != null) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Save the draft before adding images.");
@@ -114,6 +114,7 @@ public class AwardDirectory {
 		var row = editable(user, slug);
 		checkVersion(row, expected);
 		definition.validate();
+		definition.validateTrackDescriptions(row.definition().tracks());
 		checkImages(row.id(), definition);
 		insertVersion(row.id(), expected + 1, definition, user);
 		db.update("UPDATE award_events SET current_version = ? WHERE id = ?", expected + 1, row.id());
@@ -124,6 +125,7 @@ public class AwardDirectory {
 	public Event publish(UUID user, String slug, int expected) {
 		var row = editable(user, slug);
 		checkVersion(row, expected);
+		row.definition().requireEventWideScoring();
 		if (!row.definition().windows().containsKey("nomination")) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Set the nomination window before publishing.");
 		}
@@ -180,23 +182,18 @@ public class AwardDirectory {
 		return id;
 	}
 
-	private Caller caller(UUID user) {
-		return db.query("SELECT role FROM profiles WHERE id = ?", (rs, i) -> new Caller(user, rs.getString(1)), user)
+	private UUID caller(UUID user) {
+		return db.queryForList("SELECT id FROM profiles WHERE id = ?", UUID.class, user)
 				.stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
 	}
 
-	private void requireOrganizer(Caller caller) {
-		if (!caller.organizer()) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-	}
-
 	private Row find(UUID user, String slug) {
-		return db.query(DIRECTORY + " WHERE e.slug = ?", this::map, user, slug)
+		return db.query(DIRECTORY + " WHERE e.slug = ?", this::map, user, user, slug)
 				.stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
 	}
 
 	private Row editable(UUID user, String slug) {
 		var caller = caller(user);
-		requireOrganizer(caller);
 		// Lock the directory row before loading the joined revision under a fresh statement snapshot.
 		db.queryForList("SELECT id FROM award_events WHERE slug = ? FOR UPDATE", UUID.class, slug);
 		var row = find(user, slug);
@@ -216,7 +213,7 @@ public class AwardDirectory {
 			return new Row(rs.getObject("id", UUID.class), rs.getString("slug"), rs.getString("entry_type"),
 					rs.getObject("owner_profile_id", UUID.class), rs.getObject("featured_order", Integer.class),
 					rs.getInt("current_version"), rs.getObject("published_at", OffsetDateTime.class),
-					json.readValue(rs.getString("definition"), AwardDefinition.class), rs.getBoolean("followed"));
+					json.readValue(rs.getString("definition"), AwardDefinition.class), rs.getBoolean("followed"), rs.getBoolean("delegated_admin"));
 		} catch (JsonProcessingException e) {
 			throw new IllegalStateException("Cannot read award configuration", e);
 		}
@@ -231,10 +228,14 @@ public class AwardDirectory {
 		}
 	}
 
-	private Event event(Row row, Caller caller) {
+	private Event event(Row row, UUID caller) {
+		return event(row, caller, true);
+	}
+
+	private Event event(Row row, UUID caller, boolean includeImages) {
 		return new Event(row.id(), row.slug(), row.entryType(), row.featuredOrder(), row.version(), row.published(),
-				row.followed(), row.canManage(caller), row.definition(), imageUrl(row.id(), row.definition().coverImageId(), "cover"),
-				imageUrl(row.id(), row.definition().backgroundImageId(), "background"));
+				row.followed(), row.canManage(caller), row.definition(), includeImages ? imageUrl(row.id(), row.definition().coverImageId(), "cover") : null,
+				includeImages ? imageUrl(row.id(), row.definition().backgroundImageId(), "background") : null);
 	}
 
 	private void checkImages(UUID event, AwardDefinition definition) {

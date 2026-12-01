@@ -1,0 +1,34 @@
+.china-award .form-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f5f9fc;
+  color: var(--navy);
+  text-align: start;
+}
+.china-award .form-preview-row span { margin-inline-start: auto; color: var(--blue); font-size: 14px; }
+.china-award .form-preview-row svg { flex: none; }
+.china-award .form-preview-row:is(:hover, :focus-visible) { border-color: #87a9c0; background: #eaf3f8; }
+.china-award .creator.nomination-preview { width: min(64rem, calc(100% - 2rem)); }
+.china-award .preview-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 16px clamp(16px, 3vw, 36px);
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+}
+.china-award .nomination-preview .preview-head h2 { margin: 0; font-size: clamp(20px, 3vw, 30px); }
+.china-award .preview-head button { display: grid; flex: none; place-items: center; width: 42px; height: 42px; border-radius: 50%; }
+.china-award .preview-head button:hover { background: #eaf3f8; }
+.china-award .preview-body { padding: 20px clamp(16px, 3vw, 36px); }
+.china-award .preview-body .field { overflow-wrap: anywhere; }

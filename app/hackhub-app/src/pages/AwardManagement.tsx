@@ -12,6 +12,7 @@ import { api } from '../lib/apiClient'
 import { VotingCriteriaManager } from '../components/VotingCriteriaManager'
 import { useLanguage } from '../contexts/LanguageContext'
 import { translateUiText } from '../contexts/uiTranslations'
+import { votingLimitText } from '../lib/awardVotingRules'
 import './DigitalPioneer.css'
 
 export function AwardManagement() {
@@ -155,7 +156,13 @@ export function AwardManagement() {
             <Card className="dp-form-shell dp-light-surface" p={{ base: 'lg', md: 32 }}>
               <Title order={3}>Evaluation Standard</Title>
               <Text mt="md">Individual and Team nominations use their category criteria: Customer Values / Innovation 40% / 30% / 30%; Collaboration 30% / 35% / 35%. All verified roster HoDs may score.</Text>
-              {canManage && <Text mt="lg">Associate voting: Team up to 3 votes per category without department restrictions. Individual up to 4 votes per category. Up to 2 votes may go to the voter's department and up to 2 to other departments. Both allowances are optional, with no voting or withdrawal order. Department is the Org.code prefix before “-”: BD/DPA-SRE3 → BD/DPA; BD/BA-AP → BD/BA. Committee rankings use the weighted evaluation score.</Text>}
+              {canManage && campaign.votingRules && <Text mt="lg">
+                {votingLimitText(campaign.votingRules, 'team', language)} {votingLimitText(campaign.votingRules, 'individual', language)}
+                {campaign.votingRules.departmentLimit != null && (language === 'zh'
+                  ? ' 部门按组织代码中“-”前的部分识别：BD/DPA-SRE3 → BD/DPA。'
+                  : ' Department is the Org.code prefix before “-”: BD/DPA-SRE3 → BD/DPA.')}
+                {' '}{language === 'zh' ? '组委会排名依据加权评分。' : 'Committee rankings use the weighted evaluation score.'}
+              </Text>}
             </Card>
           </>
         )}

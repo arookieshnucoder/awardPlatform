@@ -1163,6 +1163,8 @@ const uiTranslations: Record<string, string> = {
 }
 
 const dynamicTranslations: Array<[RegExp, (...matches: string[]) => string]> = [
+  [/^This Team category allows up to (\d+) votes\. To change your selection, you can withdraw a vote in this category first\.$/, (count) => `这个团队赛道最多可投 ${count} 票。如需调整选择，可先撤回该赛道的一票。`],
+  [/^The three Individual categories share a limit of (\d+) votes\. To change your selection, you can withdraw an Individual vote in any category first\.$/, (count) => `个人奖项的三个赛道合计最多可投 ${count} 票。如需调整选择，可先撤回任一赛道的一张个人奖项投票。`],
   [/^At most (\d+) votes may be cast for projects from your department \((.+)\)\.$/i, (count, department) => `每赛道最多为本部门（${department}）投 ${count} 票；如需更换，请先撤回一张本部门的投票。`],
   [/^Each participant can cast at most (\d+) votes per award category\.$/i, (count) => `每个奖项的每个赛道最多保留 ${count} 票，请在“我的点赞”中撤票或清空该赛道后重新选择。`],
   [/^(\d+) participants?$/i, (count) => `${count} 位参与者`],

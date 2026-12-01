@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import wtf.hackhub.application.idea.NomineeDirectory;
+import wtf.hackhub.application.idea.LegacyVotingRules;
 import wtf.hackhub.application.storage.StoragePort;
 import wtf.hackhub.domain.AwardTrack;
 import wtf.hackhub.domain.Hackathon;
@@ -33,22 +34,25 @@ public class PublicAwardController {
 	private final NomineeDirectory nominees;
 	private final StoragePort storage;
 	private final ObjectMapper mapper;
+	private final LegacyVotingRules votingRules;
 
 	public PublicAwardController(HackathonRepository awards, IdeaRepository ideas, NomineeDirectory nominees,
-			StoragePort storage, ObjectMapper mapper) {
+			StoragePort storage, ObjectMapper mapper, LegacyVotingRules votingRules) {
 		this.awards = awards;
 		this.ideas = ideas;
 		this.nominees = nominees;
 		this.storage = storage;
 		this.mapper = mapper;
+		this.votingRules = votingRules;
 	}
 
 	@GetMapping
 	public Page<AwardSummary> list(Pageable pageable) {
+		var binding = votingRules.current();
 		return awards
 				.findByVisibilityAndStatusNotOrderByCreatedAtDesc(Hackathon.Visibility.PUBLIC, Hackathon.Status.DRAFT,
 						pageable)
-				.map(h -> new AwardSummary(h.getId(), h.getTitle(), h.getStatus().name().toLowerCase()));
+				.map(h -> new AwardSummary(h.getId(), h.getTitle(), h.getStatus().name().toLowerCase(), binding.forAward(h.getId())));
 	}
 
 	@GetMapping("/{id}/nominations")
@@ -96,7 +100,7 @@ public class PublicAwardController {
 				idea.getRepositoryUrl(), idea.getDemoUrl(), idea.getTeamId() == null ? "individual" : "team");
 	}
 
-	public record AwardSummary(UUID id, String title, String status) {
+	public record AwardSummary(UUID id, String title, String status, LegacyVotingRules.Rules votingRules) {
 	}
 	public record Nomination(UUID id, String title, String description, UUID hackathon_id, String nominee_name,
 			String nominee_org_code, String category, List<String> technologies, List<String> images, int votes,

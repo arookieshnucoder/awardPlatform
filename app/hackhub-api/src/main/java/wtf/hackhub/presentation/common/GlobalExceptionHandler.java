@@ -13,6 +13,7 @@ import wtf.hackhub.application.admin.UpdateUserRoleUseCase;
 import wtf.hackhub.application.auth.LoginUseCase;
 import wtf.hackhub.application.auth.RefreshTokenUseCase;
 import wtf.hackhub.application.auth.RegisterUseCase;
+import wtf.hackhub.application.award.AwardWorkflowAccess.StageUnavailable;
 import wtf.hackhub.application.hackathon.GetHackathonsUseCase;
 import wtf.hackhub.application.hackathon.JoinHackathonUseCase;
 import wtf.hackhub.application.idea.ManageVotingCriteriaUseCase;
@@ -554,6 +555,13 @@ public class GlobalExceptionHandler {
 		p.setTitle("Bad Request");
 		p.setDetail(ex.getMessage());
 		return p;
+	}
+
+	@ExceptionHandler(StageUnavailable.class)
+	public ProblemDetail handleAwardStage(StageUnavailable ex) {
+		var problem = ProblemDetail.forStatusAndDetail(ex.getStatusCode(), ex.getReason());
+		problem.setTitle("Award stage unavailable");
+		return problem;
 	}
 
 	@ExceptionHandler(ResponseStatusException.class)

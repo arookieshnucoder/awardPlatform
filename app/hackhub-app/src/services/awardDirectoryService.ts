@@ -6,6 +6,9 @@ export type NominationType = 'team' | 'individual' | 'both'
 export type Stage = 'nomination' | 'resubmission' | 'approval' | 'voting' | 'scoring'
 export type AwardView = 'all' | 'following' | 'organized'
 export type AssetPurpose = 'cover' | 'background'
+export type EntryKind = Exclude<NominationType, 'both'>
+export type VoteQuota = { scope: 'track' | 'event'; limit: number; allowWithdrawal: boolean }
+export type ScoreCriterion = { label: string; weight: number }
 export type AwardField = {
   key: string
   label: string
@@ -29,7 +32,9 @@ export type AwardDefinition = {
   poolMode: 'separate' | 'combined'
   forms: Partial<Record<Exclude<NominationType, 'both'>, AwardField[]>>
   voting?: { votesPerPool: number; allowWithdrawal: boolean; sameDepartmentLimit?: number } | null
-  criteria?: { label: string; weight: number }[]
+  criteria?: ScoreCriterion[]
+  votingByType?: Partial<Record<EntryKind, VoteQuota>>
+  criteriaByType?: Partial<Record<EntryKind, Record<string, ScoreCriterion[]>>>
   coverImageId?: string | null
   backgroundImageId?: string | null
 }
@@ -51,12 +56,21 @@ export type AwardEvent = {
 const endpoint = '/api/v1/award-events'
 const eventEndpoint = (slug: string) => `${endpoint}/${encodeURIComponent(slug)}`
 
+function draftRequest(request: { definition: AwardDefinition } & ({ slug: string } | { version: number }), roster?: File) {
+  if (!roster) return request
+  const body = new FormData()
+  body.append('request', new Blob([JSON.stringify(request)], { type: 'application/json' }))
+  body.append('roster', roster)
+  return body
+}
+
 export const awardDirectory = {
   list: (view: AwardView) => api.get<AwardEvent[]>(`${endpoint}?view=${view}`),
   get: (slug: string) => api.get<AwardEvent>(eventEndpoint(slug)),
-  create: (slug: string, definition: AwardDefinition) => api.post<AwardEvent>(endpoint, { slug, definition }),
-  save: (slug: string, version: number, definition: AwardDefinition) =>
-    api.put<AwardEvent>(`${eventEndpoint(slug)}/config/draft`, { version, definition }),
+  create: (slug: string, definition: AwardDefinition, roster?: File) =>
+    api.post<AwardEvent>(endpoint, draftRequest({ slug, definition }, roster)),
+  save: (slug: string, version: number, definition: AwardDefinition, roster?: File) =>
+    api.put<AwardEvent>(`${eventEndpoint(slug)}/config/draft`, draftRequest({ version, definition }, roster)),
   publish: (event: AwardEvent) => api.post<AwardEvent>(`${eventEndpoint(event.slug)}/publish`, { version: event.version }),
   follow: (event: AwardEvent) => event.followed
     ? api.delete(`${eventEndpoint(event.slug)}/follow`)

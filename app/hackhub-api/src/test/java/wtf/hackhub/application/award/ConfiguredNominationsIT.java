@@ -1,0 +1,223 @@
+package wtf.hackhub.application.award;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+import wtf.hackhub.application.award.ConfiguredNominations.Decision;
+import wtf.hackhub.application.award.ConfiguredNominations.Submission;
+import wtf.hackhub.application.storage.StoragePort;
+import wtf.hackhub.support.PostgresIntegrationTest;
+
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+class ConfiguredNominationsIT extends PostgresIntegrationTest {
+	@Autowired ConfiguredNominations nominations;
+	@Autowired AwardDirectory directory;
+	@Autowired AwardWorkflowAccess access;
+	@Autowired ObjectMapper json;
+	@MockBean StoragePort storage;
+	UUID owner, author, hod, otherHod, voter;
+	String slug;
+
+	@BeforeEach
+	void setUpNominationEvent() throws Exception {
+		owner = profile("owner", "admin");
+		author = profile("author", "participant");
+		hod = profile("hod", "participant");
+		otherHod = profile("otherhod", "participant");
+		voter = profile("voter", "participant");
+		slug = createEvent();
+	}
+
+	private UUID profile(String name, String role) {
+		return UUID.fromString(insertProfile(name + "@example.test", name, role));
+	}
+
+	private String createEvent() throws Exception {
+		var definition = json.readValue("""
+				{"title":{"en":"Workflow QA"},"organizer":"Test","timezone":"Asia/Shanghai",
+				 "nominationType":"both","poolMode":"separate","tracks":[{"id":"customer","name":{"en":"Customer"},"description":{"en":"Customer outcomes"}}],
+				 "windows":{"nomination":{"opensAt":"2020-01-01T00:00:00Z","closesAt":"2100-01-01T00:00:00Z"},
+				   "approval":{"opensAt":"2020-01-01T00:00:00Z","closesAt":"2100-01-01T00:00:00Z"},
+				   "voting":{"opensAt":"2020-01-01T00:00:00Z","closesAt":"2100-01-01T00:00:00Z"},
+				   "resubmission":{"opensAt":"2020-01-01T00:00:00Z","closesAt":"2100-01-01T00:00:00Z"}},
+				 "forms":{"team":[
+				   {"key":"summary","label":"Summary","type":"richText","required":true,"maxWords":2},
+				   {"key":"choice","label":"Choice","type":"select","required":false,"options":["Choice A","Choice B"]},
+				   {"key":"members","label":"Core members","type":"members","required":false},
+				   {"key":"photo","label":"Photo","type":"image","required":false},
+				   {"key":"file","label":"Document","type":"attachment","required":false}
+				 ]}}
+				""", AwardDefinition.class);
+		String path = "test-" + UUID.randomUUID();
+		var event = directory.create(owner, path, definition);
+		directory.publish(owner, path, event.version());
+		for (var head : new UUID[]{hod, otherHod})
+			jdbc.update("INSERT INTO award_event_members(event_id,profile_id,is_hod) VALUES(?,?,true)", event.id(), head);
+		jdbc.update("INSERT INTO award_event_members(event_id,profile_id,hod_id,department,can_nominate) VALUES(?,?,?,'D1',true)",
+				event.id(), author, hod);
+		jdbc.update("INSERT INTO award_event_members(event_id,profile_id,department,can_vote) VALUES(?,?,'D2',true)", event.id(), voter);
+		return path;
+	}
+
+	private ObjectNode answers() { return json.createObjectNode().put("summary", "Project summary"); }
+	private Submission team(ObjectNode answers, Integer revision) {
+		return new Submission("team", "customer", "Team project", answers, revision);
+	}
+	private void error(HttpStatus status, org.junit.jupiter.api.function.Executable action) {
+		assertThat(assertThrows(ResponseStatusException.class, action).getStatusCode()).isEqualTo(status);
+	}
+
+	@Test
+	void assignedHeadIsFrozenPerRevisionAndOnlyApprovedMaterialReachesTheVoter() {
+		var submitted = nominations.submit(author, slug, team(answers(), null));
+		assertThat(submitted.status()).isEqualTo("pending");
+		var id = submitted.id();
+		assertThat(nominations.mine(author, slug)).extracting("id").containsExactly(id);
+		assertThat(nominations.approvals(hod, slug)).extracting("id").containsExactly(id);
+		assertThat(nominations.approvals(otherHod, slug)).isEmpty();
+		error(HttpStatus.NOT_FOUND, () -> nominations.detail(voter, slug, id));
+		error(HttpStatus.NOT_FOUND, () -> nominations.decide(otherHod, slug, id, new Decision(1,"approved",null)));
+		error(HttpStatus.FORBIDDEN, () -> nominations.decide(owner, slug, id, new Decision(1,"approved",null)));
+		error(HttpStatus.BAD_REQUEST, () -> nominations.decide(hod, slug, id, new Decision(1,"rejected"," ")));
+		jdbc.update("UPDATE award_event_members SET hod_id=? WHERE event_id=? AND profile_id=?", otherHod,
+				access.event(author, slug).id(), author);
+		var returned = nominations.decide(hod, slug, id, new Decision(1,"rejected","Add evidence"));
+		assertThat(returned.history().get(1).path("comment").asText()).isEqualTo("Add evidence");
+		var update = team(answers().put("summary","Revised evidence"), 1);
+		var next = nominations.resubmit(author, slug, id, update);
+		assertThat(next.revision()).isEqualTo(2);
+		assertThat(next.hodId()).isEqualTo(otherHod);
+		assertThat(nominations.resubmit(author, slug, id, update)).isEqualTo(next);
+		error(HttpStatus.CONFLICT, () -> nominations.decide(otherHod, slug, id, new Decision(1,"approved",null)));
+		error(HttpStatus.NOT_FOUND, () -> nominations.decide(hod, slug, id, new Decision(2,"approved",null)));
+		var approved = nominations.decide(otherHod, slug, id, new Decision(2,"approved","Ready"));
+		assertThat(approved.history()).hasSize(4);
+		assertThat(nominations.decide(otherHod, slug, id, new Decision(2,"approved","Ready"))).isEqualTo(approved);
+		assertThat(nominations.detail(voter, slug, id).history()).isEmpty();
+		assertThat(nominations.detail(voter, slug, id).answers()).isEqualTo(update.answers());
+		var event = access.event(author, slug);
+		jdbc.update("UPDATE award_event_members SET can_vote=false,can_score=true WHERE event_id=? AND profile_id=?", event.id(), voter);
+		assertThat(nominations.detail(voter, slug, id).history()).isEmpty();
+		jdbc.update("UPDATE award_event_versions SET definition=definition #- '{windows,voting}' WHERE event_id=?", event.id());
+		error(HttpStatus.CONFLICT, () -> nominations.detail(voter, slug, id));
+	}
+
+	@Test
+	void parallelSubmissionsCreateOneRevisionAndAConflictingSubmissionIsRejected() throws Exception {
+		var start = new CountDownLatch(1);
+		Callable<UUID> submit = () -> {
+			start.await(5, TimeUnit.SECONDS);
+			return nominations.submit(author, slug, team(answers(), null)).id();
+		};
+		try (var pool = Executors.newFixedThreadPool(2)) {
+			var a = pool.submit(submit);
+			var b = pool.submit(submit);
+			start.countDown();
+			assertThat(a.get(15, TimeUnit.SECONDS)).isEqualTo(b.get(15, TimeUnit.SECONDS));
+		}
+		assertThat(nominations.mine(author, slug)).singleElement().satisfies(n -> assertThat(n.history()).hasSize(1));
+		error(HttpStatus.CONFLICT, () -> nominations.submit(author, slug, team(answers().put("summary","Other"), null)));
+		assertThat(nominations.submit(author, slug, new Submission("individual","customer","Individual",json.createObjectNode(),null)).status()).isEqualTo("pending");
+		assertThat(nominations.submit(author, createEvent(), team(answers(), null)).status()).isEqualTo("pending");
+	}
+
+	@Test
+	void racingDecisionsPermitOneOutcomeForOneRevision() throws Exception {
+		var n = nominations.submit(author,slug,team(answers(),null));
+		var start = new CountDownLatch(1);
+		try (var pool = Executors.newFixedThreadPool(2)) {
+			var approve = pool.submit(() -> decideAfter(start, n.id(), "approved"));
+			var reject = pool.submit(() -> decideAfter(start, n.id(), "rejected"));
+			start.countDown();
+			assertThat(java.util.List.of(approve.get(15,TimeUnit.SECONDS), reject.get(15,TimeUnit.SECONDS)))
+					.containsExactlyInAnyOrder(HttpStatus.OK, HttpStatus.CONFLICT);
+		}
+		assertThat(nominations.detail(author,slug,n.id()).history()).hasSize(2);
+	}
+
+	private HttpStatus decideAfter(CountDownLatch start, UUID id, String outcome) throws InterruptedException {
+		start.await(5, TimeUnit.SECONDS);
+		try {
+			nominations.decide(hod,slug,id,new Decision(1,outcome,"Reviewed"));
+			return HttpStatus.OK;
+		} catch (ResponseStatusException failure) {
+			return HttpStatus.valueOf(failure.getStatusCode().value());
+		}
+	}
+
+	@Test
+	void approvalAndResubmissionHaveTheirOwnServerWindows() {
+		var n = nominations.submit(author,slug,team(answers(),null));
+		var event = access.event(author,slug);
+		jdbc.update("UPDATE award_event_versions SET definition=jsonb_set(definition,'{windows,approval,closesAt}',to_jsonb('2021-01-01T00:00:00Z'::text)) WHERE event_id=?",event.id());
+		error(HttpStatus.CONFLICT, () -> nominations.decide(hod,slug,n.id(),new Decision(1,"approved",null)));
+		jdbc.update("UPDATE award_event_versions SET definition=jsonb_set(definition,'{windows,approval,closesAt}',to_jsonb('2100-01-01T00:00:00Z'::text)) #- '{windows,resubmission}' WHERE event_id=?",event.id());
+		nominations.decide(hod,slug,n.id(),new Decision(1,"rejected","Clarify evidence"));
+		error(HttpStatus.CONFLICT, () -> nominations.resubmit(author,slug,n.id(),team(answers(),1)));
+		assertThat(nominations.detail(author,slug,n.id()).history()).hasSize(2);
+	}
+
+	@Test
+	void validatesDynamicFieldsAndRefusesUnknownRosterMembersOrClosedWrites() {
+		error(HttpStatus.BAD_REQUEST, () -> nominations.submit(author, slug, team(json.createObjectNode(), null)));
+		error(HttpStatus.BAD_REQUEST, () -> nominations.submit(author, slug, team(answers().put("summary","one two three"), null)));
+		error(HttpStatus.BAD_REQUEST, () -> nominations.submit(author, slug, team(answers().put("choice","not configured"), null)));
+		error(HttpStatus.BAD_REQUEST, () -> nominations.submit(author, slug, team(answers().put("unexpected","value"), null)));
+		var values = answers();
+		values.putArray("members").add(owner.toString());
+		error(HttpStatus.BAD_REQUEST, () -> nominations.submit(author, slug, team(values, null)));
+		values.putArray("members").add(voter.toString()).add(voter.toString());
+		error(HttpStatus.BAD_REQUEST, () -> nominations.submit(author, slug, team(values, null)));
+		error(HttpStatus.NOT_FOUND, () -> nominations.submit(author,"bdcn-digital-pioneer-2026", team(answers(), null)));
+		error(HttpStatus.FORBIDDEN, () -> nominations.submit(voter, slug, team(answers(), null)));
+		var event = access.event(author, slug);
+		jdbc.update("UPDATE award_event_versions SET definition=definition #- '{windows,nomination}' WHERE event_id=?", event.id());
+		error(HttpStatus.CONFLICT, () -> nominations.submit(author, slug, team(answers(), null)));
+		assertThat(nominations.mine(author, slug)).isEmpty();
+	}
+
+	@Test
+	void verifiesFileTypeOwnershipAndEventScopeBeforeBindingOrSigning() throws Exception {
+		var pdf = new MockMultipartFile("file","evidence.pdf","application/octet-stream","%PDF-1.7\n".getBytes(StandardCharsets.US_ASCII));
+		error(HttpStatus.UNSUPPORTED_MEDIA_TYPE, () -> nominations.upload(author,slug,"team","photo",null,pdf));
+		var uploaded = nominations.upload(author,slug,"team","file",null,pdf);
+		String key = uploaded.id().toString();
+		verify(storage).upload(eq("hackhub-award-nominations"),contains(key),any(),eq(pdf.getSize()),eq("application/pdf"));
+		when(storage.presignedDownloadUrl(eq("hackhub-award-nominations"),contains(key),eq(300))).thenReturn("/signed/file");
+		assertThat(nominations.fileUrl(author,slug,uploaded.id())).isEqualTo("/signed/file");
+		error(HttpStatus.NOT_FOUND, () -> nominations.fileUrl(hod,slug,uploaded.id()));
+		String otherEvent = createEvent();
+		error(HttpStatus.NOT_FOUND, () -> nominations.submit(author, otherEvent, team(answers().put("file",key), null)));
+		error(HttpStatus.BAD_REQUEST, () -> nominations.submit(author, slug, team(answers().put("photo",key), null)));
+		var event = access.event(author,slug);
+		jdbc.update("UPDATE award_event_members SET can_nominate=true,hod_id=? WHERE event_id=? AND profile_id=?",hod,event.id(),voter);
+		error(HttpStatus.BAD_REQUEST, () -> nominations.submit(voter, slug, team(answers().put("file", key), null)));
+		var evidence = answers().put("file",key);
+		evidence.putArray("members").add(voter.toString());
+		var submission = nominations.submit(author, slug, team(evidence, null));
+		assertThat(submission.fileNames().path(key).asText()).isEqualTo("evidence.pdf");
+		assertThat(submission.memberNames().path(voter.toString()).asText()).isEqualTo("voter");
+		assertThat(nominations.fileUrl(hod, slug, uploaded.id())).isEqualTo("/signed/file");
+		error(HttpStatus.NOT_FOUND, () -> nominations.fileUrl(voter, slug, uploaded.id()));
+		nominations.decide(hod, slug, submission.id(), new Decision(1, "approved", null));
+		assertThat(nominations.fileUrl(voter, slug, uploaded.id())).isEqualTo("/signed/file");
+		error(HttpStatus.NOT_FOUND, () -> nominations.fileUrl(voter, otherEvent, uploaded.id()));
+	}
+}

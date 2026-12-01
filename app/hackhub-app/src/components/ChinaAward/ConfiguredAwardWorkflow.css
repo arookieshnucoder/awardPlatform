@@ -1,0 +1,83 @@
+.china-award .configured-workflow fieldset {
+  min-inline-size: 0;
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+}
+.china-award .configured-workflow legend { font-weight: 650; margin-bottom: .5rem; }
+.china-award .workflow-card {
+  margin: 1rem 0;
+  padding: clamp(1rem, 3vw, 1.6rem);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.china-award .workflow-card summary { cursor: pointer; font-weight: 650; padding-block: .6rem; }
+.china-award .nomination-row > summary { justify-content: space-between; gap: .25rem 1rem; flex-wrap: wrap; }
+.china-award .nomination-meta { color: var(--muted); font-size: .875rem; font-weight: 500; }
+.china-award .nomination-row[open] { padding-bottom: 1rem; overflow-wrap: anywhere; }
+.china-award .candidate-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 25rem), 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+  align-items: start;
+}
+.china-award .vote-candidate {
+  --candidate-accent: #005691;
+  --candidate-tint: #e4f2fa;
+  display: grid;
+  gap: .85rem;
+  min-width: 0;
+  margin: 0;
+  padding: clamp(1rem, 2vw, 1.5rem);
+  border-top: 3px solid var(--candidate-accent);
+  background: white;
+}
+.china-award .vote-candidate[data-kind="individual"] { --candidate-accent: #00675c; --candidate-tint: #e1f4ef; }
+.china-award .candidate-overview { display: grid; grid-template-columns: clamp(3.5rem, 6vw, 5.5rem) minmax(0, 1fr); align-items: center; gap: 1rem; }
+.china-award .candidate-portrait {
+  display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; border-radius: 10px;
+  color: var(--candidate-accent); background: var(--candidate-tint);
+}
+.china-award .candidate-portrait img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.china-award .candidate-track { display: inline-block; padding: .15rem .55rem; border-radius: 1rem; background: var(--candidate-tint); color: var(--candidate-accent); font-size: .78rem; font-weight: 700; }
+.china-award .candidate-overview h3 { margin: .35rem 0 .15rem; font-size: 1.2rem; line-height: 1.25; }
+.china-award :is(.candidate-meta, .candidate-ballot p) { font-size: .875rem; color: var(--muted); }
+.china-award .candidate-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.china-award .candidate-view {
+  display: inline-flex; align-items: center; justify-self: start; gap: .45rem;
+  padding: .4rem .75rem; border: 1px solid var(--candidate-accent); border-radius: 6px;
+  color: var(--candidate-accent); font-size: .9rem; font-weight: 650;
+}
+.china-award .candidate-view:is(:hover, :focus-visible) { background: var(--candidate-tint); }
+.china-award .candidate-dialog-inner { inset-inline-start: 0; }
+.china-award .candidate-dialog { overflow-wrap: anywhere; }
+.china-award .candidate-ballot { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; padding-top: .85rem; border-top: 1px solid var(--line); }
+.china-award .candidate-ballot:empty { display: none; }
+.china-award .candidate-ballot button { margin-inline-start: auto; }
+.china-award .candidate-ballot button[aria-pressed="true"] { border-color: var(--blue); color: white; background: var(--blue); }
+.china-award .candidate-voted { display: inline-flex; align-items: center; gap: .25rem; color: #00675c; font-size: .875rem; font-weight: 650; }
+.china-award .workflow-form, .china-award .workflow-card form { margin-top: 1rem; }
+.china-award .workflow-filters, .china-award .workflow-actions, .china-award .workflow-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .65rem;
+}
+.china-award .workflow-switch button {
+  padding: .45rem .95rem;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: white;
+  color: var(--blue);
+}
+.china-award .workflow-switch button[aria-pressed="true"] { background: var(--navy); color: white; }
+.china-award .workflow-filters { margin-block: 1rem; }
+.china-award .workflow-filters .field { margin: 0; }
+.china-award .workflow-answers dd { margin: .25rem 0 1rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.china-award .workflow-answers dt { font-weight: 650; }
+.china-award .workflow-table { overflow-x: auto; }
+.china-award .workflow-table table { width: 100%; border-collapse: collapse; }
+.china-award .workflow-table :is(th, td) { text-align: start; padding: .6rem; border-bottom: 1px solid var(--line); }
+.china-award .configured-workflow button:disabled { cursor: default; opacity: .55; }

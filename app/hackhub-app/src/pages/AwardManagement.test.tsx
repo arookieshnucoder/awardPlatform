@@ -22,8 +22,10 @@ const { user } = vi.hoisted(() => ({ user: { id: 'judge-1', role: 'participant' 
 vi.mock('../contexts/LanguageContext', () => ({ useLanguage: () => ({ language: 'en' }) }))
 vi.mock('../store/authStore', () => ({ useAuthStore: () => ({ user }) }))
 vi.mock('../services/hackathonService', () => ({ HackathonService: { transitionStatus: vi.fn(), deleteHackathon: vi.fn().mockResolvedValue(undefined), getHackathons: vi.fn().mockResolvedValue({ content: [
-  { id: 'award-1', title: 'Assigned award', startDate: '2026-10-19', endDate: '2026-11-30', status: 'running' },
-  { id: 'award-2', title: 'Other award', startDate: '2026-10-19', endDate: '2026-11-30', status: 'running' },
+  { id: 'award-1', title: 'Assigned award', startDate: '2026-10-19', endDate: '2026-11-30', status: 'running',
+    votingRules: { digitalPioneer: false, teamPerCategory: 3, individualScope: 'category', individualLimit: 4, departmentLimit: 2 } },
+  { id: 'award-2', title: 'Other award', startDate: '2026-10-19', endDate: '2026-11-30', status: 'running',
+    votingRules: { digitalPioneer: true, teamPerCategory: 5, individualScope: 'award', individualLimit: 5, departmentLimit: null } },
 ] }) } }))
 vi.mock('../services/judgingService', () => ({ JudgingService: { inviteJudge: vi.fn(), removeJudge: vi.fn().mockResolvedValue(undefined), getScoreSummary: vi.fn().mockResolvedValue([{ ideaId: 'value-1', ideaTitle: 'Value nominee', panelScore: 8, judgeCount: 1, voteCount: 3 }]), getJudges: vi.fn(async (id: string) => id === 'award-1' ? [{ id: 'assignment-1', userId: 'judge-1', name: 'Assigned Judge' }] : []) } }))
 vi.mock('../lib/apiClient', () => ({ api: { get: vi.fn(async (path: string) => path.endsWith('/judge-assignments') ? ['award-1'] : { content: [] }) } }))

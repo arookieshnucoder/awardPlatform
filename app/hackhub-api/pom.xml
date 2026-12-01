@@ -116,6 +116,12 @@
             <version>${minio.version}</version>
         </dependency>
 
+        <!-- Read organizer-uploaded employee XLSX workbooks. -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>5.4.1</version>
+        </dependency>
         <!-- Apache Tika — MIME type detection from file bytes -->
         <dependency>
             <groupId>org.apache.tika</groupId>

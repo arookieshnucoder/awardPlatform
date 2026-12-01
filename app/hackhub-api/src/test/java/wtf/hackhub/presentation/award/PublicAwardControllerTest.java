@@ -9,6 +9,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import wtf.hackhub.application.idea.NomineeDirectory;
+import wtf.hackhub.application.idea.LegacyVotingRules;
 import wtf.hackhub.application.storage.StoragePort;
 import wtf.hackhub.domain.Hackathon;
 import wtf.hackhub.domain.Idea;
@@ -27,7 +28,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(PublicAwardController.class)
-@Import({SecurityConfig.class, JwtAuthFilter.class})
+@Import({SecurityConfig.class, JwtAuthFilter.class, LegacyVotingRules.class})
 @TestPropertySource(properties = {"app.cors.allowed-origins=http://localhost:5173",
 		"app.minio.endpoint=http://localhost:9000", "app.minio.access-key=test", "app.minio.secret-key=test"})
 class PublicAwardControllerTest {
@@ -56,11 +57,15 @@ class PublicAwardControllerTest {
 
 	@Test
 	void guestsCanReadPublishedPublicAwardsWithoutRegistrationKeys() throws Exception {
+		when(awards.findDigitalPioneerCampaignId()).thenReturn(Optional.of(ID));
 		var publicAward = award(Hackathon.Visibility.PUBLIC, Hackathon.Status.RUNNING);
 		when(awards.findByVisibilityAndStatusNotOrderByCreatedAtDesc(eq(Hackathon.Visibility.PUBLIC),
 				eq(Hackathon.Status.DRAFT), any())).thenReturn(new PageImpl<>(List.of(publicAward)));
 		mvc.perform(get("/api/v1/public/awards")).andExpect(status().isOk())
 				.andExpect(jsonPath("$.content[0].title").value("2026 Award"))
+				.andExpect(jsonPath("$.content[0].votingRules.digitalPioneer").value(true))
+				.andExpect(jsonPath("$.content[0].votingRules.individualScope").value("award"))
+				.andExpect(jsonPath("$.content[0].votingRules.teamPerCategory").value(5))
 				.andExpect(jsonPath("$.content[0].registrationKey").doesNotExist());
 	}
 

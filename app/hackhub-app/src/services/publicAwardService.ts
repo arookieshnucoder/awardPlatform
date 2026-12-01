@@ -1,7 +1,7 @@
 import { api } from '../lib/apiClient'
 import type { Hackathon, PageResponse } from './hackathonService'
 
-export type AwardSummary = Pick<Hackathon, 'id' | 'title' | 'status'>
+export type AwardSummary = Pick<Hackathon, 'id' | 'title' | 'status' | 'votingRules'>
 export interface PublicNomination {
   id: string
   title: string

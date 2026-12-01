@@ -22,13 +22,22 @@ public record AwardDefinition(
 		@NotNull @Pattern(regexp = "separate|combined") String poolMode,
 		@Size(max = 2) Map<String, @NotNull @Size(max = 40) List<@NotNull @Valid Field>> forms,
 		@Valid Voting voting, @Size(max = 20) List<@NotNull @Valid Criterion> criteria,
-		UUID coverImageId, UUID backgroundImageId) {
+		UUID coverImageId, UUID backgroundImageId,
+		@Size(max = 2) Map<String, @NotNull @Valid VoteQuota> votingByType,
+		@Size(max = 2) Map<String, @NotNull @Size(max = 24) Map<String, @NotEmpty @Size(max = 20) List<@NotNull @Valid Criterion>>> criteriaByType) {
 
 	public record Localized(@NotBlank @Size(max = 5000) String en, @Size(max = 5000) String zh) {
 	}
 
 	public record Track(@NotNull @Pattern(regexp = "[a-z0-9][a-z0-9_-]{0,63}") String id,
-			@NotNull @Valid Localized name, @Valid Localized description) {
+			@NotNull @Valid Localized name, @Valid TrackDescription description) {
+		boolean hasDescription() {
+			return description != null && ((description.en() != null && !description.en().isBlank())
+					|| (description.zh() != null && !description.zh().isBlank()));
+		}
+	}
+
+	public record TrackDescription(@Size(max = 5000) String en, @Size(max = 5000) String zh) {
 	}
 
 	public record Window(@NotNull OffsetDateTime opensAt, @NotNull OffsetDateTime closesAt) {
@@ -47,10 +56,28 @@ public record AwardDefinition(
 	public record Criterion(@NotBlank @Size(max = 120) String label, @Min(1) @Max(100) int weight) {
 	}
 
+	public record VoteQuota(@NotNull @Pattern(regexp = "track|event") String scope,
+			@Min(1) @Max(200) int limit, boolean allowWithdrawal) {
+	}
+
 	public AwardDefinition {
 		windows = windows == null ? Map.of() : windows;
 		forms = forms == null ? Map.of() : forms;
 		criteria = criteria == null ? List.of() : criteria;
+		votingByType = votingByType == null ? Map.of() : votingByType;
+		criteriaByType = criteriaByType == null ? Map.of() : criteriaByType;
+	}
+
+	void validateTrackDescriptions(List<Track> previousTracks) {
+		var previouslyUndescribed = new HashSet<String>();
+		for (var track : previousTracks) {
+			if (!track.hasDescription()) previouslyUndescribed.add(track.id());
+		}
+		for (var track : tracks) {
+			if (!track.hasDescription() && !previouslyUndescribed.contains(track.id())) {
+				throw badRequest("Each new track needs a description in English or Chinese.");
+			}
+		}
 	}
 
 	public void validate() {
@@ -90,11 +117,30 @@ public record AwardDefinition(
 				&& voting.sameDepartmentLimit() > voting.votesPerPool()) {
 			throw badRequest("The department limit cannot exceed the vote limit per pool.");
 		}
-		if (!criteria.isEmpty() && criteria.stream().mapToInt(Criterion::weight).sum() != 100) {
-			throw badRequest("Scoring criteria weights must add up to 100.");
+		var enabledTypes = nominationType.equals("both") ? Set.of("team", "individual") : Set.of(nominationType);
+		if (!enabledTypes.containsAll(votingByType.keySet())) {
+			throw badRequest("Rules must belong to enabled nomination types.");
 		}
+		if (voting != null && !votingByType.isEmpty()) {
+			throw badRequest("Choose shared voting rules or voting rules by nomination type.");
+		}
+		requireEventWideScoring();
+		if (!criteria.isEmpty()) validateWeights(criteria);
 		if (title.en().length() > 160 || (title.zh() != null && title.zh().length() > 160)) {
 			throw badRequest("The activity title must be at most 160 characters.");
+		}
+	}
+
+	/** Historical editions can still be read and scored using their published rules. */
+	void requireEventWideScoring() {
+		if (!criteriaByType.isEmpty()) {
+			throw badRequest("Save one event-wide scoring rubric for all nomination types and tracks before publishing.");
+		}
+	}
+
+	private static void validateWeights(List<Criterion> rubric) {
+		if (rubric.stream().mapToInt(Criterion::weight).sum() != 100) {
+			throw badRequest("Scoring criteria weights must add up to 100.");
 		}
 	}
 

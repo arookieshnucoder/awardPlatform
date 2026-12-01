@@ -140,6 +140,14 @@ describe('IdeaService', () => {
   })
 
   describe('voteIdea', () => {
+    it('binds submission, withdrawal and ballot clearing to the selected award', async () => {
+      await IdeaService.submitVotes('award-a', ['nominee-b'])
+      expect(mockApi.post).toHaveBeenCalledWith('/api/v1/me/votes', { hackathonId: 'award-a', ideaIds: ['nominee-b'] })
+      await IdeaService.deleteVoteRecord('award-a', 'nominee-b')
+      expect(mockApi.delete).toHaveBeenCalledWith('/api/v1/me/votes/nominee-b?hackathonId=award-a')
+      await IdeaService.clearMyVotes('award-a')
+      expect(mockApi.delete).toHaveBeenCalledWith('/api/v1/me/votes?hackathonId=award-a')
+    })
     it('posts to votes endpoint and returns VoteResult', async () => {
       mockApi.post.mockResolvedValueOnce({ voted: true, voteCount: 6 })
       const result = await IdeaService.voteIdea('idea-1')

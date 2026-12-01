@@ -1,0 +1,143 @@
+import { useState } from 'react'
+import { Checkbox, NativeSelect, Textarea, TextInput, UnstyledButton } from '@mantine/core'
+import type { AwardDefinition, AwardField, Locale, NominationType } from '../../services/awardDirectoryService'
+
+type Tracks = AwardDefinition['tracks']
+type Forms = AwardDefinition['forms']
+type Criteria = NonNullable<AwardDefinition['criteria']>
+
+interface AwardRuleFieldsProps {
+  locale: Locale
+  type: NominationType
+  tracks: Tracks
+  onTracksChange: (tracks: Tracks) => void
+  forms: Forms
+  onFormsChange: (forms: Forms) => void
+  criteria: Criteria
+  onCriteriaChange: (criteria: Criteria) => void
+  section?: 'tracks' | 'forms' | 'criteria'
+}
+
+const fieldTypes = {
+  text: { en: 'Short text', zh: '短文本' },
+  richText: { en: 'Long text', zh: '长文本' },
+  members: { en: 'Member selection', zh: '成员选择' },
+  select: { en: 'Single choice', zh: '单选' },
+  image: { en: 'Image', zh: '图片' },
+  attachment: { en: 'Attachment', zh: '附件' },
+} satisfies Record<AwardField['type'], Record<Locale, string>>
+
+function newKey(prefix: 'track' | 'field') {
+  // Stable across label edits, including drafts registered over a local HTTP connection.
+  return prefix + '_' + crypto.getRandomValues(new Uint32Array(2)).join('_')
+}
+
+function replaceAt<T>(rows: T[], index: number, value: T) {
+  return rows.map((row, i) => i === index ? value : row)
+}
+
+function NominationFieldRow({ field, locale, onChange, remove }: {
+  field: AwardField; locale: Locale; onChange: (field: AwardField) => void; remove: () => void
+}) {
+  const zh = locale === 'zh'
+  const [open, setOpen] = useState(!field.label)
+  const takesText = field.type === 'text' || field.type === 'richText'
+  const options = field.options?.length ? field.options : ['']
+  const changeType = (kind: AwardField['type']) => {
+    onChange({ ...field, type: kind, options: kind === 'select' ? [''] : undefined,
+      maxWords: kind === 'text' || kind === 'richText' ? field.maxWords : undefined })
+  }
+  return <details className="award-rule-row" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <summary className="award-rule-toggle">
+      {field.label || (zh ? '新字段' : 'New field')} · {fieldTypes[field.type][locale]}{field.required && (zh ? ' · 必填' : ' · Required')}
+    </summary>
+    <div className="form-grid">
+      <TextInput className="field" label={zh ? '字段名称' : 'Field label'} required maxLength={150}
+        value={field.label} onChange={(e) => onChange({ ...field, label: e.currentTarget.value })} />
+      <NativeSelect className="field" label={zh ? '回答方式' : 'Answer type'} value={field.type}
+        data={Object.entries(fieldTypes).map(([value, name]) => ({ value, label: name[locale] }))}
+        onChange={(e) => changeType(e.currentTarget.value as AwardField['type'])} />
+      {takesText && <TextInput className="field" label={zh ? '字数上限（可选）' : 'Word limit (optional)'}
+        type="number" min={1} max={5000} value={field.maxWords ?? ''}
+        onChange={(e) => onChange({ ...field, maxWords: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} />}
+    </div>
+    {field.type === 'select' && <fieldset>
+      <legend>{zh ? '选项' : 'Choices'}</legend>
+      {options.map((value, i) => <div key={i} className="award-rule-actions">
+        <TextInput className="field" label={(zh ? '选项 ' : 'Choice ') + (i + 1)} maxLength={120} required value={value}
+          onChange={(e) => onChange({ ...field, options: replaceAt(options, i, e.currentTarget.value) })} />
+        <UnstyledButton type="button" className="quiet" disabled={options.length <= 1}
+          aria-label={(zh ? '删除选项 ' : 'Remove choice ') + (i + 1)}
+          onClick={() => onChange({ ...field, options: options.filter((_, index) => index !== i) })}>{zh ? '删除' : 'Remove'}</UnstyledButton>
+      </div>)}
+      <UnstyledButton type="button" className="quiet" disabled={options.length >= 30}
+        onClick={() => onChange({ ...field, options: [...options, ''] })}>{zh ? '添加选项' : 'Add choice'}</UnstyledButton>
+    </fieldset>}
+    <div className="award-rule-actions">
+      <Checkbox label={zh ? '必填' : 'Required'} checked={field.required}
+        onChange={(e) => onChange({ ...field, required: e.currentTarget.checked })} />
+      <UnstyledButton type="button" className="quiet" onClick={remove}>{zh ? '删除字段' : 'Remove field'}</UnstyledButton>
+    </div>
+  </details>
+}
+
+/** Edits draft tracks, forms and criteria while keeping identifiers attached to the same track or question. */
+export function AwardRuleFields({ locale, type, tracks, onTracksChange, forms, onFormsChange, criteria, onCriteriaChange, section }: AwardRuleFieldsProps) {
+  const zh = locale === 'zh'
+  const total = criteria.reduce((sum, item) => sum + item.weight, 0)
+  return <>
+    {(!section || section === 'tracks') && <fieldset className="award-rule-list">
+      <legend>{zh ? '奖项赛道' : 'Award tracks'}</legend>
+      <p>{zh ? '请用中文或英文为每条新赛道填写简介，方便参与者选择。' : 'Describe each new track in English or Chinese to help participants choose.'}</p>
+      {tracks.map((track, i) => <fieldset className="award-rule-row" key={track.id}>
+        <legend>{(zh ? '赛道 ' : 'Track ') + (i + 1)}</legend>
+        <div className="form-grid">
+          <TextInput className="field" label={zh ? '英文名称' : 'English name'} required maxLength={120} value={track.name.en}
+            onChange={(e) => onTracksChange(replaceAt(tracks, i, { ...track, name: { ...track.name, en: e.currentTarget.value } }))} />
+          <TextInput className="field" label={zh ? '中文名称' : 'Chinese name'} maxLength={120} value={track.name.zh ?? ''}
+            onChange={(e) => onTracksChange(replaceAt(tracks, i, { ...track, name: { ...track.name, zh: e.currentTarget.value } }))} />
+          <Textarea className="field" label={zh ? '赛道简介（英文）' : 'English track description'} rows={2} maxLength={5000}
+            value={track.description?.en ?? ''}
+            onChange={e => onTracksChange(replaceAt(tracks, i, { ...track, description: { ...track.description, en: e.currentTarget.value } }))} />
+          <Textarea className="field" label={zh ? '赛道简介（中文）' : 'Chinese track description'} rows={2} maxLength={5000}
+            value={track.description?.zh ?? ''}
+            onChange={e => onTracksChange(replaceAt(tracks, i, { ...track, description: { en: track.description?.en ?? '', zh: e.currentTarget.value } }))} />
+        </div>
+        <UnstyledButton type="button" className="quiet" disabled={tracks.length === 1}
+          onClick={() => onTracksChange(tracks.filter((_, index) => index !== i))}>{zh ? '删除赛道' : 'Remove track'}</UnstyledButton>
+      </fieldset>)}
+      <UnstyledButton type="button" className="quiet" disabled={tracks.length >= 24}
+        onClick={() => onTracksChange([...tracks, { id: newKey('track'), name: { en: '' } }])}>{zh ? '添加赛道' : 'Add track'}</UnstyledButton>
+    </fieldset>}
+    {(!section || section === 'forms') && (['team', 'individual'] as const).filter((name) => type === 'both' || type === name).map((name) => {
+      const rows = forms[name] ?? []
+      const update = (next: AwardField[]) => onFormsChange({ ...forms, [name]: next })
+      return <fieldset className="award-rule-list" key={name}>
+        <legend>{name === 'team' ? (zh ? '团队提名表单' : 'Team nomination form') : (zh ? '个人提名表单' : 'Individual nomination form')}</legend>
+        {rows.map((field, i) => <NominationFieldRow key={field.key} field={field} locale={locale}
+          onChange={(next) => update(replaceAt(rows, i, next))} remove={() => update(rows.filter((_, index) => index !== i))} />)}
+        <UnstyledButton type="button" className="quiet" disabled={rows.length >= 40}
+          onClick={() => update([...rows, { key: newKey('field'), label: '', type: 'text', required: false }])}>{zh ? '添加字段' : 'Add field'}</UnstyledButton>
+      </fieldset>
+    })}
+    {(!section || section === 'criteria') && <fieldset className="award-rule-list">
+      <legend>{zh ? '评分指标' : 'Scoring criteria'}</legend>
+      {criteria.map((row, i) => <fieldset className="award-rule-row" key={i}>
+        <legend>{(zh ? '指标 ' : 'Criterion ') + (i + 1)}</legend>
+        <div className="form-grid">
+          <TextInput className="field" label={zh ? '指标名称' : 'Criterion name'} required maxLength={120} value={row.label}
+            onChange={(e) => onCriteriaChange(replaceAt(criteria, i, { ...row, label: e.currentTarget.value }))} />
+          <TextInput className="field" label={zh ? '权重（%）' : 'Weight (%)'} type="number" min={1} max={100} required value={row.weight || ''}
+            onChange={(e) => onCriteriaChange(replaceAt(criteria, i, { ...row, weight: Number(e.currentTarget.value) }))} />
+        </div>
+        <UnstyledButton type="button" className="quiet"
+          onClick={() => onCriteriaChange(criteria.filter((_, index) => index !== i))}>{zh ? '删除指标' : 'Remove criterion'}</UnstyledButton>
+      </fieldset>)}
+      <div className="award-rule-actions">
+        <UnstyledButton type="button" className="quiet" disabled={criteria.length >= 20}
+          onClick={() => onCriteriaChange([...criteria, { label: '', weight: Math.max(0, 100 - total) }])}>{zh ? '添加指标' : 'Add criterion'}</UnstyledButton>
+        {criteria.length > 0 && <output aria-live="polite">{zh ? '权重合计 ' : 'Total weight '}{total}% / 100%</output>}
+      </div>
+    </fieldset>}
+  </>
+}

@@ -192,16 +192,16 @@ export class IdeaService {
     return api.post(`/api/v1/ideas/${ideaId}/votes`)
   }
 
-  static async submitVotes(ideaIds: string[]): Promise<void> {
-    return api.post('/api/v1/me/votes', { ideaIds })
+  static async submitVotes(hackathonId: string, ideaIds: string[]): Promise<void> {
+    return api.post('/api/v1/me/votes', { hackathonId, ideaIds })
   }
 
-  static async deleteVoteRecord(ideaId: string): Promise<void> {
-    return api.delete(`/api/v1/me/votes/${ideaId}`)
+  static async deleteVoteRecord(hackathonId: string, ideaId: string): Promise<void> {
+    return api.delete(`/api/v1/me/votes/${ideaId}?hackathonId=${encodeURIComponent(hackathonId)}`)
   }
 
-  static async clearMyVotes(): Promise<void> {
-    return api.delete('/api/v1/me/votes')
+  static async clearMyVotes(hackathonId: string): Promise<void> {
+    return api.delete(`/api/v1/me/votes?hackathonId=${encodeURIComponent(hackathonId)}`)
   }
 
   static async clearTrackVotes(hackathonId: string, category: string): Promise<void> {

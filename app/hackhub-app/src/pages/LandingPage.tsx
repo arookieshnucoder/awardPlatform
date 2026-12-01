@@ -27,7 +27,10 @@ export function LandingPage({ children }: { children?: ReactNode }) {
   const { canReview, canManage } = useAwardAccess()
   const nominationEligibility = useNominationEligibility()
   const [nominationType] = useNominationType()
-  const { pathname, hash } = useLocation()
+  const { pathname, hash, search } = useLocation()
+  const votingAwardId = pathname === '/projects' ? new URLSearchParams(search).get('awardId') : null
+  const votingRecords = new URLSearchParams({ view: 'voting-records' })
+  if (votingAwardId) votingRecords.set('awardId', votingAwardId)
   const showHero = pathname === '/' || pathname === '/overview' || pathname === '/DigitalPioneerAward'
   const [menuOpen, setMenuOpen] = useState(false)
   const [videoReady, setVideoReady] = useState(false)
@@ -39,7 +42,7 @@ export function LandingPage({ children }: { children?: ReactNode }) {
   const entryPoints = [
     { label: t('sidebar.overview'), to: '/#overview', active: showHero },
     { label: t('sidebar.nomination'), to: `/nominate?type=${nominationType}`, active: pathname === '/nominate', onClick: checkNominationEntry },
-    { label: t('sidebar.projectOverview'), to: '/projects', active: pathname === '/projects', onClick: checkVotingEntry },
+    { label: t('sidebar.projectOverview'), to: votingAwardId ? `/projects?awardId=${encodeURIComponent(votingAwardId)}` : '/projects', active: pathname === '/projects', onClick: checkVotingEntry },
   ]
 
   useEffect(() => {
@@ -120,7 +123,7 @@ export function LandingPage({ children }: { children?: ReactNode }) {
             </Menu.Target>
             <Menu.Dropdown>
               <Menu.Item component={Link} to="/my-nominations">My nominations</Menu.Item>
-              <Menu.Item component={Link} to="/projects?view=voting-records" onClick={checkVotingEntry}>My voting records</Menu.Item>
+              <Menu.Item component={Link} to={`/projects?${votingRecords}`} onClick={checkVotingEntry}>My voting records</Menu.Item>
               {nominationEligibility.data?.canReview && <Menu.Item component={Link} to="/nomination-approvals">HoD approvals</Menu.Item>}
               {canReview && <Menu.Item component={Link} to="/awards">{canManage ? (language === 'zh' ? '评选管理' : 'Award management') : (language === 'zh' ? '组委会评分' : 'Committee scoring')}</Menu.Item>}
               {user.role === 'admin' && <Menu.Item component={Link} to="/admin/nominees">{language === 'zh' ? '提名管理' : 'Manage nominees'}</Menu.Item>}

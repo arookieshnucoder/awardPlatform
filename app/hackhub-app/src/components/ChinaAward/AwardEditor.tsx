@@ -1,99 +1,161 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { awardDirectory, type AwardDefinition, type AwardEvent, type AwardField, type Locale, type NominationType, type Stage } from '../../services/awardDirectoryService'
+import { awardDirectory, type AssetPurpose, type AwardDefinition, type AwardEvent, type Locale, type NominationType, type Stage } from '../../services/awardDirectoryService'
 import { directoryPath, overviewPath, stages, text } from './awardPresentation'
+import { AwardRuleFields } from './AwardRuleFields'
+import { AwardSelectionRules } from './AwardSelectionRules'
+import { createBdRegistrationTemplate } from './bdRegistrationTemplate'
+import { blankRules, legacyRubricGroups, prepareRules, RegistrationIssue, type RegistrationRules } from './registrationRules'
 
 const stageIds = Object.keys(stages) as Stage[]
-const fields = ['text', 'richText', 'members', 'select', 'image', 'attachment'] as const
-const nominationTypes = ['team', 'individual'] as const
 const organizedPath = directoryPath + '/organized'
+
+function setup(rules: RegistrationRules) {
+  return { rules, scopedVotes: Object.keys(rules.votingByType ?? {}).length > 0 }
+}
 
 function localDate(value?: string) {
   if (!value) return ''
   return new Date(Date.parse(value) + 8 * 60 * 60 * 1000).toISOString().slice(0, 16)
 }
 
-function nonemptyLines(value: string) {
-  return value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+const imagePurposes = ['cover', 'background'] as const
+
+function EventImageInput({ purpose, label, currentUrl, onSelect, zh }: {
+  purpose: AssetPurpose; label: string; currentUrl?: string | null; onSelect: (file?: File) => void; zh: boolean
+}) {
+  const [preview, setPreview] = useState('')
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
+  return <div>
+    <label className="field">{label}<input name={purpose} type="file" accept="image/jpeg,image/png,image/webp" onChange={e => {
+      const file = e.currentTarget.files?.[0]
+      const invalid = file && (file.size === 0 || file.size > 10 * 1024 * 1024)
+      e.currentTarget.setCustomValidity(invalid ? (zh ? '请选择不超过 10 MB 的非空图片。' : 'Choose a non-empty image of up to 10 MB.') : '')
+      setPreview(file && !invalid ? URL.createObjectURL(file) : '')
+      onSelect(file)
+    }} /></label>
+    {(preview || currentUrl) && <img className="award-image-preview" src={preview || currentUrl || undefined}
+      alt={label + (zh ? '预览' : ' preview')} />}
+  </div>
 }
 
-function createField(line: string): AwardField {
-  const [key, label, type, required, maxWords, options] = line.split('|').map((part) => part.trim())
-  const kind = fields.find((value) => value === type)
-  if (!key || !label || !kind) throw new Error('Use Key | Label | Type for each form field.')
-  return { key, label, type: kind, required: required === 'yes', maxWords: maxWords ? Number(maxWords) : undefined,
-    options: options ? options.split(',').map((option) => option.trim()).filter(Boolean) : undefined }
-}
-
-function formDefinition(data: FormData, event?: AwardEvent): AwardDefinition {
-  const read = (key: string) => String(data.get(key) ?? '').trim()
-  const translated = (key: string) => ({ en: read(key), zh: read(key + '-zh') || undefined })
-  const optional = (key: string) => read(key) ? translated(key) : undefined
-  const nominationType = read('type') as NominationType
-  const trackNames = new Set<string>()
-  const tracks = nonemptyLines(read('tracks')).map((line) => {
-    const [en, zh] = line.split('|', 2).map((value) => value.trim())
-    if (!en || trackNames.has(en.toLocaleLowerCase())) throw new Error('Each track needs a distinct English name.')
-    trackNames.add(en.toLocaleLowerCase())
-    const previous = event?.definition.tracks.find((track) => track.name.en === en)
-    return { id: previous?.id ?? `track-${crypto.randomUUID()}`, name: { en, zh }, description: previous?.description }
-  })
-  const windows: AwardDefinition['windows'] = {}
-  for (const stage of stageIds) {
-    const opens = read(stage + '-opens')
-    const closes = read(stage + '-closes')
-    if (!opens && !closes) continue
-    if (!opens || !closes || opens >= closes) throw new Error(`${stages[stage].en}: enter an opening time earlier than the deadline.`)
-    windows[stage] = { opensAt: opens + ':00+08:00', closesAt: closes + ':00+08:00' }
-  }
-  const forms: AwardDefinition['forms'] = {}
-  for (const type of nominationTypes) {
-    if (type !== nominationType && nominationType !== 'both') continue
-    const lines = nonemptyLines(read('form-' + type))
-    if (lines.length) forms[type] = lines.map(createField)
-  }
-  const votes = read('votes')
-  const department = read('department-limit')
-  return {
-    title: translated('title'), organizer: read('organizer'), summary: optional('summary'), description: optional('description'),
-    rules: optional('rules'), prizes: optional('prizes'), nominationType, tracks, timezone: 'Asia/Shanghai',
-    poolMode: nominationType === 'both' && read('pool') === 'combined' ? 'combined' : 'separate', windows, forms,
-    voting: votes ? { votesPerPool: Number(votes), allowWithdrawal: data.has('withdrawal'),
-      sameDepartmentLimit: department ? Number(department) : undefined } : undefined,
-    criteria: nonemptyLines(read('criteria')).map((line) => {
-      const [label, weight] = line.split('|').map((value) => value.trim())
-      return { label, weight: Number(weight) }
-    }),
-    coverImageId: event?.definition.coverImageId, backgroundImageId: event?.definition.backgroundImageId,
+function reveal(element: HTMLElement) {
+  let group = element.closest('details')
+  while (group) {
+    group.open = true
+    group = group.parentElement?.closest('details') ?? null
   }
 }
 
-function file(data: FormData, name: string) {
-  const value = data.get(name)
-  return value instanceof File && value.size > 0 ? value : undefined
-}
-
-export function AwardEditor({ event, locale, userId }: { event?: AwardEvent; locale: Locale; userId: string }) {
+export function AwardEditor({ event: initialEvent, locale, userId }: { event?: AwardEvent; locale: Locale; userId: string }) {
+  // Save against the version the organiser started editing, even after a background refetch.
+  const [event, setEvent] = useState(initialEvent)
+  const [imageFiles, setImageFiles] = useState<Partial<Record<AssetPurpose, File>>>({})
+  const [roster, setRoster] = useState<File>()
+  const rosterInput = useRef<HTMLInputElement>(null)
+  const clearRosterSelection = () => {
+    if (rosterInput.current) rosterInput.current.value = ''
+    setRoster(undefined)
+  }
+  const uploaded = useRef<Partial<Record<AssetPurpose, { file: File; id: string }>>>({})
   const dialog = useRef<HTMLDialogElement>(null)
+  const { hash } = useLocation()
   const navigate = useNavigate()
   const cache = useQueryClient()
   const zh = locale === 'zh'
   const d = event?.definition
-  const [type, setType] = useState<NominationType>(d?.nominationType ?? 'team')
+  const [template, setTemplate] = useState<'bd' | 'blank' | 'saved'>(event ? 'saved' : 'bd')
+  const [legacyRubrics] = useState(() => initialEvent ? legacyRubricGroups(initialEvent.definition) : [])
+  const [legacyChoice, setLegacyChoice] = useState('')
+  const [setups, setSetups] = useState(() => ({
+    bd: setup(createBdRegistrationTemplate()), blank: setup(blankRules()),
+    saved: setup(d ? { ...d, criteria: legacyRubrics.length === 1 ? legacyRubrics[0].criteria : d.criteria } : blankRules()),
+  }))
+  const current = setups[template]
+  const { rules, scopedVotes } = current
+  const type = rules.nominationType
+  const change = (update: Partial<RegistrationRules>) =>
+    setSetups(prev => ({ ...prev, [template]: { ...prev[template], rules: { ...prev[template].rules, ...update } } }))
+  const setScopedVotes = (value: boolean) =>
+    setSetups(prev => ({ ...prev, [template]: { ...prev[template], scopedVotes: value } }))
+  const selectLegacyRubric = (value: string) => {
+    setLegacyChoice(value)
+    change({ criteria: value === 'new' ? [] : legacyRubrics[Number(value)].criteria })
+  }
+  const controls = { locale, type, tracks: rules.tracks, forms: rules.forms, criteria: rules.criteria ?? [],
+    onTracksChange: (tracks: RegistrationRules['tracks']) => change({ tracks }), onFormsChange: (forms: RegistrationRules['forms']) => change({ forms }),
+    onCriteriaChange: (criteria: NonNullable<RegistrationRules['criteria']>) => change({ criteria }) }
+  const [title, setTitle] = useState(d?.title.en ?? '')
+  const [customSlug, setCustomSlug] = useState<string | null>(event?.slug ?? null)
+  const slug = event?.slug ?? customSlug ?? title.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').slice(0, 63).replace(/^-|-$/g, '')
   const save = useMutation({
     mutationFn: async (data: FormData) => {
-      const definition = formDefinition(data, event)
-      if (!event) return awardDirectory.create(String(data.get('slug') ?? '').trim(), definition)
-      const cover = file(data, 'cover')
-      const background = file(data, 'background')
-      if (cover) definition.coverImageId = (await awardDirectory.image(event.slug, 'cover', cover)).id
-      if (background) definition.backgroundImageId = (await awardDirectory.image(event.slug, 'background', background)).id
-      return awardDirectory.save(event.slug, event.version, definition)
+      const read = (key: string) => String(data.get(key) ?? '').trim()
+      const translated = (key: string) => ({ en: read(key), zh: read(key + '-zh') || undefined })
+      const optional = (key: string) => {
+        const value = translated(key)
+        if (value.zh && !value.en) {
+          const names: Record<string, string> = { summary: '目录摘要', description: '活动介绍', rules: '参评规则', prizes: '奖品' }
+          throw new RegistrationIssue('content', zh ? names[key] + '：请补充英文内容。' : 'Provide the English version of ' + key + '.')
+        }
+        return value.en ? value : undefined
+      }
+      if (!read('title') || !read('organizer')) throw new Error(zh ? '请填写活动英文名称及主办方。' : 'Enter the English event name and organiser.')
+      if (legacyRubrics.length > 1 && !legacyChoice) throw new RegistrationIssue('scoring',
+        zh ? '请选择本活动统一使用的评分标准。' : 'Choose the scoring criteria for this event.')
+      const windows: AwardDefinition['windows'] = {}
+      for (const stage of stageIds) {
+        const opens = read(stage + '-opens')
+        const closes = read(stage + '-closes')
+        if (!opens && !closes) continue
+        if (!opens || !closes || opens >= closes) throw new RegistrationIssue('timeline', text(stages[stage], locale) + (zh ? '：请完整填写时间，截止时间须晚于开始时间。' : ': enter an opening time earlier than the deadline.'))
+        const previous = d?.windows[stage]
+        windows[stage] = { opensAt: previous && opens === localDate(previous.opensAt) ? previous.opensAt : opens + ':00+08:00',
+          closesAt: previous && closes === localDate(previous.closesAt) ? previous.closesAt : closes + ':00+08:00' }
+      }
+      const definition: AwardDefinition = {
+        ...prepareRules({ ...rules, voting: scopedVotes ? undefined : rules.voting, votingByType: scopedVotes ? rules.votingByType : undefined }, locale, d?.tracks),
+        title: translated('title'), organizer: read('organizer'), summary: optional('summary'), description: optional('description'),
+        rules: optional('rules'), prizes: optional('prizes'), timezone: d?.timezone ?? 'Asia/Shanghai', windows,
+        coverImageId: d?.coverImageId, backgroundImageId: d?.backgroundImageId,
+      }
+      if (roster && (!/\.xlsx$/i.test(roster.name) || !roster.size || roster.size > 5 * 1024 * 1024)) {
+        throw new RegistrationIssue('roster', zh ? '请选择非空且不超过 5 MiB 的 .xlsx 员工名单。' : 'Choose a non-empty .xlsx roster of up to 5 MiB.')
+      }
+      const draft = event ?? await awardDirectory.create(slug, definition, roster)
+      if (!event) {
+        if (!imageFiles.cover && !imageFiles.background) return draft
+        // Uploads belong to a saved draft. Keep its version if an upload or the subsequent save needs a retry.
+        setEvent(draft)
+        clearRosterSelection()
+        void cache.invalidateQueries({ queryKey: ['award-directory', userId, 'organized'] })
+      }
+      const withImages = { ...definition }
+      for (const purpose of imagePurposes) {
+        const file = imageFiles[purpose]
+        if (!file) continue
+        let asset = uploaded.current[purpose]
+        if (asset?.file !== file) {
+          const { id } = await awardDirectory.image(draft.slug, purpose, file)
+          asset = { file, id }
+          uploaded.current[purpose] = asset
+        }
+        withImages[purpose === 'cover' ? 'coverImageId' : 'backgroundImageId'] = asset.id
+      }
+      return event && roster
+        ? awardDirectory.save(draft.slug, draft.version, withImages, roster)
+        : awardDirectory.save(draft.slug, draft.version, withImages)
+    },
+    onError: (error) => {
+      if (!(error instanceof RegistrationIssue)) return
+      const section = dialog.current?.querySelector<HTMLDetailsElement>(`[data-registration-section="${error.section}"]`)
+      if (section) { reveal(section); section.querySelector('summary')?.focus() }
     },
     onSuccess: (saved) => {
       cache.setQueryData(['award-directory', userId, 'event', saved.slug], saved)
       void cache.invalidateQueries({ queryKey: ['award-directory', userId] })
+      if (roster) void cache.invalidateQueries({ queryKey: ['award-workflow'], predicate: q => q.queryKey[2] === saved.slug })
       navigate(overviewPath(saved))
     },
   })
@@ -103,10 +165,21 @@ export function AwardEditor({ event, locale, userId }: { event?: AwardEvent; loc
     active?.showModal()
     return () => active?.close()
   }, [])
+  useEffect(() => {
+    if (hash !== '#timeline' && hash !== '#scoring') return
+    const section = dialog.current?.querySelector<HTMLDetailsElement>(`[data-registration-section="${hash.slice(1)}"]`)
+    if (!section) return
+    section.open = true
+    section.querySelector<HTMLElement>('input, select, button')?.focus()
+  }, [hash])
 
   const submit = (submission: FormEvent<HTMLFormElement>) => {
     submission.preventDefault()
     if (!save.isPending) save.mutate(new FormData(submission.currentTarget))
+  }
+  const clearEditedIssue = (target: EventTarget | null) => {
+    if (save.error instanceof RegistrationIssue && target instanceof Element &&
+      target.closest(`[data-registration-section="${save.error.section}"]`)) save.reset()
   }
 
   return <dialog ref={dialog} className="creator" aria-labelledby="create-title" onCancel={(e) => {
@@ -115,26 +188,49 @@ export function AwardEditor({ event, locale, userId }: { event?: AwardEvent; loc
   }}>
     <div className="modal-main">
       <h2 id="create-title">{event ? (zh ? '编辑活动草稿' : 'Edit event draft') : (zh ? '创建活动' : 'Create an event')}</h2>
-      <p className="modal-intro">{zh ? '先保存草稿，再预览活动概览。' : 'Save a draft and preview the event overview.'}</p>
-      <form className="event-form" onSubmit={submit}>
+      <p className="modal-intro">{zh ? '保存后可预览并继续编辑。发布前请设置本届提名时间。' : 'Save a draft to preview and edit it. Set this event’s nomination dates before publishing.'}</p>
+      <form className="event-form" onSubmit={submit} onChangeCapture={e => clearEditedIssue(e.target)}
+        onClickCapture={e => { if (e.target instanceof Element) clearEditedIssue(e.target.closest('button[type="button"]')) }}
+        onInvalidCapture={e => {
+        const fields = e.currentTarget.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea')
+        const first = Array.from(fields).find(field => field.willValidate && !field.validity.valid)
+        if (first && e.target === first) {
+          reveal(first)
+          first.focus()
+        }
+      }}>
+        <fieldset className="registration-inputs" disabled={save.isPending} aria-label={zh ? '活动设置' : 'Event settings'}>
+        {!event && <label className="field registration-template">{zh ? '注册模板' : 'Registration template'}
+          <select value={template} onChange={e => setTemplate(e.target.value === 'blank' ? 'blank' : 'bd')}>
+            <option value="bd">BD Digital Pioneer Award</option><option value="blank">{zh ? '空白活动' : 'Blank event'}</option>
+          </select>
+        </label>}
         <div className="form-grid">
-          <label className="field">{zh ? '活动名称（英文）' : 'Event name'}<input name="title" required maxLength={160} defaultValue={d?.title.en} /></label>
+          <label className="field">{zh ? '活动名称（英文）' : 'Event name'}<input name="title" required maxLength={160} value={title} onChange={e => setTitle(e.target.value)} /></label>
           <label className="field">{zh ? '活动名称（中文）' : 'Chinese event name'}<input name="title-zh" maxLength={160} defaultValue={d?.title.zh} /></label>
           <label className="field">{zh ? '主办方' : 'Organiser'}<input name="organizer" required maxLength={100} defaultValue={d?.organizer} /></label>
           <label className="field">{zh ? '活动短链接' : 'Event URL slug'}<input name="slug" required readOnly={!!event} maxLength={63}
-            autoCapitalize="none" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" defaultValue={event?.slug} placeholder="sample-award-2026" /></label>
+            autoCapitalize="none" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" value={slug} onChange={e => setCustomSlug(e.target.value)} placeholder="sample-award-2026" /></label>
         </div>
         <div className="form-grid">
-          <label className="field">{zh ? '提名类型' : 'Nomination type'}<select name="type" value={type} onChange={(e) => setType(e.target.value as NominationType)}>
+          <label className="field">{zh ? '提名类型' : 'Nomination type'}<select name="type" value={type} onChange={(e) => change({ nominationType: e.target.value as NominationType })}>
             <option value="team">{zh ? '团队' : 'Team'}</option><option value="individual">{zh ? '个人' : 'Individual'}</option><option value="both">{zh ? '个人和团队' : 'Individual & team'}</option>
           </select></label>
-          {type === 'both' && <label className="field">{zh ? '评选分组' : 'Award pools'}<select name="pool" defaultValue={d?.poolMode ?? 'separate'}>
+          {type === 'both' && <label className="field">{zh ? '评选分组' : 'Award pools'}<select name="pool" value={rules.poolMode} onChange={e => change({ poolMode: e.target.value === 'combined' ? 'combined' : 'separate' })}>
             <option value="separate">{zh ? '分开评选' : 'Separate'}</option><option value="combined">{zh ? '合并评选' : 'Combined'}</option>
           </select></label>}
         </div>
-        <label className="field">{zh ? '奖项赛道' : 'Award tracks'}<textarea name="tracks" required rows={2} maxLength={6000}
-          placeholder={zh ? '每行一条，英文 | 中文' : 'One track per line, English | 中文'}
-          defaultValue={d?.tracks.map(({ name }) => [name.en, name.zh].filter(Boolean).join(' | ')).join('\n')} /></label>
+        <fieldset><legend>{zh ? '活动图片' : 'Event images'}</legend><div className="form-grid">
+          {imagePurposes.map(purpose => <EventImageInput key={purpose} purpose={purpose} zh={zh}
+            label={purpose === 'cover' ? (zh ? '活动卡片封面' : 'Event card cover') : (zh ? '首页轮播背景图' : 'Homepage carousel background')}
+            currentUrl={purpose === 'cover' ? event?.coverUrl : event?.backgroundUrl}
+            onSelect={file => setImageFiles(prev => ({ ...prev, [purpose]: file }))} />)}
+        </div></fieldset>
+        <details name="award-registration-section" data-registration-section="tracks" className="registration-section"><summary>{zh ? '奖项赛道' : 'Award tracks'} · {rules.tracks.length}</summary>
+          <AwardRuleFields {...controls} section="tracks" />
+        </details>
+        <details name="award-registration-section" data-registration-section="forms" className="registration-section"><summary>{zh ? '提名表单' : 'Nomination forms'}</summary><AwardRuleFields {...controls} section="forms" /></details>
+        <details name="award-registration-section" data-registration-section="content" className="registration-section"><summary>{zh ? '活动介绍与奖品' : 'Event introduction and prizes'}</summary>
         <div className="form-grid">{(['summary', 'description', 'rules', 'prizes'] as const).map((key, index) => {
           const label = ['Directory summary', 'Award introduction', 'Award rules and eligibility', 'Award prize'][index]
           const labelZh = ['目录摘要', '活动介绍', '评选规则与参评资格', '奖品'][index]
@@ -142,36 +238,31 @@ export function AwardEditor({ event, locale, userId }: { event?: AwardEvent; loc
             <label className="field">{zh ? labelZh + '（英文）' : label}<textarea name={key} maxLength={5000} rows={2} defaultValue={d?.[key]?.en} /></label>
             <label className="field">{zh ? labelZh + '（中文）' : label + ' in Chinese'}<textarea name={key + '-zh'} maxLength={5000} rows={2} defaultValue={d?.[key]?.zh} /></label>
           </div>
-        })}</div>
-        <details open><summary>{zh ? '阶段时间（北京时间）' : 'Timeline · Beijing time'}</summary>
+        })}</div></details>
+        <details name="award-registration-section" data-registration-section="timeline" className="registration-section"><summary>{zh ? '阶段时间（北京时间）' : 'Timeline · Beijing time'}</summary>
           {stageIds.map((stage) => <fieldset key={stage}><legend>{text(stages[stage], locale)}</legend><div className="form-grid">
             <label className="field">{zh ? '开始' : 'Opens'}<input type="datetime-local" name={stage + '-opens'} defaultValue={localDate(d?.windows[stage]?.opensAt)} /></label>
             <label className="field">{zh ? '截止' : 'Deadline'}<input type="datetime-local" name={stage + '-closes'} defaultValue={localDate(d?.windows[stage]?.closesAt)} /></label>
           </div></fieldset>)}
         </details>
-        <details><summary>{zh ? '提名表单、投票与评分设置' : 'Nomination forms, voting and scoring'}</summary>
-          {nominationTypes.filter((name) => type === 'both' || name === type).map((name) => <label className="field" key={name}>
-            {name === 'team' ? (zh ? '团队表单' : 'Team form') : (zh ? '个人表单' : 'Individual form')}
-            <textarea name={`form-${name}`} rows={3} maxLength={16000}
-              placeholder="key | label | type | yes | max words | choices"
-              defaultValue={d?.forms[name]?.map((f) => [f.key, f.label, f.type, f.required ? 'yes' : 'no', f.maxWords, f.options?.join(', ')].map((part) => part ?? '').join(' | ')).join('\n')} />
-            <small>{zh ? '每行一个字段。类型' : 'One field per line. Types'} · {fields.join(', ')}</small>
-          </label>)}
-          <div className="form-grid">
-            <label className="field">{zh ? '每组票数' : 'Votes per pool'}<input name="votes" type="number" min={1} max={200} defaultValue={d?.voting?.votesPerPool} /></label>
-            <label className="field">{zh ? '本部门票数上限' : 'Same-department limit'}<input name="department-limit" type="number" min={0} max={200} defaultValue={d?.voting?.sameDepartmentLimit} /></label>
-          </div>
-          <label><input name="withdrawal" type="checkbox" defaultChecked={d?.voting?.allowWithdrawal} /> {zh ? '允许撤票' : 'Allow withdrawal'}</label>
-          <label className="field">{zh ? '评分指标和权重' : 'Scoring criteria and weights'}<textarea name="criteria" rows={2} maxLength={3000}
-            placeholder={zh ? '每行一条，名称 | 权重' : 'One per line, Criterion | Weight'}
-            defaultValue={d?.criteria?.map((row) => `${row.label} | ${row.weight}`).join('\n')} /></label>
+        <AwardSelectionRules {...{ rules, locale, change, scopedVotes, setScopedVotes, legacyRubrics, legacyChoice, selectLegacyRubric }} />
+        <details name="award-registration-section" data-registration-section="roster" className="registration-section">
+          <summary>{zh ? '员工与 HoD 名单' : 'Employee and HoD roster'}</summary>
+          <p id="roster-hint">{zh
+            ? '使用 BD 员工名单格式导入本届可提名、可投票的员工及其审批 HoD。'
+            : 'Use the BD employee list format to import eligible nominators, voters and their approving HoDs for this event.'}</p>
+          {event && <p>{zh ? '选择新文件将替换本届之前导入的名单，手工设置的成员保留。'
+            : 'A new workbook replaces this event’s previous import. Members assigned manually are retained.'}</p>}
+          <label className="field">{zh ? '员工名单（.xlsx，选填，最多 5 MiB）' : 'Employee roster (.xlsx, optional, up to 5 MiB)'}
+            <input type="file" ref={rosterInput} accept=".xlsx" aria-describedby="roster-hint"
+              onChange={e => setRoster(e.currentTarget.files?.[0])} />
+          </label>
+          {roster && <button type="button" className="quiet" onClick={clearRosterSelection}>
+            {zh ? '清除所选文件' : 'Clear selected file'}</button>}
         </details>
-        {event && <fieldset><legend>{zh ? '活动图片' : 'Event images'}</legend><div className="form-grid">
-          <label className="field">{zh ? '封面' : 'Cover image'}<input name="cover" type="file" accept="image/jpeg,image/png,image/webp" /></label>
-          <label className="field">{zh ? '背景' : 'Background image'}<input name="background" type="file" accept="image/jpeg,image/png,image/webp" /></label>
-        </div></fieldset>}
-        {save.error && <p className="form-error" role="alert">{save.error.message}</p>}
+        </fieldset>
         <div className="form-actions">
+          {save.error && <p className="form-error" role="alert">{save.error.message}</p>}
           {!save.isPending && <Link className="quiet" to={organizedPath}>{zh ? '取消' : 'Cancel'}</Link>}
           <button type="submit" className="secondary" disabled={save.isPending}>{save.isPending ? (zh ? '正在保存…' : 'Saving…') : (zh ? '保存草稿并预览' : 'Save draft and preview')} →</button>
         </div>

@@ -15,7 +15,9 @@ public interface IdeaVoteRepository extends JpaRepository<IdeaVote, UUID> {
 
 	@Query("SELECT v.ideaId FROM IdeaVote v WHERE v.userId = :userId AND v.ideaId IN :ideaIds")
 	List<UUID> findVotedIdeaIds(UUID userId, List<UUID> ideaIds);
-	List<IdeaVote> findAllByUserId(UUID userId);
+
+	@Query(value = "SELECT DISTINCT i.hackathon_id FROM idea_votes v JOIN ideas i ON i.id=v.idea_id WHERE v.user_id=:userId LIMIT 2", nativeQuery = true)
+	List<UUID> findBallotCampaignIds(UUID userId);
 
 	@Query(value = """
 			SELECT v.* FROM idea_votes v

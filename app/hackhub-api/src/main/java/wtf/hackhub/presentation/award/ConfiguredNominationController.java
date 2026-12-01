@@ -1,0 +1,71 @@
+package wtf.hackhub.presentation.award;
+
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import wtf.hackhub.application.award.ConfiguredNominations;
+import wtf.hackhub.application.award.ConfiguredNominations.*;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/award-events/{slug}")
+public class ConfiguredNominationController {
+	private final ConfiguredNominations nominations;
+
+	public ConfiguredNominationController(ConfiguredNominations nominations) {
+		this.nominations = nominations;
+	}
+
+	@GetMapping("/nominations/mine")
+	public List<Nomination> mine(@AuthenticationPrincipal UUID user, @PathVariable String slug) {
+		return nominations.mine(user, slug);
+	}
+
+	@GetMapping("/approvals")
+	public List<Nomination> approvals(@AuthenticationPrincipal UUID user, @PathVariable String slug) {
+		return nominations.approvals(user, slug);
+	}
+
+	@GetMapping("/nominations/{id}")
+	public Nomination detail(@AuthenticationPrincipal UUID user, @PathVariable String slug, @PathVariable UUID id) {
+		return nominations.detail(user, slug, id);
+	}
+
+	@PostMapping("/nominations")
+	@ResponseStatus(HttpStatus.CREATED)
+	public Nomination submit(@AuthenticationPrincipal UUID user, @PathVariable String slug, @Valid @RequestBody Submission input) {
+		return nominations.submit(user, slug, input);
+	}
+
+	@PutMapping("/nominations/{id}/resubmit")
+	public Nomination resubmit(@AuthenticationPrincipal UUID user, @PathVariable String slug, @PathVariable UUID id,
+			@Valid @RequestBody Submission input) {
+		return nominations.resubmit(user, slug, id, input);
+	}
+
+	@PostMapping("/nominations/{id}/decision")
+	public Nomination decide(@AuthenticationPrincipal UUID user, @PathVariable String slug, @PathVariable UUID id,
+			@Valid @RequestBody Decision input) {
+		return nominations.decide(user, slug, id, input);
+	}
+
+	@PostMapping(value = "/nomination-files", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	@ResponseStatus(HttpStatus.CREATED)
+	public Uploaded upload(@AuthenticationPrincipal UUID user, @PathVariable String slug, @RequestParam String nominationType,
+			@RequestParam String fieldKey, @RequestParam(required = false) UUID nominationId,
+			@RequestParam MultipartFile file) throws IOException {
+		return nominations.upload(user, slug, nominationType, fieldKey, nominationId, file);
+	}
+
+	@GetMapping("/nomination-files/{id}/url")
+	public Map<String,String> downloadUrl(@AuthenticationPrincipal UUID user, @PathVariable String slug, @PathVariable UUID id) {
+		return Map.of("url", nominations.fileUrl(user, slug, id));
+	}
+}

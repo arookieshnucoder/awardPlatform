@@ -24,8 +24,7 @@ import java.util.UUID;
 @Service
 public class VoteIdeaUseCase {
 	private final IdeaMutationLock mutationLock;
-	@org.springframework.beans.factory.annotation.Value("${app.voting.max-votes-per-track:4}")
-	private int maxVotesPerTrack = 4;
+	private final LegacyVotingRules votingRules;
 
 	private final NomineeDirectory directory;
 
@@ -34,12 +33,14 @@ public class VoteIdeaUseCase {
 	private final ProfileRepository profileRepository;
 
 	public VoteIdeaUseCase(IdeaRepository ideaRepository, IdeaVoteRepository voteRepository,
-			ProfileRepository profileRepository, NomineeDirectory directory, IdeaMutationLock mutationLock) {
+			ProfileRepository profileRepository, NomineeDirectory directory, IdeaMutationLock mutationLock,
+			LegacyVotingRules votingRules) {
 		this.ideaRepository = ideaRepository;
 		this.mutationLock = mutationLock;
 		this.voteRepository = voteRepository;
 		this.profileRepository = profileRepository;
 		this.directory = directory;
+		this.votingRules = votingRules;
 	}
 
 	public record Result(boolean voted, long voteCount) {
@@ -48,48 +49,53 @@ public class VoteIdeaUseCase {
 	@Transactional
 	public Result execute(UUID ideaId, UUID userId) {
 		mutationLock.acquire(ideaId);
-		Idea idea = ideaRepository.findById(ideaId).orElseThrow(() -> new IdeaNotFoundException(ideaId));
+		Idea idea = findIdea(ideaId);
 		idea.requireApprovalPublished();
 		Profile voterProfile = profileRepository.findByIdForUpdate(userId)
 				.orElseThrow(() -> new ParticipantNotEligibleException(userId));
 		requireRosterMembership(voterProfile);
 
 		Optional<IdeaVote> existing = voteRepository.findByIdeaIdAndUserId(ideaId, userId);
+		var rules = votingRules.current().forAward(idea.getHackathonId());
 
-		VotingParticipant voter = directory.resolveParticipant(voterProfile)
-				.orElseThrow(() -> new ParticipantNotEligibleException(userId));
 		if (existing.isPresent()) {
+			requireParticipant(voterProfile);
 			voteRepository.delete(existing.get());
 			return new Result(false, voteRepository.countByIdeaId(ideaId));
 		}
-		List<IdeaVote> currentVotes = voteRepository.findAllByUserIdAndHackathonId(userId, idea.getHackathonId());
-		List<Idea> currentTrackIdeas = currentVotes.stream().map(IdeaVote::getIdeaId).map(ideaRepository::findById)
-				.flatMap(Optional::stream).filter(votedIdea -> track(idea).equals(track(votedIdea)))
-				.filter(votedIdea -> (idea.getTeamId() != null) == (votedIdea.getTeamId() != null)).toList();
-		int limit = idea.getTeamId() == null ? maxVotesPerTrack : 3;
-		if (currentTrackIdeas.size() >= limit) {
+		record(idea, voterProfile, rules);
+		return new Result(true, voteRepository.countByIdeaId(ideaId));
+	}
+
+	private void record(Idea idea, Profile voterProfile, LegacyVotingRules.Rules rules) {
+		var voter = requireParticipant(voterProfile);
+		boolean team = idea.getTeamId() != null;
+		boolean perCategory = team || "category".equals(rules.individualScope());
+		var currentVotes = voteRepository.findAllByUserIdAndHackathonId(voterProfile.getId(), idea.getHackathonId());
+		var selected = currentVotes.stream().map(IdeaVote::getIdeaId).map(ideaRepository::findById)
+				.flatMap(Optional::stream).filter(prior -> team == (prior.getTeamId() != null))
+				.filter(prior -> !perCategory || track(idea).equals(track(prior))).toList();
+		int limit = team ? rules.teamPerCategory() : rules.individualLimit();
+		if (selected.size() >= limit) {
+			if (rules.digitalPioneer()) throw new VoteLimitExceededException(limit, team);
 			throw new VoteLimitExceededException(limit);
 		}
-		if (idea.getTeamId() == null) {
+		if (!team && rules.departmentLimit() != null) {
 			String voterDepartment = departmentCode(voter.getOrganizationalUnit());
-			long ownVotes = currentTrackIdeas.stream().map(this::resolveProjectOwner)
+			long ownVotes = selected.stream().map(this::resolveProjectOwner)
 					.map(VotingParticipant::getOrganizationalUnit).map(VoteIdeaUseCase::departmentCode)
 					.filter(voterDepartment::equalsIgnoreCase).count();
 			boolean ownDepartment = voterDepartment
 					.equalsIgnoreCase(departmentCode(resolveProjectOwner(idea).getOrganizationalUnit()));
-			if (ownDepartment && ownVotes >= 2) {
-				throw new OwnDepartmentVoteLimitExceededException(voterDepartment, 2);
+			if (ownDepartment && ownVotes >= rules.departmentLimit()) {
+				throw new OwnDepartmentVoteLimitExceededException(voterDepartment, rules.departmentLimit());
 			}
-			if (!ownDepartment && currentTrackIdeas.size() - ownVotes >= 2) {
+			if (!ownDepartment && selected.size() - ownVotes >= rules.departmentLimit()) {
 				throw new IllegalArgumentException(
-						"At most 2 votes per award category may go outside your department.");
+						"At most " + rules.departmentLimit() + " votes per award category may go outside your department.");
 			}
-
 		}
-
-		voteRepository.save(new IdeaVote(ideaId, userId));
-		long count = voteRepository.countByIdeaId(ideaId);
-		return new Result(true, count);
+		voteRepository.save(new IdeaVote(idea.getId(), voterProfile.getId()));
 	}
 
 	/**
@@ -97,6 +103,11 @@ public class VoteIdeaUseCase {
 	 */
 	@Transactional
 	public void submit(List<UUID> ideaIds, UUID userId) {
+		submit(null, ideaIds, userId);
+	}
+
+	@Transactional
+	public void submit(UUID campaign, List<UUID> ideaIds, UUID userId) {
 		if (ideaIds == null || ideaIds.isEmpty() || ideaIds.stream().anyMatch(java.util.Objects::isNull))
 			throw new IllegalArgumentException("Select at least one nominee before submitting.");
 		var ids = ideaIds.stream().distinct().sorted().toList();
@@ -105,10 +116,24 @@ public class VoteIdeaUseCase {
 		Profile voterProfile = profileRepository.findByIdForUpdate(userId)
 				.orElseThrow(() -> new ParticipantNotEligibleException(userId));
 		requireRosterMembership(voterProfile);
-		for (UUID id : ids) {
-			if (voteRepository.findByIdeaIdAndUserId(id, userId).isEmpty())
-				execute(id, userId);
+		var ideas = ids.stream().map(this::findIdea).toList();
+		UUID expected = campaign == null ? ideas.getFirst().getHackathonId() : campaign;
+		for (var idea : ideas) requireCampaign(expected, idea);
+		var rules = votingRules.current().forAward(expected);
+		for (var idea : ideas) {
+			if (voteRepository.findByIdeaIdAndUserId(idea.getId(), userId).isEmpty()) {
+				idea.requireApprovalPublished();
+				record(idea, voterProfile, rules);
+			}
 		}
+	}
+
+	private Idea findIdea(UUID id) {
+		return ideaRepository.findById(id).orElseThrow(() -> new IdeaNotFoundException(id));
+	}
+
+	private static void requireCampaign(UUID campaign, Idea idea) {
+		if (!campaign.equals(idea.getHackathonId())) throw new IllegalArgumentException("Select nominations from one award.");
 	}
 
 	/**
@@ -116,7 +141,13 @@ public class VoteIdeaUseCase {
 	 */
 	@Transactional
 	public void deleteRecord(UUID ideaId, UUID userId) {
+		deleteRecord(null, ideaId, userId);
+	}
+
+	@Transactional
+	public void deleteRecord(UUID campaign, UUID ideaId, UUID userId) {
 		mutationLock.acquire(ideaId);
+		if (campaign != null) requireCampaign(campaign, findIdea(ideaId));
 		profileRepository.findByIdForUpdate(userId).orElseThrow(() -> new ParticipantNotEligibleException(userId));
 		voteRepository.findByIdeaIdAndUserId(ideaId, userId).ifPresent(voteRepository::delete);
 	}
@@ -146,14 +177,30 @@ public class VoteIdeaUseCase {
 	 */
 	@Transactional
 	public void clearAll(UUID userId) {
+		clearAll(null, userId);
+	}
+
+	@Transactional
+	public void clearAll(UUID campaign, UUID userId) {
 		profileRepository.findByIdForUpdate(userId).orElseThrow(() -> new ParticipantNotEligibleException(userId));
-		voteRepository.deleteAll(voteRepository.findAllByUserId(userId));
+		if (campaign == null) {
+			// Older clients omitted the award. Only a single unambiguous ballot can be cleared safely.
+			var ballots = voteRepository.findBallotCampaignIds(userId);
+			if (ballots.isEmpty()) return;
+			if (ballots.size() != 1) throw new IllegalArgumentException("Specify which award's votes to clear.");
+			campaign = ballots.getFirst();
+		}
+		voteRepository.deleteAll(voteRepository.findAllByUserIdAndHackathonId(userId, campaign));
 	}
 
 	private void requireRosterMembership(Profile profile) {
 		if (!directory.isAdminOrRosterParticipant(profile)) {
 			throw new ParticipantNotEligibleException(profile.getId());
 		}
+	}
+
+	private VotingParticipant requireParticipant(Profile profile) {
+		return directory.resolveParticipant(profile).orElseThrow(() -> new ParticipantNotEligibleException(profile.getId()));
 	}
 
 	private static String track(Idea idea) {
@@ -211,6 +258,12 @@ public class VoteIdeaUseCase {
 	public static class VoteLimitExceededException extends RuntimeException {
 		public VoteLimitExceededException(int limit) {
 			super("Each participant can cast at most " + limit + " votes per award category.");
+		}
+		public VoteLimitExceededException(int limit, boolean team) {
+			super(team ? "This Team category allows up to " + limit
+					+ " votes. To change your selection, you can withdraw a vote in this category first."
+					: "The three Individual categories share a limit of " + limit
+					+ " votes. To change your selection, you can withdraw an Individual vote in any category first.");
 		}
 	}
 

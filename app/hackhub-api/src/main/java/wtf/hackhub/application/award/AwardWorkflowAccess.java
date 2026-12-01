@@ -1,0 +1,216 @@
+package wtf.hackhub.application.award;
+
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Size;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Clock;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+public class AwardWorkflowAccess {
+	private final JdbcTemplate db;
+	private final AwardDirectory directory;
+	private final Clock clock;
+
+	public AwardWorkflowAccess(JdbcTemplate db, AwardDirectory directory, Clock clock) {
+		this.db = db;
+		this.directory = directory;
+		this.clock = clock;
+	}
+
+	public record Member(UUID profileId, String name, String department, UUID hodId,
+			boolean nominee, boolean voter, boolean scorer, boolean eventAdmin, boolean hod,
+			boolean imported, boolean allowSelfApproval) {}
+	public record Person(UUID profileId, String name, String department) {}
+	public record RosterRow(@JsonUnwrapped Member member, String email) {}
+	public record Access(boolean canNominate, boolean canApprove, boolean canVote, boolean canScore, boolean canManage) {}
+	public record Roles(@Email @Size(max = 320) String email, @Size(max = 120) String department,
+			UUID hodId, boolean nominee, boolean voter, boolean scorer, boolean eventAdmin, boolean hod) {}
+
+	private static final String MEMBERS = """
+			SELECT m.member_key, coalesce(m.roster_name,p.name) AS name, m.department, m.hod_id, m.can_nominate, m.can_vote,
+			       m.can_score, m.is_admin, m.is_hod, coalesce(m.roster_email,p.email) AS email,
+			       m.roster_id IS NOT NULL AS imported, m.allow_self_approval
+			FROM award_event_members m LEFT JOIN profiles p ON p.id = m.profile_id WHERE m.event_id = ?
+			""";
+	private static final RowMapper<Member> MAP = (r, i) -> new Member(r.getObject(1, UUID.class), r.getString(2), r.getString(3),
+			r.getObject(4, UUID.class), r.getBoolean(5), r.getBoolean(6), r.getBoolean(7), r.getBoolean(8), r.getBoolean(9),
+			r.getBoolean("imported"), r.getBoolean("allow_self_approval"));
+	// An imported address belongs to at most one platform user and must be the user's sole verified address.
+	private static final String VERIFIED = """
+			WITH claims AS (SELECT profile_id,min(lower(verified_email)) email FROM sso_identities
+			    WHERE verified_email IS NOT NULL GROUP BY profile_id HAVING count(DISTINCT lower(verified_email))=1),
+			verified AS (SELECT c.profile_id,c.email FROM claims c WHERE NOT EXISTS (
+			    SELECT 1 FROM sso_identities s WHERE s.profile_id<>c.profile_id AND lower(s.verified_email)=c.email))
+			""";
+
+	/** Resolve the slug and caller together. Legacy BD keeps its own controllers and roster. */
+	public AwardDirectory.Event event(UUID user, String slug) {
+		var e = configured(user, slug);
+		if (!e.published()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+		return e;
+	}
+
+	private AwardDirectory.Event configured(UUID user, String slug) {
+		var e = directory.get(user, slug, false);
+		if (!"configured".equals(e.entryType())) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+		return e;
+	}
+
+	/** Lock this edition before reading its current manager grants for a write. */
+	public AwardDirectory.Event eventForWrite(UUID user, String slug) {
+		if (db.queryForList("SELECT id FROM award_events WHERE slug=? FOR SHARE", UUID.class, slug).isEmpty())
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+		return event(user, slug);
+	}
+
+	private static final DateTimeFormatter DEADLINE = DateTimeFormatter.ofPattern("d MMM uuuu, HH:mm", Locale.UK);
+	private static final DateTimeFormatter DEADLINE_SECONDS = DateTimeFormatter.ofPattern("d MMM uuuu, HH:mm:ss", Locale.UK);
+
+	String stageNotice(AwardDirectory.Event event, String stage) {
+		if (event.canManage()) return null;
+		var range = event.definition().windows().get(stage);
+		var now = clock.instant();
+		if (range != null && !now.isBefore(range.opensAt().toInstant()) && now.isBefore(range.closesAt().toInstant())) return null;
+		var name = switch (stage) {
+			case "nomination" -> "Nomination";
+			case "resubmission" -> "Resubmission";
+			case "approval" -> "HoD Approval";
+			case "voting" -> "Voting";
+			case "scoring" -> "Committee Scoring";
+			default -> throw new IllegalArgumentException("Unknown award stage: " + stage);
+		};
+		if (range == null || now.isBefore(range.opensAt().toInstant())) return name + " is coming soon.";
+		var zone = ZoneId.of(event.definition().timezone());
+		var end = range.closesAt().atZoneSameInstant(zone);
+		var format = end.getSecond() == 0 && end.getNano() == 0 ? DEADLINE : DEADLINE_SECONDS;
+		return name + " Section is closed at " + format.format(end) + " (" + zone + ").";
+	}
+
+	public void requireOpen(AwardDirectory.Event event, String stage) {
+		var notice = stageNotice(event, stage);
+		if (notice != null) throw new StageUnavailable(notice);
+	}
+
+	public static final class StageUnavailable extends ResponseStatusException {
+		StageUnavailable(String notice) { super(HttpStatus.CONFLICT, notice); }
+	}
+
+	public Member member(UUID eventId, UUID user) {
+		var matches = db.query(VERIFIED + MEMBERS + """
+				 AND (m.profile_id=? OR m.roster_email=(SELECT v.email FROM verified v WHERE v.profile_id=?))
+				 ORDER BY imported DESC
+				""", MAP, eventId, user, user);
+		if (matches.isEmpty()) return null;
+		var first = matches.getFirst();
+		if (matches.size() == 1) return first;
+		var manual = matches.get(1);
+		return new Member(first.profileId(),first.name(),first.department().isBlank() ? manual.department() : first.department(),
+				first.nominee() ? first.hodId() : manual.hodId(),
+				first.nominee() || manual.nominee(),first.voter() || manual.voter(),first.scorer() || manual.scorer(),
+				manual.eventAdmin(),first.hod() || manual.hod(),true,first.allowSelfApproval());
+	}
+
+	/** Resolve a directory selection, including a workbook employee who has never signed in. */
+	Member byKey(UUID event, UUID key) {
+		return db.query(MEMBERS + " AND m.member_key=?", MAP,event,key).stream().findFirst().orElse(null);
+	}
+
+	Member selectedPerson(UUID event, UUID key) {
+		var row = byKey(event, key);
+		return row == null || row.imported() ? row : member(event, key);
+	}
+
+	public Access access(UUID user, String slug) {
+		var event = configured(user, slug);
+		var m = member(event.id(), user);
+		return new Access(m != null && m.nominee() && m.hodId() != null, m != null && m.hod(),
+				m != null && m.voter(), m != null && m.scorer(), event.canManage());
+	}
+
+	public List<Person> members(UUID user, String slug, String search) {
+		var event = event(user, slug);
+		var m = member(event.id(), user);
+		if (!event.canManage() && (m == null || !m.nominee())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+		return db.query(VERIFIED + MEMBERS + """
+				 AND NOT EXISTS (SELECT 1 FROM verified v JOIN award_event_members i
+				    ON i.event_id=m.event_id AND i.roster_email=v.email WHERE v.profile_id=m.profile_id)
+				 AND position(lower(?) in lower(coalesce(m.roster_name,p.name) || ' ' || m.department)) > 0
+				 ORDER BY name,m.member_key LIMIT 50
+				""",
+				(r, i) -> new Person(r.getObject(1, UUID.class), r.getString(2), r.getString(3)), event.id(), search.strip());
+	}
+
+	private AwardDirectory.Event managed(UUID user, String slug) {
+		var event = configured(user, slug);
+		if (!event.canManage()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Event administrator required.");
+		return event;
+	}
+
+	public List<RosterRow> roster(UUID user, String slug) {
+		return db.query(MEMBERS + " ORDER BY name,m.member_key",
+				(r, i) -> new RosterRow(MAP.mapRow(r, i), r.getString("email")), managed(user, slug).id());
+	}
+
+	/** Null id adds an existing platform account by exact email; updates stay bound to the event and profile IDs. */
+	@Transactional
+	public Member saveMember(UUID user, String slug, UUID id, Roles roles) {
+		// Serialise grants and revocations for this event, then re-read the caller's right to manage it.
+		db.queryForList("SELECT id FROM award_events WHERE slug=? FOR UPDATE", UUID.class, slug);
+		var eventId = managed(user, slug).id();
+		UUID profileId = id;
+		if (id == null) {
+			if (roles.email() == null || roles.email().isBlank())
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter the account email.");
+			var matches = db.queryForList("SELECT id FROM profiles WHERE lower(email)=lower(?) LIMIT 2", UUID.class, roles.email().strip());
+			if (matches.size() != 1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter the exact email of one registered account.");
+			profileId = matches.getFirst();
+		} else {
+			var existing = byKey(eventId, id);
+			if (existing == null || existing.imported()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+		}
+		if (roles.nominee() && roles.hodId() == null)
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Assign a HoD before enabling nominations.");
+		if (roles.hodId() != null) {
+			var head = byKey(eventId, roles.hodId());
+			var effective = member(eventId, profileId);
+			if (head == null || !head.hod() || profileId.equals(roles.hodId()) ||
+					(effective != null && effective.profileId().equals(roles.hodId())))
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a different HoD registered for this event.");
+		}
+		if (id != null && !roles.hod() && Boolean.TRUE.equals(db.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM award_event_members WHERE event_id=? AND hod_id=?)
+				    OR EXISTS (SELECT 1 FROM award_nominations WHERE event_id=? AND hod_id=? AND status='pending')
+				""", Boolean.class, eventId, id, eventId, id)))
+			throw new ResponseStatusException(HttpStatus.CONFLICT, "This HoD still has assigned employees or pending approvals.");
+		String department = roles.department() == null ? "" : roles.department().strip();
+		if (id == null) {
+			try {
+				db.update("""
+						INSERT INTO award_event_members (department,hod_id,can_nominate,can_vote,can_score,is_admin,is_hod,event_id,profile_id)
+						VALUES (?,?,?,?,?,?,?,?,?)
+						""", department, roles.hodId(), roles.nominee(), roles.voter(), roles.scorer(), roles.eventAdmin(), roles.hod(), eventId, profileId);
+			} catch (DuplicateKeyException duplicate) {
+				throw new ResponseStatusException(HttpStatus.CONFLICT, "This person already belongs to this event. Edit the existing entry.");
+			}
+		} else {
+			db.update("""
+					UPDATE award_event_members SET department=?,hod_id=?,can_nominate=?,can_vote=?,can_score=?,is_admin=?,is_hod=?
+					WHERE event_id=? AND profile_id=?
+					""", department, roles.hodId(), roles.nominee(), roles.voter(), roles.scorer(), roles.eventAdmin(), roles.hod(), eventId, id);
+		}
+		return byKey(eventId, profileId);
+	}
+}
