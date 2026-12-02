@@ -1,0 +1,41 @@
+{
+  "callback_form": {
+    "code": "[redacted]",
+    "session_state": "[redacted]",
+    "state": "[redacted]"
+  },
+  "id_token_claims": {
+    "acct": 0,
+    "aud": "3f1a33df-726e-44a4-bb9b-33e9d3e9ee78",
+    "email": "fixed-term.Ethan.JIANG@cn.bosch.com",
+    "exp": 1796206906,
+    "iat": 1796203006,
+    "iss": "https://login.microsoftonline.com/0ae51e19-07c8-4e4b-bb6d-648ee58410f4/v2.0",
+    "name": "FIXED-TERM JIANG Ethan (HRL-CN)",
+    "nbf": 1796203006,
+    "nonce": "[redacted]",
+    "oid": "1ae30870-1e83-40df-a202-85e0c74b6ec6",
+    "preferred_username": "jit6sgh@bosch.com",
+    "rh": "[redacted]",
+    "sid": "[redacted]",
+    "sub": "8H1OmkUvIcAgTJpchTTu5RiGIZ9Dc9mv3GCF2ZSnVqs",
+    "tid": "0ae51e19-07c8-4e4b-bb6d-648ee58410f4",
+    "uti": "[redacted]",
+    "ver": "2.0"
+  },
+  "id_token_header": {
+    "alg": "RS256",
+    "kid": "xH9DJH3N086Ags8JL6IQzeQh1p8",
+    "typ": "JWT"
+  },
+  "leadup_member_check_passed": true,
+  "result": "verified",
+  "token_response": {
+    "access_token": "[redacted]",
+    "expires_in": 4696,
+    "ext_expires_in": 4696,
+    "id_token": "[redacted]",
+    "scope": "email openid profile",
+    "token_type": "Bearer"
+  }
+}
