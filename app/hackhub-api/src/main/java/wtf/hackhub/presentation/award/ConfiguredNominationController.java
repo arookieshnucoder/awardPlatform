@@ -28,6 +28,22 @@ public class ConfiguredNominationController {
 		return nominations.mine(user, slug);
 	}
 
+	@GetMapping("/nominations/submission-slots")
+	public List<SubmissionSlot> submissionSlots(@AuthenticationPrincipal UUID user, @PathVariable String slug) {
+		return nominations.submissionSlots(user, slug);
+	}
+
+	@GetMapping("/nominations/manage")
+	public List<ManagedNomination> manage(@AuthenticationPrincipal UUID user, @PathVariable String slug) {
+		return nominations.manage(user, slug);
+	}
+
+	@DeleteMapping("/nominations/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void softDelete(@AuthenticationPrincipal UUID user, @PathVariable String slug, @PathVariable UUID id) {
+		nominations.softDelete(user, slug, id);
+	}
+
 	@GetMapping("/approvals")
 	public List<Nomination> approvals(@AuthenticationPrincipal UUID user, @PathVariable String slug) {
 		return nominations.approvals(user, slug);

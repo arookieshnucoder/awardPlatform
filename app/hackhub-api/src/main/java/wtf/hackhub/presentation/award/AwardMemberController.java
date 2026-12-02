@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import wtf.hackhub.application.award.AwardWorkflowAccess;
+import wtf.hackhub.application.award.AwardPeople;
 import wtf.hackhub.application.award.AwardWorkflowAccess.*;
 
 import java.util.List;
@@ -14,8 +15,12 @@ import java.util.UUID;
 @RequestMapping("/api/v1/award-events/{slug}/workflow")
 public class AwardMemberController {
 	private final AwardWorkflowAccess access;
+	private final AwardPeople people;
 
-	public AwardMemberController(AwardWorkflowAccess access) { this.access = access; }
+	public AwardMemberController(AwardWorkflowAccess access, AwardPeople people) {
+		this.access = access;
+		this.people = people;
+	}
 
 	@GetMapping("/access")
 	public Access access(@AuthenticationPrincipal UUID user, @PathVariable String slug) {
@@ -42,5 +47,18 @@ public class AwardMemberController {
 	public Member update(@AuthenticationPrincipal UUID user, @PathVariable String slug, @PathVariable UUID profileId,
 			@RequestBody @Valid Roles roles) {
 		return access.saveMember(user, slug, profileId, roles);
+	}
+
+	@GetMapping("/people")
+	public AwardPeople.Page people(@AuthenticationPrincipal UUID user, @PathVariable String slug,
+			@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "") String q,
+			@RequestParam(defaultValue = "") String department, @RequestParam(defaultValue = "") String role) {
+		return people.page(user, slug, page, q, department, role);
+	}
+
+	@PutMapping("/people/{profileId}")
+	public Member savePerson(@AuthenticationPrincipal UUID user, @PathVariable String slug, @PathVariable UUID profileId,
+			@RequestBody @Valid Roles roles) {
+		return access.savePerson(user, slug, profileId, roles);
 	}
 }

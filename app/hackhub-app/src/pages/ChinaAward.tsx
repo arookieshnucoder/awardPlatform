@@ -146,8 +146,8 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
   if (!record.data) return <main className="wrap directory"><p role="alert">{zh ? '活动无法访问。' : 'This event is unavailable.'}</p><Link to={directoryPath}>{text(views.all, locale)}</Link></main>
   const event = record.data
   if (event.entryType === 'legacy') return <Navigate to={legacyPath} replace />
-  if (section && !['nominate', 'mine', 'approvals', 'browse', 'votes', 'records', 'scoring', 'results', 'people'].includes(section)) return <Navigate to={overviewPath(event)} replace />
-  if (section === 'people' && !event.canManage) return <main className="wrap page"><p role="alert">{zh ? '需要本活动的管理员权限。' : 'Event administrator access is required.'}</p></main>
+  if (section && !['nominate', 'mine', 'approvals', 'browse', 'votes', 'records', 'scoring', 'results', 'people', 'manage-nominations'].includes(section)) return <Navigate to={overviewPath(event)} replace />
+  if ((section === 'people' || section === 'manage-nominations') && !event.canManage) return <main className="wrap page"><p role="alert">{zh ? '需要本活动的管理员权限。' : 'Event administrator access is required.'}</p></main>
   const definition = event.definition
   const needsSharedRubric = Object.keys(definition.criteriaByType ?? {}).length > 0
   const links = [
@@ -159,6 +159,7 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
     ['scoring', zh ? '委员会评分' : 'Committee Scoring', access.data?.canScore],
     ['results', zh ? '评分与排名' : 'Scores & Rankings', event.published && (event.canManage || access.data?.canScore)],
     ['people', zh ? '人员与权限' : 'People & Permissions', event.canManage],
+    ['manage-nominations', zh ? '管理提名' : 'Manage Nominations', event.published && event.canManage],
   ] as const
   return <main className="wrap page award-detail">
     <Link className="textlink" to={event.published ? directoryPath : viewPaths.organized}>← {text(event.published ? views.all : views.organized, locale)}</Link>

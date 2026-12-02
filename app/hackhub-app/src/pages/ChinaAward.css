@@ -174,6 +174,19 @@
 .china-award .form-error { color: #9c252a; font-size: 14px; }
 .china-award .event-worklinks, .china-award .event-roles { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 16px 0; }
 .china-award .event-worklinks [aria-current="page"] { outline: 2px solid var(--blue); outline-offset: 2px; }
+.china-award .event-people-filters {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .75rem; margin-block: 1rem; padding: 1rem; background: #edf4f8; border: 1px solid var(--line); border-radius: 8px;
+}
+.china-award .event-people-filters .field { margin: 0; }
+.china-award .event-people-table { overflow-x: auto; }
+.china-award .event-people-table table { width: 100%; border-collapse: collapse; }
+.china-award .event-people-table th { background: #f0f6fa; }
+.china-award .event-people-table :is(th, td) { text-align: start; padding: .7rem; border-bottom: 1px solid var(--line); }
+.china-award .event-people-source { display: block; color: var(--muted); }
+.china-award .event-people-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.china-award .event-people-pagination { margin-top: 1rem; justify-content: space-between; }
+.china-award .event-people-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .china-award .event-member-list { list-style: none; padding: 0; }
 .china-award .event-member-list li { display: flex; justify-content: space-between; gap: 12px; padding-block: 10px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .china-award .registration-template { padding: 14px 16px; background: #edf5f9; border-left: 3px solid var(--blue); }

@@ -1,4 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Alert } from '@mantine/core'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AwardField, EntryKind } from '../../services/awardDirectoryService'
 import { awardWorkflow, workflowKey, type Answers, type EventNomination, type NominationInput } from '../../services/configuredAwardWorkflow'
@@ -8,6 +10,7 @@ import { entryKinds, kindLabel } from './registrationRules'
 import { NominationFields } from './NominationFields'
 import { Failure, Materials, UploadedNominationFile } from './WorkflowCommon'
 import { type WorkflowProps, nominationTitleField, typeTrack, useStageWindow } from './workflowStage'
+import { overviewPath } from './awardPresentation'
 
 function MemberPicker({ value, names, update, field, event, userId, locale }: WorkflowProps & {
   value: string[]; names: Record<string, string>; field: AwardField;
@@ -43,15 +46,29 @@ type Props = WorkflowProps & { original?: EventNomination; done: () => void }
 
 export function ConfiguredNominationForm(props: Props) {
   const kinds = entryKinds(props.event.definition.nominationType)
-  const [kind, setKind] = useState<EntryKind>(props.original?.nominationType ?? kinds[0])
+  const [selectedKind, setKind] = useState<EntryKind>()
   const zh = props.locale === 'zh'
+  const slots = useQuery({ queryKey: [...workflowKey(props.userId, props.event.slug), 'submission-slots'],
+    queryFn: () => awardWorkflow.submissionSlots(props.event.slug), enabled: !props.original, refetchOnMount: 'always' })
+  if (!props.original && slots.error) return <Failure error={slots.error} locale={props.locale} retry={() => void slots.refetch()} />
+  if (!props.original && !slots.data) return <p role="status">{zh ? '正在查询已提交的提名…' : 'Checking submitted nominations…'}</p>
+  const active = new Set(slots.data?.filter(slot => !slot.deleted).map(slot => slot.nominationType))
+  const kind = props.original?.nominationType ?? selectedKind ?? kinds.find(k => !active.has(k)) ?? kinds[0]
   return <section>
     {!props.original && kinds.length > 1 && <div className="workflow-switch" aria-label={zh ? '提名类型' : 'Nomination type'}>
       {kinds.map(k => <button type="button" key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{kindLabel(k, props.locale)}</button>)}
     </div>}
-    {(props.original ? [props.original.nominationType] : kinds).map(k =>
-      <div key={JSON.stringify([props.userId, props.event.id, k, props.original?.id, props.original?.revision])} hidden={kind !== k}>
-        <NominationEditor {...props} kind={k} /></div>)}
+    {(props.original ? [props.original.nominationType] : kinds).map(k => {
+      const label = kindLabel(k, props.locale)
+      return <div key={JSON.stringify([props.userId, props.event.id, k, props.original?.id, props.original?.revision])} hidden={kind !== k}>
+        {!props.original && active.has(k)
+          ? <Alert color="blue" title={zh ? '已提交提名' : 'Nomination already submitted'}>
+            <p>{zh ? `你已提交一条${label}提名。` : `You have already submitted ${k === 'individual' ? 'an' : 'a'} ${label.toLowerCase()} nomination.`}</p>
+            <Link className="secondary" to={overviewPath(props.event) + '/mine'}>{zh ? '我的提名' : 'My Nominations'}</Link>
+          </Alert>
+          : <NominationEditor {...props} kind={k} />}
+      </div>
+    })}
   </section>
 }
 

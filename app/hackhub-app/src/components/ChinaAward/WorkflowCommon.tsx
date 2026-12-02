@@ -41,13 +41,13 @@ export function UploadedNominationFile({ id, name, image, autoPreview, event, us
   </div>
 }
 
-export function Materials({ row, autoPreview, ...props }: WorkflowProps & {
-  row: Pick<EventNomination, 'nominationType' | 'answers' | 'memberNames' | 'fileNames'>; autoPreview?: boolean
+export function Materials({ row, autoPreview, showEmpty, ...props }: WorkflowProps & {
+  row: Pick<EventNomination, 'nominationType' | 'answers' | 'memberNames' | 'fileNames'>; autoPreview?: boolean; showEmpty?: boolean
 }) {
   const fields = props.event.definition.forms[row.nominationType] ?? []
   return <dl className="workflow-answers">{fields.map(field => {
     const value = row.answers[field.key]
-    if (!value || !value.length) return null
+    if (!value || !value.length) return showEmpty ? <div key={field.key}><dt>{field.label}</dt><dd>—</dd></div> : null
     return <div key={field.key}><dt>{field.label}</dt><dd>{Array.isArray(value)
       ? value.map(id => row.memberNames?.[id] ?? id).join(', ')
       : field.type === 'attachment' || field.type === 'image'

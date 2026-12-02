@@ -49,7 +49,7 @@ public class AwardWorkflowAccess {
 			r.getObject(4, UUID.class), r.getBoolean(5), r.getBoolean(6), r.getBoolean(7), r.getBoolean(8), r.getBoolean(9),
 			r.getBoolean("imported"), r.getBoolean("allow_self_approval"));
 	// An imported address belongs to at most one platform user and must be the user's sole verified address.
-	private static final String VERIFIED = """
+	static final String VERIFIED = """
 			WITH claims AS (SELECT profile_id,min(lower(verified_email)) email FROM sso_identities
 			    WHERE verified_email IS NOT NULL GROUP BY profile_id HAVING count(DISTINCT lower(verified_email))=1),
 			verified AS (SELECT c.profile_id,c.email FROM claims c WHERE NOT EXISTS (
@@ -123,6 +123,21 @@ public class AwardWorkflowAccess {
 				manual.eventAdmin(),first.hod() || manual.hod(),true,first.allowSelfApproval());
 	}
 
+	Member member(AwardDirectory.Event event, UUID user) {
+		var member = member(event.id(), user);
+		if (!event.canManage()) return member;
+		if (member != null) {
+			String department = member.department().isBlank()
+					? db.queryForObject("SELECT coalesce(btrim(org_code), '') FROM profiles WHERE id=?", String.class, user)
+					: member.department();
+			return new Member(member.profileId(), member.name(), department, member.hodId(),
+					true, true, true, true, true, member.imported(), member.allowSelfApproval());
+		}
+		return db.queryForObject("SELECT name, coalesce(org_code, '') department FROM profiles WHERE id=?",
+				(r, i) -> new Member(user, r.getString("name"), r.getString("department"), null,
+						true, true, true, true, true, false, false), user);
+	}
+
 	/** Resolve a directory selection, including a workbook employee who has never signed in. */
 	Member byKey(UUID event, UUID key) {
 		return db.query(MEMBERS + " AND m.member_key=?", MAP,event,key).stream().findFirst().orElse(null);
@@ -135,8 +150,8 @@ public class AwardWorkflowAccess {
 
 	public Access access(UUID user, String slug) {
 		var event = configured(user, slug);
-		var m = member(event.id(), user);
-		return new Access(m != null && m.nominee() && m.hodId() != null, m != null && m.hod(),
+		var m = member(event, user);
+		return new Access(m != null && m.nominee() && (m.hodId() != null || event.canManage()), m != null && m.hod(),
 				m != null && m.voter(), m != null && m.scorer(), event.canManage());
 	}
 
@@ -153,7 +168,7 @@ public class AwardWorkflowAccess {
 				(r, i) -> new Person(r.getObject(1, UUID.class), r.getString(2), r.getString(3)), event.id(), search.strip());
 	}
 
-	private AwardDirectory.Event managed(UUID user, String slug) {
+	AwardDirectory.Event managed(UUID user, String slug) {
 		var event = configured(user, slug);
 		if (!event.canManage()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Event administrator required.");
 		return event;
@@ -167,10 +182,20 @@ public class AwardWorkflowAccess {
 	/** Null id adds an existing platform account by exact email; updates stay bound to the event and profile IDs. */
 	@Transactional
 	public Member saveMember(UUID user, String slug, UUID id, Roles roles) {
+		return storeMember(user, slug, id, roles, false);
+	}
+
+	@Transactional
+	public Member savePerson(UUID user, String slug, UUID id, Roles roles) {
+		return storeMember(user, slug, id, roles, true);
+	}
+
+	private Member storeMember(UUID user, String slug, UUID id, Roles roles, boolean upsert) {
 		// Serialise grants and revocations for this event, then re-read the caller's right to manage it.
 		db.queryForList("SELECT id FROM award_events WHERE slug=? FOR UPDATE", UUID.class, slug);
 		var eventId = managed(user, slug).id();
 		UUID profileId = id;
+		boolean insert = id == null;
 		if (id == null) {
 			if (roles.email() == null || roles.email().isBlank())
 				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter the account email.");
@@ -179,7 +204,10 @@ public class AwardWorkflowAccess {
 			profileId = matches.getFirst();
 		} else {
 			var existing = byKey(eventId, id);
-			if (existing == null || existing.imported()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+			if (existing == null && upsert &&
+					Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS (SELECT 1 FROM profiles WHERE id=?)", Boolean.class, id)))
+				insert = true;
+			else if (existing == null || existing.imported()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
 		}
 		if (roles.nominee() && roles.hodId() == null)
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Assign a HoD before enabling nominations.");
@@ -190,13 +218,15 @@ public class AwardWorkflowAccess {
 					(effective != null && effective.profileId().equals(roles.hodId())))
 				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a different HoD registered for this event.");
 		}
-		if (id != null && !roles.hod() && Boolean.TRUE.equals(db.queryForObject("""
+		if (!insert && !roles.hod() && Boolean.TRUE.equals(db.queryForObject("""
 				SELECT EXISTS (SELECT 1 FROM award_event_members WHERE event_id=? AND hod_id=?)
-				    OR EXISTS (SELECT 1 FROM award_nominations WHERE event_id=? AND hod_id=? AND status='pending')
+				    OR EXISTS (SELECT 1 FROM award_nominations WHERE event_id=? AND hod_id=? AND status='pending' AND NOT deleted)
 				""", Boolean.class, eventId, id, eventId, id)))
 			throw new ResponseStatusException(HttpStatus.CONFLICT, "This HoD still has assigned employees or pending approvals.");
 		String department = roles.department() == null ? "" : roles.department().strip();
-		if (id == null) {
+		if (department.isBlank() && upsert)
+			department = db.queryForObject("SELECT coalesce(btrim(org_code), '') FROM profiles WHERE id=?", String.class, profileId);
+		if (insert) {
 			try {
 				db.update("""
 						INSERT INTO award_event_members (department,hod_id,can_nominate,can_vote,can_score,is_admin,is_hod,event_id,profile_id)

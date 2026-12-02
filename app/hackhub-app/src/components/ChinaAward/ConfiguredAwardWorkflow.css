@@ -15,6 +15,9 @@
 .china-award .workflow-card summary { cursor: pointer; font-weight: 650; padding-block: .6rem; }
 .china-award .nomination-row > summary { justify-content: space-between; gap: .25rem 1rem; flex-wrap: wrap; }
 .china-award .nomination-meta { color: var(--muted); font-size: .875rem; font-weight: 500; }
+.china-award .nomination-details-label { color: var(--blue); font-size: .875rem; }
+.china-award .textlink.nomination-delete { color: #9c252a; }
+.china-award .secondary.nomination-delete { background: #9c252a; }
 .china-award .nomination-row[open] { padding-bottom: 1rem; overflow-wrap: anywhere; }
 .china-award .approval-dates { display: flex; flex-wrap: wrap; gap: .75rem 2rem; }
 .china-award .approval-dates dt { color: var(--muted); font-size: .875rem; }
@@ -31,10 +34,13 @@
 .china-award .approval-activity p { margin: .3rem 0 0; white-space: pre-wrap; }
 .china-award .candidate-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 25rem), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
   margin-top: 1rem;
   align-items: start;
+}
+@media (max-width: 640px) {
+  .china-award .candidate-grid { grid-template-columns: minmax(0, 1fr); }
 }
 .china-award .vote-candidate {
   --candidate-accent: #005691;

@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { awardWorkflow, workflowKey, type EventNomination, type NominationStatus } from '../../services/configuredAwardWorkflow'
 import { ConfiguredNominationForm } from './ConfiguredNominationForm'
 import { ConfiguredSelection } from './ConfiguredSelection'
+import { ManageEventNominations } from './ManageEventNominations'
 import { Failure, Materials } from './WorkflowCommon'
 import { sectionStage, stageNotice, typeTrack, useStageNotice, useStageWindow, type WorkflowProps } from './workflowStage'
 import { notifyEntryClosed } from '../../lib/entryNotice'
@@ -17,6 +18,7 @@ const labels: Record<string, [string, string]> = {
   nominate: ['Nomination', '提名'], mine: ['My nominations', '我的提名'], approvals: ['HoD approvals', 'HoD 审批'],
   browse: ['Browse & Vote', '浏览与投票'], records: ['My voting records', '我的投票记录'], votes: ['My voting records', '我的投票记录'],
   scoring: ['Committee Scoring', '委员会评分'], results: ['Scores & rankings', '评分与排名'],
+  'manage-nominations': ['Manage Nominations', '管理提名'],
 }
 const statuses: Record<NominationStatus, [string, string]> = { pending: ['Pending approval', '待审批'], approved: ['Approved', '已通过'], rejected: ['Returned', '已退回'] }
 
@@ -58,7 +60,8 @@ export default function ConfiguredAwardWorkflow({ section, ...props }: WorkflowP
   const a = access.data
   const allowed = !!a && (section === 'mine' || section === 'nominate' && a.canNominate || section === 'approvals' && a.canApprove ||
     section === 'browse' && (a.canVote || a.canScore || a.canManage) || ['votes', 'records'].includes(section) && a.canVote ||
-    section === 'scoring' && a.canScore || section === 'results' && (a.canScore || a.canManage))
+    section === 'scoring' && a.canScore || section === 'results' && (a.canScore || a.canManage) ||
+    section === 'manage-nominations' && a.canManage)
   return <section className="event-content configured-workflow" key={JSON.stringify([event.id, userId, section])}>
     <h2>{labels[section]?.[zh ? 1 : 0]}</h2>
     {access.error ? <Failure error={access.error} locale={locale} retry={() => void access.refetch()} />
@@ -66,7 +69,8 @@ export default function ConfiguredAwardWorkflow({ section, ...props }: WorkflowP
         : !allowed ? <p>{zh ? '当前账号没有本届活动的这项权限。' : 'Your account does not have this permission for this event.'}</p>
           : <StageGate event={event} stage={sectionStage(section)}>{section === 'nominate' ? <ConfiguredNominationForm {...props} done={() => navigate(overviewPath(event) + '/mine')} />
             : section === 'approvals' || section === 'mine' ? <NominationList {...props} approvals={section === 'approvals'} canNominate={a.canNominate} />
-              : <ConfiguredSelection {...props} access={a} section={section} />}</StageGate>}
+              : section === 'manage-nominations' ? <ManageEventNominations {...props} />
+                : <ConfiguredSelection {...props} access={a} section={section} />}</StageGate>}
   </section>
 }
 
@@ -90,10 +94,14 @@ function NominationList({ approvals, canNominate, ...props }: WorkflowProps & { 
       if (approvals) return <article className="workflow-card" key={row.id}>
         <h3>{row.title}</h3><p>{meta}</p><p>{row.submitterName} · {row.department}</p>
         <details><summary>{detailsLabel}</summary><ApprovalTimeline {...props} row={row} /><Materials {...props} row={row} /></details>
-        {row.status === 'pending' && <ApprovalDecision {...props} row={row} />}
+        {row.status === 'pending' && row.canDecide !== false && <ApprovalDecision {...props} row={row} />}
+        {row.status === 'pending' && row.canDecide === false && row.submitterId === userId
+          && <p>{zh ? '此提名需由其他审批人审核。' : 'A different approver must review your nomination.'}</p>}
       </article>
       return <details className="nomination-row" name="my-award-nominations" key={row.id}>
-        <summary><strong>{row.title}</strong><span className="nomination-meta">{meta}</span></summary>
+        <summary><strong>{row.title}</strong><span className="nomination-meta">{meta}</span>
+          <span className="nomination-details-label">{zh ? '查看表单和进度' : 'View form and activity'}</span>
+        </summary>
         <h3>{detailsLabel}</h3>
         <ApprovalTimeline {...props} row={row} />
         {row.status === 'rejected' && canNominate && <button type="button" className="secondary" onClick={() => {
@@ -101,7 +109,14 @@ function NominationList({ approvals, canNominate, ...props }: WorkflowProps & { 
           if (reason) notifyEntryClosed(reason)
           else setEditId(row.id)
         }}>{zh ? '修改并重提' : 'Edit and resubmit'}</button>}
-        <Materials {...props} row={row} />
+        <h3>{zh ? '已提交表单' : 'Submitted form'}</h3>
+        <dl className="workflow-answers">
+          <div><dt>{zh ? '提名名称' : 'Nomination title'}</dt><dd>{row.title}</dd></div>
+          <div><dt>{zh ? '类型与赛道' : 'Type and track'}</dt><dd>{typeTrack(event, row.nominationType, row.trackId, locale)}</dd></div>
+          <div><dt>{zh ? '提名人' : 'Submitted by'}</dt><dd>{row.submitterName}</dd></div>
+          <div><dt>{zh ? '部门' : 'Department'}</dt><dd>{row.department || '—'}</dd></div>
+        </dl>
+        <Materials {...props} row={row} showEmpty />
       </details>
     })}
   </>

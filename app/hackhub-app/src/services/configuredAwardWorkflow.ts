@@ -9,8 +9,14 @@ export interface NominationInput { nominationType: EntryKind; trackId: string; t
 export interface EventNomination extends NominationInput {
   id: string; submitterId: string; submitterName: string; department: string; hodId: string | null;
   status: NominationStatus; revision: number; createdAt: string; updatedAt: string;
+  canDecide?: boolean;
   fileNames?: Record<string, string>; memberNames?: Record<string, string>;
   history: { revision: number; status: NominationStatus; actorId: string; comment?: string; at: string }[]
+}
+export interface SubmissionSlot { nominationType: EntryKind; deleted: boolean }
+export interface ManagedNomination {
+  id: string; title: string; nominationType: EntryKind; trackId: string; submitterName: string;
+  status: NominationStatus; deleted: boolean; deleteBy: string | null
 }
 export interface Candidate { id: string; title: string; nominationType: EntryKind; trackId: string; department: string; voted: boolean }
 export interface Evaluation { candidate: Candidate; criteria: ScoreCriterion[]; scores: number[] | null; comment: string | null; weightedTotal: number | null }
@@ -31,6 +37,9 @@ export const awardWorkflow = {
   resubmit: (slug: string, id: string, revision: number, data: NominationInput) =>
     api.put<EventNomination>(nomination(slug, id) + '/resubmit', { ...data, revision }),
   mine: (slug: string) => api.get<EventNomination[]>(base(slug) + '/nominations/mine'),
+  submissionSlots: (slug: string) => api.get<SubmissionSlot[]>(base(slug) + '/nominations/submission-slots'),
+  manageNominations: (slug: string) => api.get<ManagedNomination[]>(base(slug) + '/nominations/manage'),
+  deleteNomination: (slug: string, id: string) => api.delete(nomination(slug, id)),
   approvals: (slug: string) => api.get<EventNomination[]>(base(slug) + '/approvals'),
   detail: (slug: string, id: string) => api.get<EventNomination>(nomination(slug, id)),
   decide: (slug: string, id: string, revision: number, decision: 'approved' | 'rejected', comment: string) =>

@@ -14,7 +14,8 @@ vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }))
 vi.mock('../../services/configuredAwardWorkflow', async importOriginal => ({
   ...await importOriginal<typeof import('../../services/configuredAwardWorkflow')>(),
   awardWorkflow: {
-    access: vi.fn(), submit: vi.fn(), mine: vi.fn(), members: vi.fn(), file: vi.fn(), fileUrl: vi.fn(), detail: vi.fn(),
+    access: vi.fn(), submit: vi.fn(), mine: vi.fn(), submissionSlots: vi.fn(), manageNominations: vi.fn(), deleteNomination: vi.fn(),
+    members: vi.fn(), file: vi.fn(), fileUrl: vi.fn(), detail: vi.fn(),
     resubmit: vi.fn(), approvals: vi.fn(), decide: vi.fn(), vote: vi.fn(), myVotes: vi.fn(), candidates: vi.fn(),
     evaluations: vi.fn(), evaluate: vi.fn(), results: vi.fn(), resultDetails: vi.fn(),
   },
@@ -46,6 +47,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   localStorage.clear()
   api.access.mockResolvedValue(fullAccess)
+  api.submissionSlots.mockResolvedValue([])
 })
 function open(section: string, selectedEvent = event, userId = 'user-1') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
@@ -121,6 +123,30 @@ it('restores a saved draft only for the same event and employee', async () => {
   expect(screen.getByLabelText('Project name *')).toHaveValue('Local draft')
 })
 
+it('shows only the submitted notice and My Nominations link for the occupied type', async () => {
+  const both = { ...event, definition: { ...event.definition, nominationType: 'both' as const } }
+  api.submissionSlots.mockResolvedValue([{ nominationType: 'team', deleted: false }])
+  localStorage.setItem(JSON.stringify(['award-nomination', 'user-1', event.id, event.version, 'team', undefined, undefined]), '{}')
+  open('nominate', both)
+  expect(await screen.findByLabelText('Nomination title')).toBeVisible()
+  click('Team')
+  expect(await screen.findByText('You have already submitted a team nomination.')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'My Nominations' })).toHaveAttribute('href', '/award-events/e/quality-award/mine')
+  expect(screen.queryByLabelText('Project name *')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Restore draft' })).not.toBeInTheDocument()
+  click('Individual')
+  expect(screen.getByLabelText('Nomination title')).toBeVisible()
+})
+
+it('opens a new form for the type removed by an administrator', async () => {
+  const both = { ...event, definition: { ...event.definition, nominationType: 'both' as const } }
+  api.submissionSlots.mockResolvedValue([{ nominationType: 'team', deleted: true }, { nominationType: 'individual', deleted: false }])
+  open('nominate', both)
+  expect(await screen.findByLabelText('Project name *')).toHaveValue('')
+  expect(screen.getByLabelText('Project name *')).toBeVisible()
+  expect(screen.queryByText(/removed by an event administrator/)).not.toBeInTheDocument()
+})
+
 it('collapses each whole nomination into its title, track and approval status', async () => {
   api.mine.mockResolvedValue([nomination, { ...nomination, id: 'second', title: 'Another project', status: 'approved' }])
   open('mine')
@@ -131,9 +157,27 @@ it('collapses each whole nomination into its title, track and approval status', 
   expect(first.parentElement).not.toHaveAttribute('open')
   expect(second.parentElement).toHaveAttribute('name', first.parentElement!.getAttribute('name'))
   fireEvent.click(first)
+  expect(within(first.parentElement!).getByRole('heading', { name: 'Submitted form' })).toBeVisible()
   expect(within(first.parentElement!).getByText('Project name')).toBeVisible()
+  expect(within(first.parentElement!).getByText('Evidence')).toBeVisible()
   fireEvent.click(first)
   expect(within(first.parentElement!).getByText('Project name')).not.toBeVisible()
+})
+
+it('confirms the chosen nomination before deleting it and shows its retained audit entry', async () => {
+  const row = { ...candidate, submitterName: 'Submitter', status: 'approved' as const, deleted: false, deleteBy: null }
+  api.manageNominations.mockResolvedValueOnce([row]).mockResolvedValue([{ ...row, deleted: true, deleteBy: 'admin@example.test' }])
+  api.deleteNomination.mockResolvedValue(undefined)
+  open('manage-nominations')
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Delete nomination?' }))
+  expect(dialog.getByText('Prototype')).toBeVisible()
+  expect(api.deleteNomination).not.toHaveBeenCalled()
+  fireEvent.click(dialog.getByRole('button', { name: 'Confirm deletion' }))
+  await waitFor(() => expect(api.deleteNomination).toHaveBeenCalledWith(event.slug, candidate.id))
+  expect(await screen.findByText('No matching nominations.')).toBeVisible()
+  fireEvent.click(screen.getByLabelText('Show deleted nominations'))
+  expect(screen.getByText('admin@example.test')).toBeVisible()
 })
 
 it('allows the owner to correct a returned version without creating a second nomination', async () => {
@@ -158,7 +202,7 @@ it('allows the owner to correct a returned version without creating a second nom
 })
 
 it('requires a reason when returning a nomination and sends the exact reviewed revision', async () => {
-  api.approvals.mockResolvedValue([nomination])
+  api.approvals.mockResolvedValue([{ ...nomination, canDecide: true }])
   api.decide.mockResolvedValue(undefined)
   open('approvals')
   fireEvent.change(await screen.findByLabelText('Decision'), { target: { value: 'rejected' } })
@@ -168,6 +212,19 @@ it('requires a reason when returning a nomination and sends the exact reviewed r
   fireEvent.change(screen.getByLabelText(/HoD comment/), { target: { value: 'Attach evidence' } })
   click('Confirm decision')
   await waitFor(() => expect(api.decide).toHaveBeenCalledWith(event.slug, nomination.id, 2, 'rejected', 'Attach evidence'))
+})
+
+it('shows an event manager their own nomination and hides the decision form when another approver is required', async () => {
+  api.approvals.mockResolvedValue([
+    { ...nomination, canDecide: false },
+    { ...nomination, id: 'nom-3', title: 'Another nomination', submitterId: 'user-2', canDecide: true },
+  ])
+  open('approvals')
+  const cards = await screen.findAllByRole('article')
+  expect(within(cards[0]).getByRole('heading', { name: 'Prototype' })).toBeVisible()
+  expect(within(cards[0]).getByText('A different approver must review your nomination.')).toBeVisible()
+  expect(within(cards[0]).queryByRole('button', { name: 'Confirm decision' })).not.toBeInTheDocument()
+  expect(within(cards[1]).getByRole('button', { name: 'Confirm decision' })).toBeEnabled()
 })
 
 it('refreshes the recorded vote after casting and withdrawing without modifying a legacy campaign', async () => {

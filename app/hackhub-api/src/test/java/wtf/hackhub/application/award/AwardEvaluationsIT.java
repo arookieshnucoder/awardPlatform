@@ -23,6 +23,8 @@ class AwardEvaluationsIT extends PostgresIntegrationTest {
 	@Autowired
 	AwardEvaluations judging;
 	@Autowired
+	ConfiguredNominations nominations;
+	@Autowired
 	ObjectMapper json;
 
 	private UUID person(String role) {
@@ -86,6 +88,38 @@ class AwardEvaluationsIT extends PostgresIntegrationTest {
 	}
 
 	@Test
+	void archivedNominationKeepsItsBallotAndScoreButReleasesTheActiveQuota() throws Exception {
+		var owner = person("admin");
+		var judge = person("participant");
+		var event = event(owner, false, SCOPED);
+		var other = event(owner, false, SCOPED);
+		grant(event.id(), judge, true, true);
+		var first = nomination(event.id(), "individual", "impact", "approved", "");
+		var second = nomination(event.id(), "individual", "delivery", "approved", "");
+		judging.vote(judge, event.slug(), first, true);
+		judging.score(judge, event.slug(), first, List.of(8), "Archived score");
+		rejects(HttpStatus.FORBIDDEN, () -> nominations.softDelete(judge, event.slug(), first));
+		rejects(HttpStatus.NOT_FOUND, () -> nominations.softDelete(owner, other.slug(), first));
+		nominations.softDelete(owner, event.slug(), first);
+		nominations.softDelete(owner, event.slug(), first);
+		assertThat(nominations.manage(owner, event.slug())).filteredOn(row -> row.id().equals(first)).singleElement()
+				.satisfies(row -> {
+					assertThat(row.deleted()).isTrue();
+					assertThat(row.deleteBy()).endsWith("@example.test");
+					assertThat(row.status()).isEqualTo("approved");
+				});
+		assertThat(judging.candidates(judge, event.slug(), true)).isEmpty();
+		assertThat(judging.evaluations(judge, event.slug())).extracting(row -> row.candidate().id()).containsExactly(second);
+		assertThat(judging.results(owner, event.slug())).extracting(AwardEvaluations.Result::id).containsExactly(second);
+		rejects(HttpStatus.NOT_FOUND, () -> judging.resultDetails(owner, event.slug(), first));
+		judging.vote(judge, event.slug(), second, true);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM award_votes WHERE event_id=? AND nomination_id=?",
+				Integer.class, event.id(), first)).isEqualTo(1);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM award_evaluations WHERE event_id=? AND nomination_id=?",
+				Integer.class, event.id(), first)).isEqualTo(1);
+	}
+
+	@Test
 	void assignmentApprovalEventAndWindowAreCheckedByTheService() throws Exception {
 		var owner = person("admin");
 		var voter = person("participant");
@@ -103,8 +137,8 @@ class AwardEvaluationsIT extends PostgresIntegrationTest {
 		rejects(HttpStatus.NOT_FOUND, () -> judging.vote(voter, event.slug(), cross, true));
 		rejects(HttpStatus.NOT_FOUND, () -> judging.score(scorer, event.slug(), cross, List.of(7), ""));
 		rejects(HttpStatus.FORBIDDEN, () -> judging.vote(voter, other.slug(), cross, true));
-		rejects(HttpStatus.FORBIDDEN, () -> judging.vote(owner, event.slug(), approved, true));
-		rejects(HttpStatus.FORBIDDEN, () -> judging.score(owner, event.slug(), approved, List.of(8), ""));
+		judging.vote(owner, event.slug(), approved, true);
+		assertThat(judging.candidates(owner, event.slug(), true)).hasSize(1);
 		rejects(HttpStatus.FORBIDDEN, () -> judging.results(voter, event.slug()));
 		rejects(HttpStatus.FORBIDDEN, () -> judging.resultDetails(voter, event.slug(), approved));
 		rejects(HttpStatus.NOT_FOUND, () -> judging.resultDetails(scorer, event.slug(), pending));
@@ -119,6 +153,8 @@ class AwardEvaluationsIT extends PostgresIntegrationTest {
 			assertThat(rating.weightedTotal()).isEqualByComparingTo("8.00");
 			assertThat(rating.comment()).isEqualTo("Evidence verified");
 		});
+		judging.score(owner, event.slug(), approved, List.of(8), "");
+		assertThat(judging.resultDetails(owner, event.slug(), approved).evaluations()).hasSize(2);
 		var closed = event(owner, true, SCOPED);
 		grant(closed.id(), voter, true, true);
 		var old = nomination(closed.id(), "team", "impact", "approved", "BD/X");

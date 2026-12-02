@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import wtf.hackhub.application.award.ConfiguredNominations.Decision;
+import wtf.hackhub.application.award.ConfiguredNominations.Nomination;
 import wtf.hackhub.application.award.ConfiguredNominations.Submission;
 import wtf.hackhub.application.storage.StoragePort;
 import wtf.hackhub.support.PostgresIntegrationTest;
@@ -22,6 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -85,6 +87,48 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 	}
 
 	@Test
+	void softDeletionRetainsTheOriginalSubmissionAndReleasesItsTypeSlot() {
+		var submitted = nominations.submit(author, slug, team(answers(), null));
+		nominations.softDelete(owner, slug, submitted.id());
+		assertThat(nominations.mine(author, slug)).isEmpty();
+		assertThat(nominations.approvals(hod, slug)).isEmpty();
+		assertThat(nominations.submissionSlots(author, slug)).isEmpty();
+		error(HttpStatus.NOT_FOUND, () -> nominations.detail(author, slug, submitted.id()));
+		var newInput = team(answers().put("summary", "A different nomination"), null);
+		var replacement = nominations.submit(author, slug, newInput);
+		assertThat(replacement.id()).isNotEqualTo(submitted.id());
+		assertThat(replacement.revision()).isEqualTo(1);
+		assertThat(nominations.submit(author, slug, newInput).id()).isEqualTo(replacement.id());
+		assertThat(nominations.mine(author, slug)).extracting("id").containsExactly(replacement.id());
+		assertThat(nominations.submissionSlots(author, slug)).containsExactly(new ConfiguredNominations.SubmissionSlot("team", false));
+		error(HttpStatus.CONFLICT, () -> nominations.submit(author, slug, team(answers(), null)));
+		assertThat(jdbc.queryForObject("SELECT answers::text FROM award_nominations WHERE id=?",
+				String.class, submitted.id())).contains("Project summary");
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM award_nomination_history WHERE nomination_id=?",
+				Integer.class, submitted.id())).isEqualTo(1);
+	}
+
+	@Test
+	void eventManagerSeesOwnAndAssignedNominationsWithoutGainingSelfApproval() throws Exception {
+		var own = nominations.submit(owner, slug, team(answers(), null));
+		var assigned = nominations.submit(author, slug, team(answers(), null));
+		var archived = nominations.submit(owner, slug,
+				new Submission("individual", "customer", "Archived", json.createObjectNode(), null));
+		nominations.softDelete(owner, slug, archived.id());
+		nominations.submit(owner, createEvent(), team(answers(), null));
+
+		assertThat(nominations.approvals(owner, slug))
+				.extracting(Nomination::id, Nomination::canDecide)
+				.containsExactlyInAnyOrder(tuple(own.id(), false), tuple(assigned.id(), true));
+		assertThat(nominations.approvals(hod, slug)).extracting(Nomination::id).containsExactly(assigned.id());
+		assertThat(nominations.approvals(otherHod, slug)).isEmpty();
+		error(HttpStatus.NOT_FOUND, () -> nominations.decide(owner, slug, own.id(), new Decision(1, "approved", null)));
+		assertThat(nominations.decide(owner, slug, assigned.id(), new Decision(1, "approved", null)).status())
+				.isEqualTo("approved");
+		assertThat(nominations.approvals(owner, slug)).extracting(Nomination::status).containsExactly("pending", "approved");
+	}
+
+	@Test
 	void assignedHeadIsFrozenPerRevisionAndOnlyApprovedMaterialReachesTheVoter() {
 		var submitted = nominations.submit(author, slug, team(answers(), null));
 		assertThat(submitted.status()).isEqualTo("pending");
@@ -94,7 +138,8 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 		assertThat(nominations.approvals(otherHod, slug)).isEmpty();
 		error(HttpStatus.NOT_FOUND, () -> nominations.detail(voter, slug, id));
 		error(HttpStatus.NOT_FOUND, () -> nominations.decide(otherHod, slug, id, new Decision(1,"approved",null)));
-		error(HttpStatus.FORBIDDEN, () -> nominations.decide(owner, slug, id, new Decision(1,"approved",null)));
+		error(HttpStatus.FORBIDDEN, () -> nominations.decide(voter, slug, id, new Decision(1,"approved",null)));
+		assertThat(nominations.approvals(owner, slug)).extracting("id").containsExactly(id);
 		error(HttpStatus.BAD_REQUEST, () -> nominations.decide(hod, slug, id, new Decision(1,"rejected"," ")));
 		jdbc.update("UPDATE award_event_members SET hod_id=? WHERE event_id=? AND profile_id=?", otherHod,
 				access.event(author, slug).id(), author);

@@ -49,7 +49,7 @@ public class AwardEvaluations {
 			SELECT n.id, n.title, n.nomination_type, n.track_id, n.department, v.voter_id IS NOT NULL AS voted
 			FROM award_nominations n
 			LEFT JOIN award_votes v ON v.event_id=n.event_id AND v.nomination_id=n.id AND v.voter_id=?
-			WHERE n.event_id=? AND n.status='approved'
+			WHERE n.event_id=? AND n.status='approved' AND NOT n.deleted
 			""";
 	private static final String ORDER = " ORDER BY n.nomination_type, n.track_id, n.title, n.id";
 
@@ -60,7 +60,7 @@ public class AwardEvaluations {
 
 	public List<Candidate> candidates(UUID user, String slug, boolean onlyMine) {
 		var event = access.event(user, slug);
-		var member = access.member(event.id(), user);
+		var member = access.member(event, user);
 		if (onlyMine) {
 			if (member == null || !member.voter())
 				throw forbidden();
@@ -78,14 +78,20 @@ public class AwardEvaluations {
 				.stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
 	}
 
-	private AwardWorkflowAccess.Member lockMember(UUID eventId, UUID user) {
+	private AwardWorkflowAccess.Member lockMember(AwardDirectory.Event event, UUID user) {
+		if (event.canManage()) {
+			// A manager can vote without a roster row. Lock their event quota without locking the shared profile.
+			db.query("SELECT pg_advisory_xact_lock(hashtextextended(?::text || ':' || ?::text, 0))",
+					(rs) -> null, event.id(), user);
+			return access.member(event, user);
+		}
 		// Serialize one person's quota checks and any concurrent edits to their event
 		// permissions.
-		var member = access.member(eventId, user);
+		var member = access.member(event.id(), user);
 		if (member == null) return null;
 		var locked = db.queryForList(
 				"SELECT member_key FROM award_event_members WHERE event_id=? AND member_key=? FOR UPDATE", UUID.class,
-				eventId, member.profileId());
+				event.id(), member.profileId());
 		return locked.isEmpty() ? null : member;
 	}
 
@@ -119,7 +125,7 @@ public class AwardEvaluations {
 	@Transactional
 	public void vote(UUID user, String slug, UUID nomination, boolean selected) {
 		var event = access.eventForWrite(user, slug);
-		var member = lockMember(event.id(), user);
+		var member = lockMember(event, user);
 		if (member == null || !member.voter())
 			throw forbidden();
 		var candidate = approvedForUpdate(user, event.id(), nomination);
@@ -136,8 +142,9 @@ public class AwardEvaluations {
 		}
 		boolean same = quota.departmentLimit() != null && sameDepartment(member.department(), candidate.department());
 		db.query("""
-				SELECT count(*) AS used, count(*) FILTER (WHERE same_department) AS own
-				FROM award_votes WHERE event_id=? AND voter_id=? AND pool_key=?
+				SELECT count(*) AS used, count(*) FILTER (WHERE v.same_department) AS own
+				FROM award_votes v JOIN award_nominations n ON n.event_id=v.event_id AND n.id=v.nomination_id
+				WHERE v.event_id=? AND v.voter_id=? AND v.pool_key=? AND NOT n.deleted
 				""", rs -> {
 			rs.next();
 			if (rs.getInt("used") >= quota.limit())
@@ -160,7 +167,7 @@ public class AwardEvaluations {
 
 	public List<Evaluation> evaluations(UUID user, String slug) {
 		var event = access.event(user, slug);
-		var member = access.member(event.id(), user);
+		var member = access.member(event, user);
 		if (member == null || !member.scorer())
 			throw forbidden();
 		access.requireOpen(event, "scoring");
@@ -170,7 +177,7 @@ public class AwardEvaluations {
 				FROM award_nominations n
 				LEFT JOIN award_evaluations e ON e.event_id=n.event_id AND e.nomination_id=n.id AND e.scorer_id=?
 				LEFT JOIN award_votes v ON v.event_id=n.event_id AND v.nomination_id=n.id AND v.voter_id=?
-				WHERE n.event_id=? AND n.status='approved'
+				WHERE n.event_id=? AND n.status='approved' AND NOT n.deleted
 				""" + ORDER, (rs, i) -> {
 			var n = candidate(rs);
 			var scores = rs.getArray("scores");
@@ -198,7 +205,7 @@ public class AwardEvaluations {
 	@Transactional
 	public void score(UUID user, String slug, UUID nomination, List<Integer> scores, String comment) {
 		var event = access.eventForWrite(user, slug);
-		var member = lockMember(event.id(), user);
+		var member = lockMember(event, user);
 		if (member == null || !member.scorer())
 			throw forbidden();
 		var candidate = approvedForUpdate(user, event.id(), nomination);
@@ -228,7 +235,7 @@ public class AwardEvaluations {
 							SELECT n.id, n.title, n.nomination_type, n.track_id, n.department, s.score_count, s.average_score, b.vote_count,
 								CASE WHEN ?='combined' THEN '' ELSE n.nomination_type END AS type_pool
 							FROM award_nominations n LEFT JOIN scores s ON s.nomination_id=n.id
-							LEFT JOIN ballots b ON b.nomination_id=n.id WHERE n.event_id=? AND n.status='approved'
+							LEFT JOIN ballots b ON b.nomination_id=n.id WHERE n.event_id=? AND n.status='approved' AND NOT n.deleted
 						)
 						SELECT id,title,nomination_type,track_id,department,score_count,average_score,vote_count,
 							CASE WHEN average_score IS NOT NULL THEN rank() OVER (
@@ -247,7 +254,7 @@ public class AwardEvaluations {
 		var event = resultsEvent(user, slug);
 		var candidate = db.query("""
 				SELECT id,title,nomination_type,track_id,department,false AS voted
-				FROM award_nominations WHERE event_id=? AND id=? AND status='approved'
+				FROM award_nominations WHERE event_id=? AND id=? AND status='approved' AND NOT deleted
 				""", (rs, i) -> candidate(rs), event.id(), nomination).stream().findFirst()
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
 		var evaluations = db.query("""

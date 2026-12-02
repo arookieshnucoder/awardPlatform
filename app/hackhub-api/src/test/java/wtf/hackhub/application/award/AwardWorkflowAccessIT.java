@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class AwardWorkflowAccessIT extends PostgresIntegrationTest {
 	@Autowired AwardWorkflowAccess access;
+	@Autowired AwardPeople people;
 	@Autowired AwardDirectory directory;
 	@Autowired ConfiguredNominations nominations;
 	@Autowired AwardEvaluations evaluations;
@@ -71,8 +72,8 @@ class AwardWorkflowAccessIT extends PostgresIntegrationTest {
 	void managementFollowsOwnershipOrAnEventGrantAndTheGrantCanBeRevoked() {
 		var delegated = new Roles("employee@example.test", "Awards", null, false, false, false, true, false);
 		access.saveMember(ownerA,eventA,null,delegated);
-		assertThat(access.access(ownerA,eventA).canManage()).isTrue();
-		assertThat(access.access(worker,eventA).canManage()).isTrue();
+		assertThat(access.access(ownerA,eventA)).isEqualTo(new AwardWorkflowAccess.Access(true,true,true,true,true));
+		assertThat(access.access(worker,eventA)).isEqualTo(new AwardWorkflowAccess.Access(true,true,true,true,true));
 		assertThat(directory.list(worker,"organized")).extracting(AwardDirectory.Event::slug).containsExactly(eventA);
 		assertThat(access.saveMember(worker,eventA,null,head("head@example.test")).hod()).isTrue();
 		assertThat(access.roster(worker,eventA)).extracting(row -> row.member().profileId()).containsExactlyInAnyOrder(worker,hod);
@@ -89,6 +90,24 @@ class AwardWorkflowAccessIT extends PostgresIntegrationTest {
 		deny(HttpStatus.FORBIDDEN, () -> access.roster(worker,eventA));
 		deny(HttpStatus.FORBIDDEN, () -> access.saveMember(worker,eventA,worker,delegated));
 		assertThat(access.roster(ownerA,eventA)).hasSize(2);
+	}
+
+	@Test
+	void peopleDirectoryFiltersAndPagesBeyondTheFirstTwoHundredProfiles() {
+		jdbc.update("""
+				INSERT INTO profiles(email,name,password_hash,org_code)
+				SELECT 'page-' || n || '@example.test', 'Page user ' || lpad(n::text,3,'0'), '-', 'Paging'
+				FROM generate_series(1,215) n
+				""");
+		var page = people.page(ownerA,eventA,20,"page user","Paging","");
+		assertThat(page.total()).isEqualTo(215);
+		assertThat(page.content()).hasSize(10);
+		assertThat(page.content().getFirst().name()).isEqualTo("Page user 201");
+		var selected = people.page(ownerA,eventA,0,"Page user 215","","unassigned").content().getFirst();
+		access.savePerson(ownerA,eventA,selected.profileId(),new Roles(null,null,null,false,true,true,false,false));
+		assertThat(people.page(ownerA,eventA,0,"Page user 215","Paging","scorer").total()).isEqualTo(1);
+		assertThat(people.page(ownerB,eventB,0,"Page user 215","Paging","scorer").total()).isZero();
+		deny(HttpStatus.FORBIDDEN, () -> people.page(worker,eventA,0,"","",""));
 	}
 
 	@Test

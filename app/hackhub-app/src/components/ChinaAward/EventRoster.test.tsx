@@ -1,54 +1,83 @@
+import { MantineProvider } from '@mantine/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { api } from '../../lib/apiClient'
 import { EventRoster } from './EventRoster'
 
-vi.mock('../../lib/apiClient', () => ({ api: { get: vi.fn(), put: vi.fn(), post: vi.fn() } }))
+vi.mock('../../lib/apiClient', () => ({ api: { get: vi.fn(), put: vi.fn() } }))
 
-const member = {
-  profileId: 'employee', name: 'Employee', email: 'employee@example.test', department: 'BD',
-  nominee: true, hodId: 'head', hod: false, voter: true, scorer: false, eventAdmin: false,
+const noGrants = { nominee: false, hod: false, voter: false, scorer: false, eventAdmin: false }
+const person = {
+  id: 'employee', profileId: 'employee', name: 'Employee', email: 'employee@example.test', department: 'Engineering',
+  createdAt: '2026-11-11T03:04:00Z', hodId: null, hodName: '', hodKey: null, owner: false, imported: false, assigned: noGrants, workbook: noGrants,
 }
-const head = { ...member, profileId: 'head', name: 'Head', email: 'head@example.test', hodId: null, nominee: false, hod: true }
-beforeEach(() => { vi.resetAllMocks(); vi.mocked(api.get).mockResolvedValue([member, head]) })
+const head = { ...person, id: 'head', profileId: null, hodKey: 'head', name: 'Head', email: 'head@example.test',
+  imported: true, workbook: { ...noGrants, hod: true } }
+const endpoint = '/api/v1/award-events/spring/workflow/people'
+const response = (content = [person, head], page = 0, total = content.length) => ({ content, page, total, pageSize: 10 })
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.mocked(api.get).mockImplementation(async url =>
+    String(url).includes('role=assigned-hod') ? response([head]) : response())
+})
 
 function open() {
   const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={cache}><EventRoster slug="spring" userId="owner" locale="en" /></QueryClientProvider>)
+  render(<MantineProvider env="test"><QueryClientProvider client={cache}>
+    <EventRoster slug="spring" userId="owner" locale="en" />
+  </QueryClientProvider></MantineProvider>)
 }
 
-it('sends a delegated administrator grant only to the selected event', async () => {
+it('pages and filters on the server instead of fetching all people', async () => {
+  vi.mocked(api.get)
+    .mockResolvedValueOnce(response([person], 0, 213))
+    .mockResolvedValueOnce(response([{ ...person, name: 'Second page account' }], 1, 213))
   open()
-  await screen.findAllByRole('button', { name: 'Edit' })
-  fireEvent.change(screen.getByLabelText('Account email'), { target: { value: 'delegate@example.test' } })
-  fireEvent.click(screen.getByLabelText('Event administrator'))
-  fireEvent.click(screen.getByRole('button', { name: 'Save permissions' }))
-  await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/v1/award-events/spring/workflow/roster', {
-    email: 'delegate@example.test', department: '', eventAdmin: true, nominee: false, hodId: null,
-    voter: false, scorer: false, hod: false,
+  await screen.findByText('213 people')
+  expect(screen.getByRole('columnheader', { name: 'Account created' })).toBeVisible()
+  expect(screen.queryByRole('columnheader', { name: 'Event permissions' })).not.toBeInTheDocument()
+  expect(screen.getByText('11 Nov 2026, 11:04')).toHaveAttribute('datetime', person.createdAt)
+  fireEvent.click(screen.getByRole('button', { name: '2' }))
+  expect(await screen.findByText('Second page account')).toBeVisible()
+  expect(api.get).toHaveBeenLastCalledWith(endpoint + '?page=1&q=&department=&role=')
+  fireEvent.change(screen.getByLabelText('Search by name or email'), { target: { value: 'employee@example.test' } })
+  fireEvent.change(screen.getByLabelText('Department'), { target: { value: 'Engineering' } })
+  fireEvent.change(screen.getByLabelText('Event permissions'), { target: { value: 'scorer' } })
+  await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(endpoint + '?page=0&q=employee%40example.test&department=Engineering&role=scorer'))
+})
+
+it('assigns several permissions by profile, with a paginated HoD picker', async () => {
+  open()
+  fireEvent.click(await screen.findByRole('button', { name: /Edit permissions/ }))
+  const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.queryByLabelText('Account email')).not.toBeInTheDocument()
+  fireEvent.click(dialog.getByRole('checkbox', { name: 'Nomination' }))
+  fireEvent.click(dialog.getByRole('checkbox', { name: 'Scoring' }))
+  fireEvent.click(dialog.getByRole('checkbox', { name: 'Voting' }))
+  expect(await dialog.findByRole('option', { name: /head@example.test/ })).toHaveValue('head')
+  fireEvent.change(dialog.getByLabelText('Assigned HoD'), { target: { value: 'head' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Save permissions' }))
+  await waitFor(() => expect(api.put).toHaveBeenCalledWith(endpoint + '/employee', {
+    ...noGrants, nominee: true, voter: true, scorer: true, department: 'Engineering', hodId: 'head',
   }))
-  expect(await screen.findByRole('status')).toHaveTextContent('delegate@example.test')
+  expect(await screen.findByText('Permissions saved · Employee')).toBeVisible()
+  const workbookRow = screen.getByText('head@example.test').closest('tr')!
+  expect(within(workbookRow).getByText('No linked account')).toBeVisible()
 })
 
-it('clears the assigned HoD when nomination access is revoked and retains the other grants', async () => {
+it('gives admins all permissions by default while retaining explicit selections', async () => {
   open()
-  fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0])
-  expect(screen.getByLabelText('Assigned HoD')).toHaveValue('head')
-  fireEvent.click(screen.getByLabelText('Nominee'))
-  expect(screen.queryByLabelText('Assigned HoD')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Save permissions' }))
-  await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/v1/award-events/spring/workflow/roster/employee',
-    expect.objectContaining({ nominee: false, hodId: null, voter: true, eventAdmin: false })))
-})
-
-it('shows imported HoDs as workbook-managed and still offers them when assigning an employee', async () => {
-  vi.mocked(api.get).mockResolvedValue([member, { ...head, imported: true }])
-  open()
-  const imported = (await screen.findByText('Imported from XLSX')).closest('li')!
-  expect(within(imported).queryByRole('button', { name: 'Edit' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
-  const select = screen.getByLabelText('Assigned HoD')
-  expect(within(select).getByRole('option', { name: /head@example.test/ })).toHaveValue('head')
-  expect(select).toHaveValue('head')
+  fireEvent.click(await screen.findByRole('button', { name: /Edit permissions/ }))
+  const dialog = within(screen.getByRole('dialog'))
+  fireEvent.click(dialog.getByRole('checkbox', { name: 'Voting' }))
+  fireEvent.click(dialog.getByRole('checkbox', { name: 'Event administrator' }))
+  for (const role of ['Nomination', 'HoD approval', 'Voting', 'Scoring']) {
+    expect(dialog.getByRole('checkbox', { name: role })).toBeChecked()
+    expect(dialog.getByRole('checkbox', { name: role })).toBeDisabled()
+  }
+  fireEvent.click(dialog.getByRole('checkbox', { name: 'Event administrator' }))
+  expect(dialog.getByRole('checkbox', { name: 'Voting' })).toBeChecked()
+  expect(dialog.getByRole('checkbox', { name: 'Scoring' })).not.toBeChecked()
 })

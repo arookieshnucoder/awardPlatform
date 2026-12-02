@@ -1,5 +1,6 @@
 package wtf.hackhub.application.award;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -62,28 +63,72 @@ public class ConfiguredNominations {
 
 	public record Nomination(UUID id, String nominationType, String trackId, String title, String department,
 			UUID submitterId, String submitterName, UUID hodId, String status, int revision, JsonNode answers,
-			JsonNode memberNames, JsonNode fileNames, JsonNode history, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
+			JsonNode memberNames, JsonNode fileNames, JsonNode history, OffsetDateTime createdAt, OffsetDateTime updatedAt,
+			@JsonInclude(JsonInclude.Include.NON_NULL) Boolean canDecide) {
 		private Nomination candidateView(ObjectMapper json) {
 			return new Nomination(id, nominationType, trackId, title, department, submitterId, submitterName,
-					null, status, revision, answers, memberNames, fileNames, json.createArrayNode(), createdAt, updatedAt);
+					null, status, revision, answers, memberNames, fileNames, json.createArrayNode(), createdAt, updatedAt, null);
+		}
+
+		private Nomination withDecisionPermission(boolean allowed) {
+			return new Nomination(id, nominationType, trackId, title, department, submitterId, submitterName,
+					hodId, status, revision, answers, memberNames, fileNames, history, createdAt, updatedAt, allowed);
 		}
 	}
 	public record Uploaded(UUID id, String name) {}
+	public record SubmissionSlot(String nominationType, boolean deleted) {}
+	public record ManagedNomination(UUID id, String title, String nominationType, String trackId, String submitterName,
+			String status, boolean deleted, String deleteBy) {}
 	private record Evidence(ObjectNode answers, ObjectNode members, ObjectNode files) {}
 	private record FileInfo(UUID id, UUID owner, String type, String key, String name, String objectKey) {}
 
 	public List<Nomination> mine(UUID user, String slug) {
 		var event = access.event(user, slug);
-		return db.query(ROWS + " WHERE n.event_id=? AND n.submitter_id=? ORDER BY n.updated_at DESC,n.id",
+		return db.query(ROWS + " WHERE n.event_id=? AND n.submitter_id=? AND NOT n.deleted ORDER BY n.updated_at DESC,n.id",
 				this::row, event.id(), user);
+	}
+
+	public List<SubmissionSlot> submissionSlots(UUID user, String slug) {
+		var event = access.event(user, slug);
+		return db.query("SELECT nomination_type,deleted FROM award_nominations WHERE event_id=? AND submitter_id=? AND NOT deleted",
+				(rs, i) -> new SubmissionSlot(rs.getString("nomination_type"), rs.getBoolean("deleted")), event.id(), user);
+	}
+
+	public List<ManagedNomination> manage(UUID user, String slug) {
+		var event = access.managed(user, slug);
+		return db.query("""
+				SELECT id,title,nomination_type,track_id,submitter_name,status,deleted,deleteby
+				FROM award_nominations WHERE event_id=? ORDER BY deleted, updated_at DESC, id
+				""", (rs, i) -> new ManagedNomination(rs.getObject("id", UUID.class), rs.getString("title"),
+				rs.getString("nomination_type"), rs.getString("track_id"), rs.getString("submitter_name"), rs.getString("status"),
+				rs.getBoolean("deleted"), rs.getString("deleteby")), event.id());
+	}
+
+	@Transactional
+	public void softDelete(UUID user, String slug, UUID id) {
+		var event = access.eventForWrite(user, slug);
+		if (!event.canManage()) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+		int updated = db.update("""
+				UPDATE award_nominations SET deleted=true, deleteby=(SELECT email FROM profiles WHERE id=?)
+				WHERE event_id=? AND id=? AND NOT deleted
+				""", user, event.id(), id);
+		if (updated == 0 && !Boolean.TRUE.equals(db.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM award_nominations WHERE event_id=? AND id=? AND deleted)
+				""", Boolean.class, event.id(), id))) throw missing();
 	}
 
 	public List<Nomination> approvals(UUID user, String slug) {
 		var event = access.event(user, slug);
-		var head = requireHod(event.id(), user);
+		var head = requireHod(event, user);
 		access.requireOpen(event, "approval");
-		return db.query(ROWS + " WHERE n.event_id=? AND (n.hod_id=? OR n.roster_hod_id=?) ORDER BY (n.status='pending') DESC,n.updated_at DESC,n.id",
-				this::row, event.id(), user, head.profileId());
+		String activeRows = ROWS + " WHERE n.event_id=? AND NOT n.deleted";
+		String order = " ORDER BY (n.status='pending') DESC,n.updated_at DESC,n.id";
+		var rows = event.canManage()
+				? db.query(activeRows + order, this::row, event.id())
+				: db.query(activeRows + " AND (n.hod_id=? OR n.roster_hod_id=?)" + order,
+						this::row, event.id(), user, head.profileId());
+		return rows.stream().map(n -> n.withDecisionPermission(
+				"pending".equals(n.status()) && mayDecide(event, user, head, n))).toList();
 	}
 
 	public Nomination detail(UUID user, String slug, UUID id) {
@@ -118,7 +163,7 @@ public class ConfiguredNominations {
 	public Nomination submit(UUID user, String slug, Submission input) {
 		var event = access.eventForWrite(user, slug);
 		if (input.revision() != null) throw bad("A new nomination cannot include a revision.");
-		var assignment = author(event.id(), user);
+		var assignment = author(event, user);
 		var member = assignment.employee();
 		var evidence = validate(event, user, input);
 		access.requireOpen(event, "nomination");
@@ -127,13 +172,13 @@ public class ConfiguredNominations {
 				INSERT INTO award_nominations(event_id,id,config_version,submitter_id,submitter_name,department,hod_id,roster_hod_id,
 				  nomination_type,track_id,title,answers,member_names,file_names,status,revision)
 				VALUES(?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?::jsonb,'pending',1)
-				ON CONFLICT(event_id,submitter_id,nomination_type) DO NOTHING
+				ON CONFLICT(event_id,submitter_id,nomination_type) WHERE NOT deleted DO NOTHING
 				""", event.id(), id, event.version(), user, member.name(), member.department(), assignment.profileHead(), assignment.workbookHead(),
 				input.nominationType(), input.trackId(), input.title().strip(), evidence.answers().toString(),
 				evidence.members().toString(), evidence.files().toString());
 		if (added == 0) {
-			var existing = db.queryForObject(ROWS + " WHERE n.event_id=? AND n.submitter_id=? AND n.nomination_type=?",
-					this::row, event.id(), user, input.nominationType());
+			var existing = db.query(ROWS + " WHERE n.event_id=? AND n.submitter_id=? AND n.nomination_type=? AND NOT n.deleted",
+					this::row, event.id(), user, input.nominationType()).stream().findFirst().orElse(null);
 			if (existing != null && existing.revision() == 1 && sameSubmission(existing, input, evidence)) return existing;
 			throw conflict("You already submitted this nomination type for this event.");
 		}
@@ -150,7 +195,7 @@ public class ConfiguredNominations {
 		access.requireOpen(event, "resubmission");
 		if (!current.nominationType().equals(input.nominationType()) || input.revision() == null)
 			throw bad("Resubmit the same nomination type and include the rejected revision.");
-		var assignment = author(event.id(), user);
+		var assignment = author(event, user);
 		var member = assignment.employee();
 		var evidence = validate(event, user, input);
 		if (current.revision() == (long) input.revision() + 1 && sameSubmission(current, input, evidence)) return current;
@@ -169,11 +214,10 @@ public class ConfiguredNominations {
 	@Transactional
 	public Nomination decide(UUID user, String slug, UUID id, Decision input) {
 		var event = access.eventForWrite(user, slug);
-		var head = requireHod(event.id(), user);
+		var head = requireHod(event, user);
 		lock(event.id(), id);
 		var current = load(event.id(), id);
-		if (!user.equals(current.hodId()) && !head.profileId().equals(current.hodId())) throw missing();
-		if (user.equals(current.submitterId()) && !(head.allowSelfApproval() && head.profileId().equals(current.hodId()))) throw missing();
+		if (!mayDecide(event, user, head, current)) throw missing();
 		access.requireOpen(event, "approval");
 		String comment = input.comment() == null ? "" : input.comment().strip();
 		if (!Set.of("approved","rejected").contains(input.decision())) throw bad("Choose approve or return.");
@@ -206,24 +250,31 @@ public class ConfiguredNominations {
 	}
 
 	private record Assignment(AwardWorkflowAccess.Member employee, AwardWorkflowAccess.Member head) {
-		UUID profileHead() { return head.imported() ? null : head.profileId(); }
-		UUID workbookHead() { return head.imported() ? head.profileId() : null; }
+		UUID profileHead() { return head == null || head.imported() ? null : head.profileId(); }
+		UUID workbookHead() { return head != null && head.imported() ? head.profileId() : null; }
 	}
 
-	private Assignment author(UUID event, UUID user) {
+	private Assignment author(AwardDirectory.Event event, UUID user) {
 		var member = access.member(event, user);
 		if (member == null || !member.nominee()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Nomination access is required.");
-		var hod = member.hodId() == null ? null : access.byKey(event, member.hodId());
+		var hod = member.hodId() == null ? null : access.byKey(event.id(), member.hodId());
+		if (hod == null && event.canManage()) return new Assignment(member, null);
 		if (hod == null || !hod.hod() || ((user.equals(member.hodId()) || member.profileId().equals(member.hodId()))
 				&& !(member.allowSelfApproval() && hod.imported() && member.profileId().equals(member.hodId()))))
 			throw bad("Ask the organiser to assign an eligible HoD before submitting.");
 		return new Assignment(member, hod);
 	}
 
-	private AwardWorkflowAccess.Member requireHod(UUID event, UUID user) {
+	private AwardWorkflowAccess.Member requireHod(AwardDirectory.Event event, UUID user) {
 		var member = access.member(event, user);
 		if (member == null || !member.hod()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Event HoD access is required.");
 		return member;
+	}
+
+	private static boolean mayDecide(AwardDirectory.Event event, UUID user, AwardWorkflowAccess.Member head, Nomination n) {
+		boolean assignedHead = head.profileId().equals(n.hodId());
+		if (!event.canManage() && !user.equals(n.hodId()) && !assignedHead) return false;
+		return !user.equals(n.submitterId()) || (head.allowSelfApproval() && assignedHead);
 	}
 
 	private List<AwardDefinition.Field> fields(AwardDefinition d, String type) {
@@ -292,7 +343,7 @@ public class ConfiguredNominations {
 	@Transactional(rollbackFor = IOException.class)
 	public Uploaded upload(UUID user, String slug, String type, String key, UUID nomination, MultipartFile upload) throws IOException {
 		var event = access.eventForWrite(user, slug);
-		author(event.id(), user);
+		author(event, user);
 		if (nomination != null) {
 			var existing = load(event.id(), nomination);
 			if (!user.equals(existing.submitterId())) throw missing();
@@ -332,7 +383,7 @@ public class ConfiguredNominations {
 		if (!user.equals(stored.owner())) {
 			var bound = db.query(ROWS + """
 					WHERE n.event_id=? AND n.submitter_id IS NOT DISTINCT FROM ? AND n.nomination_type=?
-					  AND jsonb_exists(n.file_names, ?)
+					  AND NOT n.deleted AND jsonb_exists(n.file_names, ?)
 					""", this::row, event.id(), stored.owner(), stored.type(), id.toString());
 			if (bound.isEmpty()) throw missing();
 			visible(user, event, bound.get(0));
@@ -359,11 +410,11 @@ public class ConfiguredNominations {
 
 	private void lock(UUID event, UUID id) {
 		// Let a concurrent transaction finish before reading its latest row and approval history.
-		if (db.queryForList("SELECT id FROM award_nominations WHERE event_id=? AND id=? FOR UPDATE", UUID.class, event, id).isEmpty()) throw missing();
+		if (db.queryForList("SELECT id FROM award_nominations WHERE event_id=? AND id=? AND NOT deleted FOR UPDATE", UUID.class, event, id).isEmpty()) throw missing();
 	}
 
 	private Nomination load(UUID event, UUID id) {
-		return db.query(ROWS + " WHERE n.event_id=? AND n.id=?", this::row, event, id).stream()
+		return db.query(ROWS + " WHERE n.event_id=? AND n.id=? AND NOT n.deleted", this::row, event, id).stream()
 				.findFirst().orElseThrow(ConfiguredNominations::missing);
 	}
 
@@ -373,7 +424,7 @@ public class ConfiguredNominations {
 					rs.getString("title"), rs.getString("department"), rs.getObject("submitter_id", UUID.class),
 					rs.getString("submitter_name"), rs.getObject("reviewer_key", UUID.class), rs.getString("status"), rs.getInt("revision"),
 					json.readTree(rs.getString("answers")), json.readTree(rs.getString("member_names")), json.readTree(rs.getString("file_names")),
-					json.readTree(rs.getString("history")), rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class));
+					json.readTree(rs.getString("history")), rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class), null);
 		} catch (JsonProcessingException e) { throw new SQLException("Invalid stored nomination.", e); }
 	}
 
