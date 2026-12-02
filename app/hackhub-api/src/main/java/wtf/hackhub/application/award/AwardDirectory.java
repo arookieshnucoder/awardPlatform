@@ -17,20 +17,48 @@ import java.io.IOException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 @Service
 public class AwardDirectory {
-	private static final String DIRECTORY = """
+	private static final int PAGE_SIZE = 12;
+	private static final String DIRECTORY_COLUMNS = """
 			SELECT e.id, e.slug, e.entry_type, e.owner_profile_id, e.featured_order,
 				e.current_version, e.published_at, v.definition, f.profile_id IS NOT NULL AS followed,
 				coalesce(m.is_admin, false) AS delegated_admin
+			""";
+	private static final String DIRECTORY_FROM = """
 			FROM award_events e
 			JOIN award_event_versions v ON v.event_id = e.id AND v.version = e.current_version
 			LEFT JOIN award_follows f ON f.event_id = e.id AND f.profile_id = ?
 			LEFT JOIN award_event_members m ON m.event_id = e.id AND m.profile_id = ?
+			""";
+	private static final String DIRECTORY = DIRECTORY_COLUMNS + DIRECTORY_FROM;
+	private static final String WINDOWS = "jsonb_each(coalesce(nullif(v.definition->'windows', 'null'::jsonb), '{}'::jsonb))";
+	private static final String FEATURED_ORDER = "e.featured_order NULLS LAST, e.created_at DESC, e.id";
+	private static final String SCHEDULE = """
+			CROSS JOIN LATERAL (
+				SELECT min((stage.value->>'opensAt')::timestamptz) AS starts_at,
+					max((stage.value->>'closesAt')::timestamptz) AS ends_at
+				FROM %s AS stage
+			) schedule
+			""".formatted(WINDOWS);
+	// Match the existing legacy card's status at the BD voting cutoff.
+	private static final String ACTIVITY_STATUS = """
+			CASE WHEN e.published_at IS NULL THEN 'draft'
+				WHEN e.entry_type = 'legacy' THEN
+					CASE WHEN now() < timestamptz '2026-12-12 00:00:00+08' THEN 'open' ELSE 'closed' END
+				WHEN schedule.starts_at IS NULL OR now() < schedule.starts_at THEN 'upcoming'
+				WHEN now() < schedule.ends_at THEN 'open'
+				ELSE 'closed' END
+			""";
+	private static final String SEARCH = """
+			 AND position(lower(?) in lower(concat_ws(' ', v.definition#>>'{title,en}', v.definition#>>'{title,zh}',
+				v.definition->>'organizer', (SELECT string_agg(concat_ws(' ', t.value#>>'{name,en}', t.value#>>'{name,zh}'), ' ')
+					FROM jsonb_array_elements(v.definition->'tracks') AS t)))) > 0
 			""";
 	private static final Map<String, String> IMAGE_EXTENSIONS = Map.of(
 			"image/jpeg", ".jpg", "image/png", ".png", "image/webp", ".webp");
@@ -52,6 +80,8 @@ public class AwardDirectory {
 			boolean published, boolean followed, boolean canManage, AwardDefinition definition,
 			String coverUrl, String backgroundUrl) {
 	}
+	public record Page(List<Event> content, int page, int pageSize, long total) {}
+	public record Highlights(List<Event> featured, List<Event> upcoming) {}
 
 	private record Row(UUID id, String slug, String entryType, UUID owner, Integer featuredOrder, int version,
 			OffsetDateTime publishedAt, AwardDefinition definition, boolean followed, boolean delegatedAdmin) {
@@ -62,19 +92,60 @@ public class AwardDirectory {
 	}
 
 	public List<Event> list(UUID user, String view) {
+		return page(user, view, 0, "all", "").content();
+	}
+
+	@Transactional(readOnly = true)
+	public Page page(UUID user, String view, int page, String status, String search) {
 		var caller = caller(user);
-		var rows = switch (view) {
-			case "all" -> db.query(DIRECTORY + " WHERE e.published_at IS NOT NULL ORDER BY e.featured_order NULLS LAST, e.created_at DESC, e.id",
-					this::map, user, user);
-			case "following" -> db.query(DIRECTORY + " WHERE e.published_at IS NOT NULL AND f.profile_id IS NOT NULL ORDER BY e.created_at DESC, e.id",
-					this::map, user, user);
-			case "organized" -> {
-				yield db.query(DIRECTORY + " WHERE e.entry_type = 'configured' AND (m.is_admin OR e.owner_profile_id = ?) ORDER BY e.created_at DESC, e.id",
-						this::map, user, user, user);
-			}
+		if (page < 0 || search.length() > 320 || !List.of("all", "open", "upcoming", "closed", "draft").contains(status)) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid award directory filters.");
+		}
+		String visibility = switch (view) {
+			case "all" -> "e.published_at IS NOT NULL";
+			case "following" -> "e.published_at IS NOT NULL AND f.profile_id IS NOT NULL";
+			case "organized" -> "e.entry_type = 'configured' AND (m.is_admin OR e.owner_profile_id = ?)";
 			default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown directory view.");
 		};
-		return rows.stream().map(row -> event(row, caller)).toList();
+		var args = new ArrayList<Object>(List.of(caller, caller));
+		if (view.equals("organized")) args.add(caller);
+		var query = search.strip();
+		if (!query.isEmpty()) args.add(query);
+		String selection = "WITH visible_events AS (" + DIRECTORY_COLUMNS + ", e.created_at, " + ACTIVITY_STATUS
+				+ " AS activity_status " + DIRECTORY_FROM + SCHEDULE + " WHERE " + visibility
+				+ (query.isEmpty() ? "" : SEARCH) + ") ";
+		String matches = " FROM visible_events e";
+		if (!status.equals("all")) {
+			matches += " WHERE activity_status = ?";
+			args.add(status);
+		}
+		long total = db.queryForObject(selection + "SELECT count(*)" + matches, Long.class, args.toArray());
+		String order = view.equals("all") ? "(activity_status = 'open') DESC, " + FEATURED_ORDER : "created_at DESC, id";
+		args.add(PAGE_SIZE);
+		args.add((long) page * PAGE_SIZE);
+		var content = db.query(selection + "SELECT *" + matches + " ORDER BY " + order + " LIMIT ? OFFSET ?", this::map, args.toArray())
+				.stream().map(row -> event(row, caller)).toList();
+		return new Page(content, page, PAGE_SIZE, total);
+	}
+
+	@Transactional(readOnly = true)
+	public Highlights highlights(UUID user) {
+		var caller = caller(user);
+		var featured = db.query(DIRECTORY + " WHERE e.published_at IS NOT NULL ORDER BY " + FEATURED_ORDER + " LIMIT ?",
+				this::map, caller, caller, PAGE_SIZE).stream().map(row -> event(row, caller)).toList();
+		// At most three configured events can contribute to the next three milestones.
+		var upcoming = db.query(DIRECTORY + """
+				JOIN LATERAL (
+					SELECT min(mark.at) AS next_at FROM %s AS stage
+					CROSS JOIN LATERAL (VALUES ((stage.value->>'opensAt')::timestamptz),
+						((stage.value->>'closesAt')::timestamptz)) AS mark(at)
+					WHERE mark.at >= now()
+				) agenda ON agenda.next_at IS NOT NULL
+				WHERE e.published_at IS NOT NULL AND e.entry_type = 'configured'
+				ORDER BY agenda.next_at, %s LIMIT 3
+				""".formatted(WINDOWS, FEATURED_ORDER), this::map, caller, caller)
+				.stream().map(row -> event(row, caller, false)).toList();
+		return new Highlights(featured, upcoming);
 	}
 
 	public Event get(UUID user, String slug) {

@@ -1,14 +1,16 @@
-import { Fragment, useId, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useId, useState, type FormEvent } from 'react'
+import { ActionIcon, Button, Popover, Text, VisuallyHidden } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { IconChevronDown, IconChevronUp, IconSearch } from '@tabler/icons-react'
+import { IconChevronDown, IconChevronUp, IconInfoCircle, IconSearch, IconTrash } from '@tabler/icons-react'
 import type { EntryKind } from '../../services/awardDirectoryService'
 import { awardWorkflow, workflowKey, type Candidate, type Evaluation, type WorkflowAccess } from '../../services/configuredAwardWorkflow'
-import { CandidateMaterials, Failure } from './WorkflowCommon'
+import { CandidateMaterials, Failure, WorkflowDialog } from './WorkflowCommon'
 import { stageNotice, typeTrack, useStageWindow, type WorkflowProps } from './workflowStage'
 import { notifyEntryClosed } from '../../lib/entryNotice'
 import { entryKinds, kindLabel } from './registrationRules'
 import { text } from './awardPresentation'
 import { AwardCandidateCard, CandidateDetailsDialog } from './AwardCandidateCard'
+import { VoteCart, VoteCartItem } from '../VoteCart'
 
 type Props = WorkflowProps & { access: WorkflowAccess }
 export function ConfiguredSelection({ section, ...props }: Props & { section: string }) {
@@ -19,10 +21,12 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
   const [trackId, setTrack] = useState('')
   const [search, setSearch] = useState('')
   const [department, setDepartment] = useState('')
-  const [records, setRecords] = useState(false)
+  const [cartOpened, setCartOpened] = useState(false)
+  const [locateId, setLocateId] = useState<string | null>(null)
   const [viewedCandidate, setViewedCandidate] = useState<Candidate | null>(null)
+  const [selectedRating, setSelectedRating] = useState<string | null>(null)
   const [expandedResult, setExpandedResult] = useState<string | null>(null)
-  const onlyMine = ['records', 'votes'].includes(section) || records
+  const onlyMine = ['records', 'votes'].includes(section)
   const key = workflowKey(userId, event.slug)
   const scoring = section === 'scoring'
   const results = section === 'results'
@@ -37,9 +41,16 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
     setNotice(candidate.voted ? (zh ? '已撤票。' : 'Vote withdrawn.') : (zh ? '投票已记录。' : 'Vote recorded.'))
     await Promise.all(['candidates', 'votes', 'evaluations', 'results'].map(list => cache.invalidateQueries({ queryKey: [...key, list] })))
   } })
+  const changeVote = (candidate: Candidate) => {
+    const reason = stageNotice(event, 'voting')
+    if (reason) notifyEntryClosed(reason)
+    else vote.mutate(candidate)
+  }
   const window = useStageWindow(event, scoring ? 'scoring' : 'voting')
   const quota = event.definition.votingByType?.[kind]
   const shared = event.definition.voting
+  const canWithdraw = (candidate: Candidate) =>
+    event.definition.votingByType?.[candidate.nominationType]?.allowWithdrawal ?? shared?.allowWithdrawal ?? false
   const poolKey = (candidate: Candidate) => {
     const byType = event.definition.votingByType?.[candidate.nominationType]
     if (byType?.scope === 'event') return candidate.nominationType
@@ -60,6 +71,24 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
     (!department || row.department?.trim() === department) &&
     (!searchTerm || row.title.toLowerCase().includes(searchTerm) || row.department?.toLowerCase().includes(searchTerm))).map(row => row.id))
   const query = scoring ? sheets : results ? totals : candidates
+  const ratings = sheets.data?.filter(sheet => shown.has(sheet.candidate.id)) ?? []
+  const selectedSheet = ratings.find(sheet => sheet.candidate.id === selectedRating)
+  const submitted = candidates.data?.filter(candidate => candidate.voted) ?? []
+  const locateVote = (candidate: Candidate) => {
+    setKind(candidate.nominationType)
+    setTrack('')
+    setDepartment('')
+    setSearch('')
+    setCartOpened(false)
+    setLocateId(candidate.id)
+  }
+  useEffect(() => {
+    if (!locateId) return
+    const card = document.getElementById('award-candidate-' + locateId)
+    card?.scrollIntoView?.({ block: 'center' })
+    card?.focus({ preventScroll: true })
+    setLocateId(null)
+  }, [locateId])
   if (query.error) return <Failure error={query.error} locale={locale} retry={() => void query.refetch()} />
   return <>
     <div className="workflow-filter-panel">
@@ -68,8 +97,6 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
           <button type="button" aria-pressed={kind === k} key={k} onClick={() => {
             if (kind !== k) { setKind(k); setTrack(''); setDepartment(''); setExpandedResult(null) }
           }}>{kindLabel(k, locale)}</button>)}</div>
-        {section === 'browse' && access.canVote && <button type="button" className="textlink" onClick={() => setRecords(!records)}>
-          {records ? (zh ? '查看候选名单' : 'View candidates') : (zh ? '我的投票记录' : 'My voting records')}</button>}
       </div>
       <div className="workflow-track-tabs" role="group" aria-label={zh ? '按赛道筛选' : 'Filter by award track'}>
         {[{ id: '', name: { en: 'All nominees', zh: '全部候选' } }, ...event.definition.tracks].map(track =>
@@ -95,29 +122,60 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
       : 'Up to ' + quota.limit + (quota.scope === 'track' ? ' votes per track.' : ' votes across all tracks of this type.')}</p>
       : shared && <p>{zh ? '每组最多 ' + shared.votesPerPool + ' 票。' : 'Up to ' + shared.votesPerPool + ' votes per pool.'}
         {shared.sameDepartmentLimit != null && (zh ? ' 同部门最多 ' + shared.sameDepartmentLimit + ' 票。' : ' Same-department limit: ' + shared.sameDepartmentLimit + '.')}</p>)}
-    <Failure error={vote.error} locale={locale} />
+    {!cartOpened && <Failure error={vote.error} locale={locale} />}
     {query.isPending && <p role="status">…</p>}{notice && <p role="status">{notice}</p>}
     {entries && !shown.size && <p>{zh ? '当前筛选条件下暂无记录。' : 'No entries match these filters.'}</p>}
     {browse && <div className="candidate-grid">{candidates.data?.filter(row => shown.has(row.id)).map(candidate => {
       const limit = quota?.limit ?? shared?.votesPerPool
       const used = usage.get(poolKey(candidate)) ?? 0
-      const allowed = access.canVote && limit != null && (candidate.voted ? (quota?.allowWithdrawal ?? shared?.allowWithdrawal) : used < limit)
+      const allowed = access.canVote && limit != null && (candidate.voted ? canWithdraw(candidate) : used < limit)
       return <AwardCandidateCard key={candidate.id} {...props} candidate={candidate} onView={setViewedCandidate}>
         {access.canVote && limit != null && <p>{zh ? '该票池已用 ' : 'Votes used in this pool: '}{used} / {limit}</p>}
         {access.canVote && <button type="button" className="secondary" aria-pressed={candidate.voted} disabled={!allowed || vote.isPending}
-          onClick={() => {
-            const reason = stageNotice(event, 'voting')
-            if (reason) notifyEntryClosed(reason)
-            else vote.mutate(candidate)
-          }}>{candidate.voted
-          ? ((quota?.allowWithdrawal ?? shared?.allowWithdrawal) ? (zh ? '撤票' : 'Withdraw vote') : (zh ? '已投票' : 'Voted'))
+          onClick={() => changeVote(candidate)}>{candidate.voted
+          ? (canWithdraw(candidate) ? (zh ? '撤票' : 'Withdraw vote') : (zh ? '已投票' : 'Voted'))
           : (zh ? '投票' : 'Vote')}</button>}
       </AwardCandidateCard>
     })}</div>}
+    {section === 'browse' && access.canVote && <VoteCart compact opened={cartOpened} onChange={setCartOpened}
+      count={submitted.filter(candidate => candidate.nominationType === kind).length} total={submitted.length} locale={locale}
+      triggerLabel={zh ? '我的投票' : undefined} title={zh ? '我的投票' : undefined} closeLabel={zh ? '关闭我的投票' : undefined}>
+      <Failure error={vote.error} locale={locale} />
+      {candidates.isPending ? <Text role="status">{zh ? '正在加载投票记录…' : 'Loading voting records…'}</Text>
+        : submitted.length === 0 ? <Text>{zh ? '暂无投票记录。' : 'No submitted votes yet.'}</Text>
+        : submitted.map(candidate => <VoteCartItem key={candidate.id} title={candidate.title}
+          metadata={typeTrack(event, candidate.nominationType, candidate.trackId, locale)}
+          locateLabel={zh ? `定位 ${candidate.title}` : `Locate ${candidate.title}`} onLocate={() => locateVote(candidate)}>
+          <Button type="button" variant="subtle" size="xs" onClick={() => setViewedCandidate(candidate)}>
+            {zh ? '查看详情' : 'View details'}
+          </Button>
+          {canWithdraw(candidate) && <Button type="button" variant="light" color="red" size="xs" leftSection={<IconTrash size={15} />}
+            aria-label={zh ? `撤销对 ${candidate.title} 的投票` : `Withdraw vote for ${candidate.title}`}
+            disabled={vote.isPending} onClick={() => changeVote(candidate)}>{zh ? '撤票' : 'Withdraw vote'}</Button>}
+        </VoteCartItem>)}
+    </VoteCart>}
     {browse && <CandidateDetailsDialog {...props} candidate={viewedCandidate} onClose={() => setViewedCandidate(null)} />}
-    {scoring && sheets.data?.filter(row => shown.has(row.candidate.id)).map(sheet => <ScoreSheet
-      key={JSON.stringify([sheet.candidate.id, sheet.scores, sheet.comment])} {...props} sheet={sheet} open={window.open}
-      onSaved={() => setNotice((zh ? '评分已保存 · ' : 'Rating saved · ') + sheet.candidate.title)} />)}
+    {scoring && <>
+      {!!ratings.length && <div className="workflow-table"><table className="workflow-review-list">
+        <thead><tr><th scope="col">{zh ? '提名' : 'Nomination'}</th><th scope="col">{zh ? '我的评分' : 'My rating'}</th></tr></thead>
+        <tbody>{ratings.map(sheet => <tr key={sheet.candidate.id}>
+          <td><button className="textlink workflow-record" type="button" aria-haspopup="dialog"
+            onClick={() => setSelectedRating(sheet.candidate.id)}>{sheet.candidate.title}</button>
+            <div className="nomination-meta">{typeTrack(event, sheet.candidate.nominationType, sheet.candidate.trackId, locale)}</div>
+          </td>
+          <td>{sheet.weightedTotal == null ? (zh ? '待评分' : 'Not rated') : sheet.weightedTotal.toFixed(2) + ' / 10'}</td>
+        </tr>)}</tbody>
+      </table></div>}
+      <WorkflowDialog title={selectedSheet?.candidate.title} locale={locale} size="min(70rem, calc(100vw - 2rem))"
+        onClose={() => setSelectedRating(null)}>
+        {selectedSheet && <ScoreSheet key={JSON.stringify([selectedSheet.candidate.id, selectedSheet.scores, selectedSheet.comment])}
+          {...props} sheet={selectedSheet} open={window.open}
+          onSaved={() => {
+            setNotice((zh ? '评分已保存 · ' : 'Rating saved · ') + selectedSheet.candidate.title)
+            setSelectedRating(current => current === selectedSheet.candidate.id ? null : current)
+          }} />}
+      </WorkflowDialog>
+    </>}
     {results && !!shown.size && <div className="workflow-table"><table><thead><tr>
       {(zh ? ['名次', '提名', '赛道', '平均分', '评分人数', '票数'] : ['Rank', 'Nomination', 'Track', 'Average score', 'Evaluations', 'Votes']).map(h => <th key={h} scope="col">{h}</th>)}
     </tr></thead><tbody>{totals.data?.filter(row => shown.has(row.id)).map(row => {
@@ -162,7 +220,7 @@ function RankingBreakdown({ event, locale, userId, id }: WorkflowProps & { id: s
 function ScoreSheet({ sheet, open, onSaved, ...props }: Props & { sheet: Evaluation; open: boolean; onSaved: () => void }) {
   const { event, locale, userId } = props
   const zh = locale === 'zh'
-  const explanationId = useId()
+  const scoreId = useId()
   const [values, setValues] = useState<string[]>(() => sheet.criteria.map((_, i) => String(sheet.scores?.[i] ?? '')))
   const [comment, setComment] = useState(sheet.comment ?? '')
   const cache = useQueryClient()
@@ -171,23 +229,53 @@ function ScoreSheet({ sheet, open, onSaved, ...props }: Props & { sheet: Evaluat
   const save = useMutation({ mutationFn: () => awardWorkflow.evaluate(event.slug, sheet.candidate.id, values.map(Number), comment),
     onSuccess: () => { onSaved(); return cache.invalidateQueries({ queryKey: workflowKey(userId, event.slug) }) } })
   const submit = (e: FormEvent) => { e.preventDefault(); if (open && complete && !save.isPending) save.mutate() }
-  return <details className="workflow-card" open={!sheet.scores || undefined}>
-    <summary>{sheet.candidate.title} · {typeTrack(event, sheet.candidate.nominationType, sheet.candidate.trackId, locale)}
-      {sheet.weightedTotal != null && ' · ' + sheet.weightedTotal.toFixed(2)}</summary>
-    <CandidateMaterials {...props} id={sheet.candidate.id} />
-    {sheet.criteria.length ? <form onSubmit={submit}><fieldset disabled={!open || save.isPending}>
-      {sheet.criteria.map((criterion, index) => <div key={index}>
-        <label className="field">{(zh ? criterion.labelZh || criterion.label : criterion.label)} · {criterion.weight}%
-          <input type="number" required min={1} max={10} step={1} value={values[index]}
-            aria-describedby={criterion.description ? explanationId + '-' + index : undefined}
-            onChange={e => setValues(values.map((old, i) => i === index ? e.target.value : old))}/>
-        </label>
-        {criterion.description && <p id={explanationId + '-' + index}>{text(criterion.description, locale)}</p>}
-      </div>)}
-      <label className="field">{zh ? '评语' : 'Comments'}<textarea rows={2} value={comment} maxLength={3000} onChange={e => setComment(e.target.value)} /></label>
-      <p>{zh ? '加权总分' : 'Weighted total'} · {weighted}</p>
-      <button className="secondary" disabled={!complete}>{sheet.scores ? (zh ? '更新评分' : 'Update rating') : (zh ? '提交评分' : 'Submit rating')}</button>
-    </fieldset><Failure error={save.error} locale={locale}/></form>
-      : <p>{zh ? '这条提名尚无适用的评分标准。' : 'No scoring criteria are available for this nomination.'}</p>}
-  </details>
+  return <div className="workflow-score-sheet">
+    <section className="workflow-score-material" aria-labelledby={scoreId + '-materials'} tabIndex={0}>
+      <h3 id={scoreId + '-materials'}>{zh ? '提名详情' : 'Nomination details'}</h3>
+      <p className="nomination-meta">{typeTrack(event, sheet.candidate.nominationType, sheet.candidate.trackId, locale)}
+        {sheet.candidate.department && ' · ' + sheet.candidate.department}</p>
+      <CandidateMaterials {...props} id={sheet.candidate.id} />
+    </section>
+    <section aria-labelledby={scoreId + '-criteria'}>
+      <h3 id={scoreId + '-criteria'}>{zh ? '评分标准' : 'Scoring criteria'}</h3>
+      {sheet.criteria.length ? <form onSubmit={submit}>
+        <fieldset disabled={!open || save.isPending}>
+          {sheet.criteria.map((criterion, index) => {
+            const name = zh ? criterion.labelZh || criterion.label : criterion.label
+            const description = text(criterion.description, locale).trim()
+            const inputId = scoreId + '-' + index
+            const helpId = inputId + '-help'
+            return <div className="field" key={index}>
+              <div className="workflow-score-label">
+                <label htmlFor={inputId}>{name} · {criterion.weight}%</label>
+                {description && <Popover width={300} position="bottom-start" withArrow withinPortal={false}>
+                  <Popover.Target>
+                    <ActionIcon type="button" variant="subtle" color="blue" size="sm"
+                      aria-label={zh ? `查看${name}说明` : `About ${name}`}>
+                      <IconInfoCircle size={16} aria-hidden="true" />
+                    </ActionIcon>
+                  </Popover.Target>
+                  <Popover.Dropdown>
+                    <Text component="div" size="sm" className="workflow-score-description">{description}</Text>
+                  </Popover.Dropdown>
+                </Popover>}
+              </div>
+              {description && <VisuallyHidden id={helpId}>{description}</VisuallyHidden>}
+              <input id={inputId} type="number" required min={1} max={10} step={1} value={values[index]}
+                aria-describedby={description ? helpId : undefined}
+                onChange={e => {
+                  const value = e.currentTarget.value
+                  setValues(current => current.map((old, i) => i === index ? value : old))
+                }}/>
+            </div>
+          })}
+          <label className="field">{zh ? '评语' : 'Comments'}<textarea rows={2} value={comment} maxLength={3000} onChange={e => setComment(e.target.value)} /></label>
+          <p>{zh ? '加权总分' : 'Weighted total'} · {weighted}</p>
+          <button className="secondary" disabled={!complete}>{sheet.scores ? (zh ? '更新评分' : 'Update rating') : (zh ? '提交评分' : 'Submit rating')}</button>
+        </fieldset>
+        <Failure error={save.error} locale={locale}/>
+      </form>
+        : <p>{zh ? '这条提名尚无适用的评分标准。' : 'No scoring criteria are available for this nomination.'}</p>}
+    </section>
+  </div>
 }

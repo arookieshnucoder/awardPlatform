@@ -72,8 +72,8 @@ class AwardWorkflowAccessIT extends PostgresIntegrationTest {
 	void managementFollowsOwnershipOrAnEventGrantAndTheGrantCanBeRevoked() {
 		var delegated = new Roles("employee@example.test", "Awards", null, false, false, false, true, false);
 		access.saveMember(ownerA,eventA,null,delegated);
-		assertThat(access.access(ownerA,eventA)).isEqualTo(new AwardWorkflowAccess.Access(true,true,true,true,true));
-		assertThat(access.access(worker,eventA)).isEqualTo(new AwardWorkflowAccess.Access(true,true,true,true,true));
+		assertThat(access.access(ownerA,eventA)).isEqualTo(new AwardWorkflowAccess.Access(true,true,true,true,true,true));
+		assertThat(access.access(worker,eventA)).isEqualTo(new AwardWorkflowAccess.Access(true,true,true,true,true,true));
 		assertThat(directory.list(worker,"organized")).extracting(AwardDirectory.Event::slug).containsExactly(eventA);
 		assertThat(access.saveMember(worker,eventA,null,head("head@example.test")).hod()).isTrue();
 		assertThat(access.roster(worker,eventA)).extracting(row -> row.member().profileId()).containsExactlyInAnyOrder(worker,hod);
@@ -90,6 +90,32 @@ class AwardWorkflowAccessIT extends PostgresIntegrationTest {
 		deny(HttpStatus.FORBIDDEN, () -> access.roster(worker,eventA));
 		deny(HttpStatus.FORBIDDEN, () -> access.saveMember(worker,eventA,worker,delegated));
 		assertThat(access.roster(ownerA,eventA)).hasSize(2);
+	}
+
+	@Test
+	void publicDirectoryPagesByStatusAndSearchBeforeReturningContent() throws Exception {
+		var definition = """
+				{"title":{"en":"Directory pagination test","zh":"目录分页测试"},"organizer":"Local directory",
+				 "timezone":"Asia/Shanghai","nominationType":"individual","poolMode":"separate",
+				 "tracks":[{"id":"delivery","name":{"en":"Delivery","zh":"项目交付"},"description":{"en":"Local delivery"}}],
+				 "windows":{"nomination":{"opensAt":"%s","closesAt":"%s"}}}
+				""";
+		for (int i = 0; i < 14; i++) {
+			String start = i == 12 ? "2100-01-01T00:00:00Z" : "2000-01-01T00:00:00Z";
+			String end = i == 13 ? "2001-01-01T00:00:00Z" : "2101-01-01T00:00:00Z";
+			var draft = directory.create(worker, "page-" + UUID.randomUUID(),
+					json.readValue(definition.formatted(start, end), AwardDefinition.class));
+			assertThat(draft.canManage()).isTrue();
+			directory.publish(worker, draft.slug(), draft.version());
+		}
+		var first = directory.page(hod, "all", 0, "all", "目录分页测试");
+		var second = directory.page(hod, "all", 1, "all", "项目交付");
+		assertThat(first.total()).isEqualTo(14);
+		assertThat(first.content()).hasSize(12).allMatch(event -> !event.canManage());
+		assertThat(second.content()).hasSize(2).doesNotContainAnyElementsOf(first.content());
+		assertThat(directory.page(hod, "all", 0, "open", "Directory pagination test").content()).isEqualTo(first.content());
+		assertThat(directory.page(hod, "all", 0, "upcoming", "Directory pagination test").content()).hasSize(1);
+		assertThat(directory.page(hod, "organized", 0, "all", "Directory pagination test").content()).isEmpty();
 	}
 
 	@Test
@@ -114,8 +140,8 @@ class AwardWorkflowAccessIT extends PostgresIntegrationTest {
 	void identicalAccountEmailCanHoldIndependentRolesInDifferentEvents() {
 		access.saveMember(ownerA,eventA,null,voter("EMPLOYEE@example.test"));
 		access.saveMember(ownerB,eventB,null,new Roles("employee@example.test","Committee",null,false,false,true,false,false));
-		assertThat(access.access(worker,eventA)).isEqualTo(new AwardWorkflowAccess.Access(false,false,true,false,false));
-		assertThat(access.access(worker,eventB)).isEqualTo(new AwardWorkflowAccess.Access(false,false,false,true,false));
+		assertThat(access.access(worker,eventA)).isEqualTo(new AwardWorkflowAccess.Access(false,false,true,false,false,false));
+		assertThat(access.access(worker,eventB)).isEqualTo(new AwardWorkflowAccess.Access(false,false,false,true,false,true));
 		assertThat(access.roster(ownerA,eventA).getFirst().member().department()).isEqualTo("Evaluation");
 		assertThat(access.roster(ownerB,eventB).getFirst().member().department()).isEqualTo("Committee");
 		assertThat(evaluations.candidates(worker,eventA,true)).isEmpty();

@@ -5,7 +5,7 @@
  * - Returns typed responses or throws ApiError
  */
 
-import { tokenStore } from './tokenStore'
+import { getBrowserAccount, tokenStore } from './tokenStore'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 
@@ -33,8 +33,23 @@ type RequestOptions = Omit<RequestInit, 'body'> & {
   skipAuth?: boolean
 }
 
+function expireSession(): never {
+  tokenStore.clear()
+  window.dispatchEvent(new Event('auth:session-expired'))
+  throw new ApiError(401, 'Unauthorized', 'Session expired')
+}
+
+function assertRequestAccount(userId: string | null) {
+  if (!userId) return
+  if (tokenStore.getUserId() !== userId) throw new ApiError(401, 'Unauthorized', 'Session changed')
+  const active = getBrowserAccount()
+  if (active !== null && active !== userId) expireSession()
+}
+
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { body, skipAuth, ...rest } = options
+  const userId = skipAuth ? null : tokenStore.getUserId()
+  assertRequestAccount(userId)
   const multipart = body instanceof FormData
 
   const headers: Record<string, string> = {
@@ -53,10 +68,12 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     credentials: 'include', // send refresh token cookie
     body: multipart ? body : body !== undefined ? JSON.stringify(body) : undefined,
   })
+  assertRequestAccount(userId)
 
   // Attempt refresh on 401
   if (response.status === 401 && !skipAuth) {
-    const refreshed = await tryRefresh()
+    const refreshed = await tryRefresh(userId)
+    assertRequestAccount(userId)
     if (refreshed) {
       headers['Authorization'] = `Bearer ${tokenStore.getAccessToken()}`
       response = await fetch(`${BASE_URL}${path}`, {
@@ -65,13 +82,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
         credentials: 'include',
         body: multipart ? body : body !== undefined ? JSON.stringify(body) : undefined,
       })
+      assertRequestAccount(userId)
     }
     // A successful refresh may reveal a validation/server error, not an expired session.
-    if (!refreshed || response.status === 401) {
-      tokenStore.clear()
-      window.dispatchEvent(new Event('auth:session-expired'))
-      throw new ApiError(401, 'Unauthorized', 'Session expired')
-    }
+    if (!refreshed || response.status === 401) expireSession()
   }
 
   if (!response.ok) {
@@ -82,35 +96,40 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       title = problem.title ?? title
       detail = problem.detail ?? detail
     } catch {}
+    assertRequestAccount(userId)
     const mediaType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
     throw new ApiError(response.status, title, detail, mediaType)
   }
 
   if (response.status === 204) return undefined as T
-  return response.json()
+  const payload = await response.json() as T
+  assertRequestAccount(userId)
+  return payload
 }
 
-let refreshInFlight: Promise<boolean> | null = null
+let refreshInFlight: { userId: string | null; pending: Promise<boolean> } | null = null
 
-async function tryRefresh(): Promise<boolean> {
-  if (refreshInFlight) return refreshInFlight
-  refreshInFlight = refreshSession()
+async function tryRefresh(userId: string | null): Promise<boolean> {
+  if (refreshInFlight?.userId === userId) return refreshInFlight.pending
+  const attempt = { userId, pending: refreshSession(userId) }
+  refreshInFlight = attempt
   try {
-    return await refreshInFlight
+    return await attempt.pending
   } finally {
-    refreshInFlight = null
+    if (refreshInFlight === attempt) refreshInFlight = null
   }
 }
 
-async function refreshSession(): Promise<boolean> {
+async function refreshSession(userId: string | null): Promise<boolean> {
   try {
     const res = await fetch(`${BASE_URL}/api/v1/auth/refresh`, {
       method: 'POST',
       credentials: 'include',
     })
     if (!res.ok) return false
-    const { accessToken } = await res.json()
-    tokenStore.setAccessToken(accessToken)
+    const { accessToken, user } = await res.json()
+    if (tokenStore.getUserId() !== userId || (userId && user?.id !== userId)) return false
+    tokenStore.setAccessToken(accessToken, user?.id)
     return true
   } catch {
     return false

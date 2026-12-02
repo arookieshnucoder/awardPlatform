@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { notifyEntryClosed } from '../../lib/entryNotice'
 import type { AwardEvent, AwardField, EntryKind, Locale, Stage } from '../../services/awardDirectoryService'
+import type { WorkflowAccess } from '../../services/configuredAwardWorkflow'
 import { formatDate, text } from './awardPresentation'
 import { kindLabel } from './registrationRules'
 
@@ -18,6 +19,23 @@ export function sectionStage(section: string): Stage | undefined {
     case 'approvals': return 'approval'
     case 'browse': return 'voting'
     case 'scoring': return 'scoring'
+  }
+}
+
+export function canOpenWorkflow(access: WorkflowAccess | undefined, section: string): boolean {
+  if (!access) return false
+  switch (section) {
+    case 'mine': return true
+    case 'nominate': return access.canNominate
+    case 'approvals': return access.canApprove
+    case 'browse':
+    case 'records':
+    case 'votes': return access.canVote
+    case 'scoring': return access.canScore
+    case 'results': return access.canManage || (access.canViewResults ?? access.canScore)
+    case 'people':
+    case 'manage-nominations': return access.canManage
+    default: return false
   }
 }
 

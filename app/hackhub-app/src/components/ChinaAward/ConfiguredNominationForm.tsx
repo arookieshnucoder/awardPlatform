@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { Alert } from '@mantine/core'
+import { useState, type FormEvent } from 'react'
+import { Alert, Combobox, Text, TextInput, useCombobox } from '@mantine/core'
+import { useDebouncedValue } from '@mantine/hooks'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AwardField, EntryKind } from '../../services/awardDirectoryService'
@@ -12,32 +13,78 @@ import { Failure, Materials, UploadedNominationFile } from './WorkflowCommon'
 import { type WorkflowProps, nominationTitleField, typeTrack, useStageWindow } from './workflowStage'
 import { overviewPath } from './awardPresentation'
 
+function memberMention(value: string) {
+  const query = value.trim().match(/^[@＠](.*)$/u)?.[1].trim() ?? ''
+  return /\p{Script=Han}/u.test(query) || query.replace(/\s/g, '').length >= 2 ? query : ''
+}
+
 function MemberPicker({ value, names, update, field, event, userId, locale }: WorkflowProps & {
   value: string[]; names: Record<string, string>; field: AwardField;
   update: (ids: string[], names: Record<string, string>) => void
 }) {
   const [search, setSearch] = useState('')
-  const [q, setQ] = useState('')
-  useEffect(() => {
-    const timer = window.setTimeout(() => setQ(search.trim()), 250)
-    return () => window.clearTimeout(timer)
-  }, [search])
+  const [composing, setComposing] = useState(false)
+  const query = composing ? '' : memberMention(search)
+  const [q] = useDebouncedValue(query, 250)
+  const combobox = useCombobox({ onDropdownClose: () => combobox.resetSelectedOption() })
+  const current = !!query && query === q
   const results = useQuery({ queryKey: [...workflowKey(userId, event.slug), 'members', q],
-    queryFn: () => awardWorkflow.members(event.slug, q), enabled: !!q })
+    queryFn: () => awardWorkflow.members(event.slug, q), enabled: current && combobox.dropdownOpened })
+  const options = current ? results.data?.filter(person => !value.includes(person.profileId)) : undefined
   const zh = locale === 'zh'
+  const openSearch = (input: string) => {
+    combobox.resetSelectedOption()
+    if (memberMention(input)) combobox.openDropdown()
+    else combobox.closeDropdown()
+  }
+  const selectMember = (id: string) => {
+    const person = options?.find(member => member.profileId === id)
+    if (!person) return
+    update([...value, id], { ...names, [id]: person.name })
+    setSearch('')
+    combobox.closeDropdown()
+  }
   return <fieldset><legend>{field.label}{field.required ? ' *' : ''}</legend>
     {value.map(id => <button type="button" key={id} className="quiet" onClick={() => update(value.filter(x => x !== id), names)}>
       {zh ? '移除' : 'Remove'} {names[id] ?? id} ×</button>)}
-    <label className="field">{zh ? '查找本届成员' : 'Find an event member'}
-      <input type="search" value={search} onChange={e => setSearch(e.target.value)} maxLength={100} /></label>
-    {q && search.trim() === q && <>
-      {results.isFetching && <span role="status">…</span>}
-      <Failure error={results.error} locale={locale} retry={() => void results.refetch()} />
-      {results.data?.length === 0 && <p>{zh ? '未找到成员。' : 'No members found.'}</p>}
-      {results.data?.map(person => <button type="button" key={person.profileId} className="textlink" disabled={value.includes(person.profileId)}
-        onClick={() => { update([...value, person.profileId], { ...names, [person.profileId]: person.name }); setSearch('') }}>
-        {person.name}{person.department ? ' · ' + person.department : ''} +</button>)}
-    </>}
+    <Combobox store={combobox} onOptionSubmit={selectMember}>
+      <Combobox.Target>
+        <TextInput className="field" label={zh ? '查找本届成员' : 'Find an event member'}
+          placeholder={zh ? '输入 @ 加中文或英文姓名' : 'Type @ followed by a Chinese or English name'}
+          value={search} maxLength={101} autoComplete="off"
+          onChange={event => {
+            const input = event.currentTarget.value
+            setSearch(input)
+            if (!composing) openSearch(input)
+          }}
+          onFocus={event => { if (!composing) openSearch(event.currentTarget.value) }}
+          onBlur={() => combobox.closeDropdown()}
+          onCompositionStart={() => { setComposing(true); combobox.closeDropdown() }}
+          onCompositionEnd={event => {
+            setComposing(false)
+            setSearch(event.currentTarget.value)
+            openSearch(event.currentTarget.value)
+          }}
+          onKeyDownCapture={event => {
+            if (composing || event.nativeEvent.isComposing) event.stopPropagation()
+          }} />
+      </Combobox.Target>
+      <Combobox.Dropdown>
+        <Combobox.Options mah={240} style={{ overflowY: 'auto' }}>
+          {(!current || results.isFetching) && <Combobox.Empty>
+            {zh ? '正在搜索成员…' : 'Searching for members…'}
+          </Combobox.Empty>}
+          {current && options?.length === 0 && <Combobox.Empty>
+            {zh ? '未找到可添加的成员。' : 'No matching members to add.'}
+          </Combobox.Empty>}
+          {options?.map(person => <Combobox.Option key={person.profileId} value={person.profileId}>
+            <Text size="sm">{person.name}</Text>
+            {person.department && <Text size="xs" c="dimmed">{person.department}</Text>}
+          </Combobox.Option>)}
+        </Combobox.Options>
+      </Combobox.Dropdown>
+    </Combobox>
+    {current && <Failure error={results.error} locale={locale} retry={() => void results.refetch()} />}
   </fieldset>
 }
 

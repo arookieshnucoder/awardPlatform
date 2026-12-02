@@ -12,13 +12,27 @@
   border-radius: 8px;
   overflow-wrap: anywhere;
 }
-.china-award .workflow-card summary { cursor: pointer; font-weight: 650; padding-block: .6rem; }
-.china-award .nomination-row > summary { justify-content: space-between; gap: .25rem 1rem; flex-wrap: wrap; }
 .china-award .nomination-meta { color: var(--muted); font-size: .875rem; font-weight: 500; }
-.china-award .nomination-details-label { color: var(--blue); font-size: .875rem; }
+.china-award .workflow-review-toolbar { display: flex; justify-content: flex-end; margin-bottom: .35rem; }
+.china-award .workflow-review-list th { background: #edf5f8; }
+.china-award .workflow-review-list td:not(:first-child) { white-space: nowrap; }
+.china-award .workflow-review-list tbody tr:hover { background: #f5fafc; }
+.china-award .workflow-record { font-weight: 700; text-align: start; overflow-wrap: anywhere; }
+.china-award .workflow-score-sheet { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 1.5rem; align-items: start; }
+.china-award .workflow-score-sheet h3 { margin-top: 0; }
+.china-award .workflow-score-material {
+  max-block-size: min(64dvh, 42rem); overflow: auto;
+  padding: 1rem; border: 1px solid var(--line); border-radius: 8px; background: #f6fafc;
+}
+.china-award .workflow-score-label { display: flex; align-items: center; gap: .35rem; }
+.china-award .workflow-score-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.china-award .workflow-score-sheet form p { margin: .5rem 0 1rem; }
+@media (max-width: 700px) {
+  .china-award .workflow-score-sheet { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .china-award .workflow-score-material { max-block-size: none; }
+}
 .china-award .textlink.nomination-delete { color: #9c252a; }
 .china-award .secondary.nomination-delete { background: #9c252a; }
-.china-award .nomination-row[open] { padding-bottom: 1rem; overflow-wrap: anywhere; }
 .china-award .approval-dates { display: flex; flex-wrap: wrap; gap: .75rem 2rem; }
 .china-award .approval-dates dt { color: var(--muted); font-size: .875rem; }
 .china-award .approval-dates dd { margin: .2rem 0 0; font-weight: 650; }

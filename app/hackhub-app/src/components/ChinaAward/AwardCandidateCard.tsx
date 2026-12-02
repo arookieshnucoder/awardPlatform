@@ -1,12 +1,11 @@
 import { useState, type ReactNode } from 'react'
-import { Modal } from '@mantine/core'
 import { useIntersection } from '@mantine/hooks'
 import { IconCheck, IconEye, IconUser, IconUsers } from '@tabler/icons-react'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { awardWorkflow, workflowKey, type Candidate } from '../../services/configuredAwardWorkflow'
 import { text } from './awardPresentation'
 import { kindLabel } from './registrationRules'
-import { Materials, Failure } from './WorkflowCommon'
+import { Materials, Failure, WorkflowDialog } from './WorkflowCommon'
 import type { WorkflowProps } from './workflowStage'
 
 function useCandidateDetail({ event, userId }: WorkflowProps, id: string | undefined, enabled: boolean) {
@@ -41,7 +40,7 @@ export function AwardCandidateCard({ candidate, children, onView, ...props }: Wo
   const photoUrl = photo.data?.url
   const KindIcon = nominationType === 'team' ? IconUsers : IconUser
 
-  return <article ref={typeof IntersectionObserver === 'function' ? ref : undefined}
+  return <article id={'award-candidate-' + id} tabIndex={-1} ref={typeof IntersectionObserver === 'function' ? ref : undefined}
     className="workflow-card vote-candidate" data-kind={nominationType} data-voted={voted}>
     <div className="candidate-overview">
       <div className="candidate-portrait" aria-hidden="true">
@@ -71,10 +70,8 @@ export function CandidateDetailsDialog({ candidate, onClose, ...props }: Workflo
 }) {
   const { locale } = props
   const detail = useCandidateDetail(props, candidate?.id, !!candidate)
-  return <Modal opened={!!candidate} onClose={onClose} title={candidate?.title} centered withinPortal={false}
-    size="min(56rem, calc(100vw - 2rem))" classNames={{ inner: 'candidate-dialog-inner', content: 'candidate-dialog' }}
-    closeButtonProps={{ 'aria-label': locale === 'zh' ? '关闭详情' : 'Close details' }}>
+  return <WorkflowDialog title={candidate?.title} locale={locale} onClose={onClose}>
     {candidate && (detail.error ? <Failure error={detail.error} locale={locale} retry={() => void detail.refetch()} />
       : detail.data ? <Materials {...props} row={detail.data} /> : <p role="status">{locale === 'zh' ? '正在加载提名材料…' : 'Loading nomination details…'}</p>)}
-  </Modal>
+  </WorkflowDialog>
 }

@@ -32,10 +32,14 @@ public class AwardWorkflowAccess {
 
 	public record Member(UUID profileId, String name, String department, UUID hodId,
 			boolean nominee, boolean voter, boolean scorer, boolean eventAdmin, boolean hod,
-			boolean imported, boolean allowSelfApproval) {}
+			boolean imported, boolean allowSelfApproval) {
+		boolean canScore() { return hod || scorer; }
+		boolean canViewResults() { return scorer || eventAdmin; }
+	}
 	public record Person(UUID profileId, String name, String department) {}
 	public record RosterRow(@JsonUnwrapped Member member, String email) {}
-	public record Access(boolean canNominate, boolean canApprove, boolean canVote, boolean canScore, boolean canManage) {}
+	public record Access(boolean canNominate, boolean canApprove, boolean canVote, boolean canScore, boolean canManage,
+			boolean canViewResults) {}
 	public record Roles(@Email @Size(max = 320) String email, @Size(max = 120) String department,
 			UUID hodId, boolean nominee, boolean voter, boolean scorer, boolean eventAdmin, boolean hod) {}
 
@@ -152,7 +156,7 @@ public class AwardWorkflowAccess {
 		var event = configured(user, slug);
 		var m = member(event, user);
 		return new Access(m != null && m.nominee() && (m.hodId() != null || event.canManage()), m != null && m.hod(),
-				m != null && m.voter(), m != null && m.scorer(), event.canManage());
+				m != null && m.voter(), m != null && m.canScore(), event.canManage(), m != null && m.canViewResults());
 	}
 
 	public List<Person> members(UUID user, String slug, String search) {

@@ -9,10 +9,10 @@ import { useAuthStore } from '../store/authStore'
 import ChinaAward from './ChinaAward'
 
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }))
-vi.mock('../services/awardDirectoryService', () => ({ awardDirectory: { get: vi.fn(), list: vi.fn(), follow: vi.fn() } }))
+vi.mock('../services/awardDirectoryService', () => ({ awardDirectory: { get: vi.fn(), list: vi.fn(), highlights: vi.fn(), follow: vi.fn() } }))
 vi.mock('../services/configuredAwardWorkflow', async (importOriginal) => ({
   ...await importOriginal<typeof import('../services/configuredAwardWorkflow')>(),
-  awardWorkflow: { access: vi.fn() },
+  awardWorkflow: { access: vi.fn(), mine: vi.fn() },
 }))
 vi.mock('../components/ChinaAward/AwardEditor', () => ({
   AwardEditor: () => <h2>Create a draft</h2>,
@@ -23,7 +23,9 @@ beforeEach(() => {
   localStorage.removeItem('china-award-language')
   vi.resetAllMocks()
   vi.mocked(awardWorkflow.access).mockResolvedValue({ canNominate: false, canApprove: false, canVote: false, canScore: false, canManage: false })
-  vi.mocked(awardDirectory.list).mockResolvedValue([])
+  vi.mocked(awardWorkflow.mine).mockResolvedValue([])
+  vi.mocked(awardDirectory.list).mockResolvedValue(awardPage([]))
+  vi.mocked(awardDirectory.highlights).mockResolvedValue({ featured: [], upcoming: [] })
   useAuthStore.setState({ user: { id: 'employee', name: 'Employee', email: 'employee@example.test', role: 'participant', skills: [] } })
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); useAuthStore.setState({ user: null }) })
@@ -31,6 +33,10 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); useAuthStore.setState({ user
 function open(path: string) {
   const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={cache}><MemoryRouter initialEntries={[path]}><ChinaAward /></MemoryRouter></QueryClientProvider>)
+}
+
+function awardPage(content: AwardEvent[], page = 0, total = content.length) {
+  return { content, page, pageSize: 12, total }
 }
 
 it('lets an employee with no existing events create their first award from the homepage', async () => {
@@ -87,25 +93,85 @@ it('keeps header and detail actions on the overview and shows a stage-specific b
   }
 })
 
+it('uses the current voter’s workflow permissions even if the event record still shows administrator access', async () => {
+  vi.mocked(awardDirectory.get).mockResolvedValue({ ...published, canManage: true })
+  vi.mocked(awardWorkflow.access).mockResolvedValue({ canNominate: true, canApprove: false, canVote: true, canScore: false, canManage: false })
+  open('/award-events/e/quality')
+
+  const header = within(screen.getByRole('banner'))
+  await screen.findByRole('link', { name: 'Start Your Nomination' })
+  expect(header.getByRole('link', { name: 'Browse & Vote' })).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'My Voting Records' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'People & Permissions' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Manage Nominations' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Committee Scoring' })).not.toBeInTheDocument()
+})
+
+it('blocks direct management URLs for a HoD who has no event administrator permission', async () => {
+  vi.mocked(awardDirectory.get).mockResolvedValue({ ...published, canManage: true })
+  vi.mocked(awardWorkflow.access).mockResolvedValue({ canNominate: false, canApprove: true, canVote: false, canScore: false, canManage: false })
+  open('/award-events/e/quality/people')
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Event administrator access is required.')
+  const header = within(screen.getByRole('banner'))
+  expect(header.queryByRole('link', { name: 'Nomination' })).not.toBeInTheDocument()
+  expect(header.queryByRole('link', { name: 'Browse & Vote' })).not.toBeInTheDocument()
+})
+
+it('shows HoD review and scoring without nomination, voting or committee ranking grants', async () => {
+  vi.mocked(awardDirectory.get).mockResolvedValue(published)
+  vi.mocked(awardWorkflow.access).mockResolvedValue({ canNominate: false, canApprove: true, canVote: false, canScore: true, canManage: false, canViewResults: false })
+  open('/award-events/e/quality')
+
+  expect(await screen.findByRole('link', { name: 'HoD Approvals' })).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Committee Scoring' })).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Start Your Nomination' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'My Nominations' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Browse & Vote' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Scores & Rankings' })).not.toBeInTheDocument()
+})
+
 const legacy: AwardEvent = {
   ...published, id: 'bd', slug: 'bdcn-digital-pioneer-2026', entryType: 'legacy', featuredOrder: 1,
   definition: { ...event.definition, title: { en: 'BD Pioneer' } },
 }
 
-it('includes every published event in the homepage reel, independently of directory search', async () => {
-  vi.mocked(awardDirectory.list).mockResolvedValue([legacy, published])
+it('keeps the homepage reel independent of the paginated directory filters', async () => {
+  vi.mocked(awardDirectory.list).mockImplementation(async (_view, page, _status, search) =>
+    awardPage(search ? [] : [legacy, published], page))
+  vi.mocked(awardDirectory.highlights).mockResolvedValue({ featured: [legacy, published], upcoming: [] })
   open('/')
   expect(await screen.findByRole('button', { name: 'Show BD Pioneer' })).toBeInTheDocument()
   const unfeatured = screen.getByRole('button', { name: 'Show Quality award' })
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'no matching event' } })
-  expect(screen.getByText('No matching events.')).toBeVisible()
+  expect(await screen.findByText('No matching events.')).toBeVisible()
   fireEvent.click(unfeatured)
   expect(screen.getByRole('link', { name: 'Quality award' })).toHaveAttribute('href', '/award-events/e/quality')
 })
 
+it('requests one page at a time and sends filters to the server from the first page', async () => {
+  const first = Array.from({ length: 12 }, (_, index) => ({ ...published, id: 'public-' + index, slug: 'public-' + index,
+    definition: { ...published.definition, title: { en: 'Award ' + (index + 1) } } }))
+  vi.mocked(awardDirectory.list).mockImplementation(async (_view, page, status, search) =>
+    status === 'upcoming' || search ? awardPage([published], page)
+      : awardPage(page === 0 ? first : [published], page, 13))
+  open('/')
+  const directory = within(screen.getByRole('region', { name: 'Award Events' }))
+  await directory.findByRole('heading', { name: 'Award 1' })
+  expect(directory.getAllByRole('article')).toHaveLength(12)
+  fireEvent.click(directory.getByRole('button', { name: 'Next' }))
+  expect(await directory.findByText('Page 2 of 2')).toBeVisible()
+  expect(directory.getAllByRole('article')).toHaveLength(1)
+  expect(awardDirectory.list).toHaveBeenLastCalledWith('all', 1, 'all', '')
+  fireEvent.change(directory.getByLabelText('Filter by event status'), { target: { value: 'upcoming' } })
+  await waitFor(() => expect(awardDirectory.list).toHaveBeenLastCalledWith('all', 0, 'upcoming', ''))
+  fireEvent.change(directory.getByRole('searchbox'), { target: { value: '  Process  ' } })
+  await waitFor(() => expect(awardDirectory.list).toHaveBeenLastCalledWith('all', 0, 'upcoming', 'Process'))
+})
+
 it.each(['/', '/award-events', '/award-events/organized', '/award-events/following'])(
   'opens the activity from the artwork and keeps the bookmark independent on %s', async (path) => {
-    vi.mocked(awardDirectory.list).mockResolvedValue([published, legacy])
+    vi.mocked(awardDirectory.list).mockResolvedValue(awardPage([published, legacy]))
     vi.mocked(awardDirectory.get).mockResolvedValue(published)
     vi.mocked(awardDirectory.follow).mockResolvedValue(undefined)
     open(path)

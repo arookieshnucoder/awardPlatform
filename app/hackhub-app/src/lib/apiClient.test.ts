@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { api, ApiError } from './apiClient'
-import { tokenStore } from './tokenStore'
+import { browserAccountKey, setBrowserAccount, tokenStore } from './tokenStore'
 
 // Mock global fetch
 const fetchMock = vi.fn()
@@ -21,6 +21,7 @@ describe('api client', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     tokenStore.clear()
+    localStorage.removeItem(browserAccountKey)
   })
 
   it('GET request returns parsed JSON', async () => {
@@ -100,18 +101,50 @@ describe('api client', () => {
   })
 
   it('401 with successful refresh retries the request', async () => {
-    tokenStore.setAccessToken('expired-token')
+    tokenStore.setAccessToken('expired-token', 'employee')
 
     // First call returns 401
     fetchMock.mockResolvedValueOnce(emptyResponse(401))
     // Refresh call returns new token
-    fetchMock.mockResolvedValueOnce(jsonResponse({ accessToken: 'new-token' }))
+    fetchMock.mockResolvedValueOnce(jsonResponse({ accessToken: 'new-token', user: { id: 'employee' } }))
     // Retry returns success
     fetchMock.mockResolvedValueOnce(jsonResponse({ ok: true }))
 
     const result = await api.get<{ ok: boolean }>('/api/v1/protected')
     expect(result.ok).toBe(true)
     expect(tokenStore.getAccessToken()).toBe('new-token')
+  })
+
+  it('does not retry a request with another account’s refreshed token', async () => {
+    tokenStore.setAccessToken('expired-employee-token', 'employee')
+    fetchMock.mockResolvedValueOnce(emptyResponse(401))
+    fetchMock.mockResolvedValueOnce(jsonResponse({ accessToken: 'admin-token', user: { id: 'admin' } }))
+
+    await expect(api.get('/api/v1/award-events/event/workflow/people')).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(tokenStore.hasToken()).toBe(false)
+  })
+
+  it('stops a stale tab before it sends its previous account’s token', async () => {
+    tokenStore.setAccessToken('admin-token', 'admin')
+    setBrowserAccount('employee')
+
+    await expect(api.get('/api/v1/award-events/event/workflow/people')).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(tokenStore.hasToken()).toBe(false)
+  })
+
+  it('discards an old account’s response without clearing the newly signed-in account', async () => {
+    let respond!: (response: Response) => void
+    fetchMock.mockReturnValueOnce(new Promise<Response>(resolve => { respond = resolve }))
+    tokenStore.setAccessToken('admin-token', 'admin')
+    const request = api.get('/api/v1/award-events/event/workflow/people')
+
+    tokenStore.setAccessToken('employee-token', 'employee')
+    setBrowserAccount('employee')
+    respond(jsonResponse({ content: [] }))
+    await expect(request).rejects.toMatchObject({ status: 401, message: 'Session changed' })
+    expect(tokenStore.getAccessToken()).toBe('employee-token')
   })
 
   it('401 with failed refresh clears token and dispatches session-expired', async () => {

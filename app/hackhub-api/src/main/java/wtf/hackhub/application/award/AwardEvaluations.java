@@ -61,13 +61,7 @@ public class AwardEvaluations {
 	public List<Candidate> candidates(UUID user, String slug, boolean onlyMine) {
 		var event = access.event(user, slug);
 		var member = access.member(event, user);
-		if (onlyMine) {
-			if (member == null || !member.voter())
-				throw forbidden();
-		} else if (!event.canManage()
-				&& (member == null || !(member.voter() || member.scorer() || member.eventAdmin()))) {
-			throw forbidden();
-		}
+		if (member == null || !member.voter()) throw forbidden();
 		if (!onlyMine) access.requireOpen(event, "voting");
 		String mine = onlyMine ? " AND v.voter_id IS NOT NULL" : "";
 		return db.query(CANDIDATES + mine + ORDER, (rs, i) -> candidate(rs), user, event.id());
@@ -168,7 +162,7 @@ public class AwardEvaluations {
 	public List<Evaluation> evaluations(UUID user, String slug) {
 		var event = access.event(user, slug);
 		var member = access.member(event, user);
-		if (member == null || !member.scorer())
+		if (member == null || !member.canScore())
 			throw forbidden();
 		access.requireOpen(event, "scoring");
 		return db.query("""
@@ -206,7 +200,7 @@ public class AwardEvaluations {
 	public void score(UUID user, String slug, UUID nomination, List<Integer> scores, String comment) {
 		var event = access.eventForWrite(user, slug);
 		var member = lockMember(event, user);
-		if (member == null || !member.scorer())
+		if (member == null || !member.canScore())
 			throw forbidden();
 		var candidate = approvedForUpdate(user, event.id(), nomination);
 		access.requireOpen(event, "scoring");
@@ -271,7 +265,7 @@ public class AwardEvaluations {
 	private AwardDirectory.Event resultsEvent(UUID user, String slug) {
 		var event = access.event(user, slug);
 		var member = access.member(event.id(), user);
-		if (!event.canManage() && (member == null || !(member.scorer() || member.eventAdmin())))
+		if (!event.canManage() && (member == null || !member.canViewResults()))
 			throw forbidden();
 		return event;
 	}

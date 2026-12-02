@@ -47,9 +47,21 @@ public class AwardDirectoryController {
 		return ProblemDetail.forStatusAndDetail(error.getStatusCode(), error.getReason());
 	}
 
-	@GetMapping
+	@GetMapping(params = {"!page", "!highlights"})
 	public List<AwardDirectory.Event> list(@AuthenticationPrincipal UUID user, @RequestParam(defaultValue = "all") String view) {
 		return directory.list(user, view);
+	}
+
+	@GetMapping(params = {"page", "!highlights"})
+	public AwardDirectory.Page page(@AuthenticationPrincipal UUID user, @RequestParam(defaultValue = "all") String view,
+			@RequestParam int page, @RequestParam(defaultValue = "all") String status,
+			@RequestParam(name = "q", defaultValue = "") String search) {
+		return directory.page(user, view, page, status, search);
+	}
+
+	@GetMapping(params = "highlights")
+	public AwardDirectory.Highlights highlights(@AuthenticationPrincipal UUID user) {
+		return directory.highlights(user);
 	}
 
 	@GetMapping("/{slug}")

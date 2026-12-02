@@ -743,31 +743,6 @@
   padding-bottom: 110px;
 }
 
-.mantine-Button-root.dp-vote-cart-button {
-  position: fixed;
-  right: max(24px, env(safe-area-inset-right));
-  bottom: max(24px, env(safe-area-inset-bottom));
-  z-index: 100;
-  width: max-content;
-  height: 52px;
-  border-radius: 999px;
-  background: #fff;
-  color: #092452;
-  border: 1px solid #fff;
-  box-shadow: 0 8px 28px rgb(0 0 0 / 28%);
-}
-
-.dp-vote-cart-button:hover,
-.dp-vote-cart-button[aria-expanded='true'] { background: #eaf3ff; color: #092452; }
-.dp-vote-cart-button:focus-visible { outline: 2px solid #87dcff; outline-offset: 4px; }
-.dp-vote-cart-button .dp-vote-cart-count { background: #092452; color: #fff; min-width: 24px; }
-
-.dp-vote-cart-item {
-  border: 1px solid var(--mantine-color-gray-3);
-  border-radius: 16px;
-  padding: 16px;
-}
-
 .dp-nomination-tags .mantine-Badge-root {
   max-width: 100%;
 }
@@ -909,9 +884,6 @@
 
 .dp-existing-nomination .mantine-Alert-title { color: #d98aff; }
 .dp-existing-nomination .mantine-Alert-message { color: #ffffff; }
-.dp-vote-cart-item { cursor: pointer; }
-.dp-vote-cart-locate { width: 100%; color: inherit; border-radius: 6px; }
-.dp-vote-cart-locate:focus-visible,
 .dp-project-card:focus-visible { outline: 2px solid #d98aff; outline-offset: 3px; }
 .dp-project-card { scroll-margin-block: 110px; }
 
@@ -1565,26 +1537,6 @@
 .dp-judge-material > * { flex-shrink: 0; }
 
 
-/* A non-modal vote basket keeps the candidate list interactive. */
-.dp-vote-cart-panel {
-  position: fixed;
-  z-index: 190;
-  right: max(24px, env(safe-area-inset-right));
-  bottom: calc(max(24px, env(safe-area-inset-bottom)) + 64px);
-  width: 400px;
-  max-width: calc(100vw - 32px);
-  max-height: min(76dvh, 760px, calc(100dvh - 176px));
-  display: flex;
-  flex-direction: column;
-  color: var(--mantine-color-dark-7);
-  background: #fff;
-  border: 1px solid var(--mantine-color-gray-3);
-  border-radius: 20px;
-  box-shadow: 0 12px 40px rgb(0 0 0 / 22%);
-  overflow: hidden;
-}
-.dp-vote-cart-header { flex-shrink: 0; padding: 16px 20px; border-bottom: 1px solid var(--mantine-color-gray-3); }
-.dp-vote-cart-body { padding: 20px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #7593b9 transparent; }
 .dp-voting-rules { color: white; font-size: 0.875rem; line-height: 1.7; }
 .dp-voting-rules ul { padding-left: 22px; }
 
@@ -1600,12 +1552,6 @@
 @media (max-width: 48em) {
   .dp-team-attachment { width: 100%; }
 }
-@media (max-width: 1023px) {
-  .dp-vote-cart-panel { right: 0; bottom: 0; width: 100%; max-width: 100%; max-height: 45dvh; border-radius: 20px 20px 0 0; }
-  .dp-vote-cart-body { padding: 16px 16px max(16px, env(safe-area-inset-bottom)); }
-  .dp-vote-cart-button[aria-expanded='true'] { display: none; }
-}
-
 .dp-overview-hero,
 .dp-overview-hero::before {
   background: transparent;
@@ -1668,19 +1614,10 @@
 .dp-candidate-actions { flex-shrink: 0; padding: 12px 24px; border-top: 1px solid rgb(255 255 255 / 20%); }
 .dp-candidate-scroll .dp-nomination-tags { margin-top: 16px; }
 .dp-project-card .mantine-Text-root,
-.dp-vote-cart-panel .mantine-Text-root,
 .dp-management-page .mantine-Text-root { color: #d9e1ec; }
-.dp-project-card .mantine-Badge-root,
-.dp-vote-cart-panel .mantine-Badge-root { color: #e6baff; border-color: #d9a3f7; }
-.dp-candidate-actions .mantine-Button-root[data-variant='subtle'],
-.dp-vote-cart-item .mantine-Button-root[data-variant='subtle'] { color: #e6baff; }
+.dp-project-card .mantine-Badge-root { color: #e6baff; border-color: #d9a3f7; }
+.dp-candidate-actions .mantine-Button-root[data-variant='subtle'] { color: #e6baff; }
 .dp-project-card .dp-vote-button:not([data-voted='true']) { background: transparent; border-color: #a6b7cb; color: #fff; }
-.dp-vote-cart-panel { background: #051737; color: #fff; border-color: rgb(180 221 255 / 40%); box-shadow: 0 16px 48px rgb(0 0 0 / 32%); }
-.dp-vote-cart-header { padding: 16px; border-color: rgb(255 255 255 / 30%); }
-.dp-vote-cart-header .mantine-Title-root { font-size: 1rem; white-space: nowrap; }
-.dp-vote-cart-header .mantine-CloseButton-root { color: #fff; }
-.dp-vote-cart-item { background: rgb(255 255 255 / 4%); border-color: rgb(180 221 255 / 24%); }
-.dp-vote-cart-panel .mantine-Button-root[data-color='red'] { color: #ffb1b1; }
 .dp-management-page { color: #fff; }
 .dp-management-page .mantine-Title-root { color: #fff; }
 .dp-management-page .mantine-InputWrapper-label,
@@ -1757,7 +1694,6 @@
   .dp-candidate-layout .dp-nominee-placeholder { flex-direction: column; text-align: center; }
 }
 .dp-voting-page .dp-project-card,
-.dp-vote-cart-panel,
 .dp-management-page,
 .dp-candidate-modal { --mantine-color-dimmed: #d9e1ec; }
 
@@ -1798,8 +1734,6 @@
 .dp-hero__intro { line-height: 1.85; }
 .dp-page .mantine-InputWrapper-label { white-space: normal; line-height: 1.7; }
 .dp-page textarea { line-height: 1.8; }
-.dp-vote-cart-body .mantine-Text-root { line-height: 1.6; }
-.dp-vote-cart-body .mantine-Button-label { line-height: 1.4; }
 .dp-ballot-summary > .mantine-Group-root { margin-top: 8px; }
 .dp-cta { margin-top: 48px; }
 .dp-cta .dp-primary-button {

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { Modal, type ModalProps } from '@mantine/core'
+import { useState, type ReactNode } from 'react'
 import { ApiError } from '../../lib/apiClient'
 import type { Locale } from '../../services/awardDirectoryService'
 import { awardWorkflow, workflowKey, type EventNomination } from '../../services/configuredAwardWorkflow'
@@ -11,6 +12,14 @@ export function Failure({ error, retry, locale }: { error: Error | null; retry?:
   return error && <div className="form-error" role="alert">{error.message}
     {retry && <> <button type="button" className="textlink" onClick={retry}>{locale === 'zh' ? '重试' : 'Retry'}</button></>}
   </div>
+}
+
+export function WorkflowDialog({ title, locale, onClose, children, size = 'min(56rem, calc(100vw - 2rem))' }: {
+  title?: string; locale: Locale; onClose: () => void; children: ReactNode; size?: ModalProps['size'];
+}) {
+  return <Modal opened={title !== undefined} onClose={onClose} title={title} centered withinPortal={false}
+    size={size} classNames={{ inner: 'candidate-dialog-inner', content: 'candidate-dialog' }}
+    closeButtonProps={{ 'aria-label': locale === 'zh' ? '关闭详情' : 'Close details' }}>{children}</Modal>
 }
 
 export function UploadedNominationFile({ id, name, image, autoPreview, event, userId, locale }: WorkflowProps & {
@@ -58,12 +67,9 @@ export function Materials({ row, autoPreview, showEmpty, ...props }: WorkflowPro
 }
 
 export function CandidateMaterials({ id, ...props }: WorkflowProps & { id: string }) {
-  const [open, setOpen] = useState(false)
   const { event, locale, userId } = props
-  const detail = useQuery({ queryKey: [...workflowKey(userId, event.slug), 'detail', id], queryFn: () => awardWorkflow.detail(event.slug, id), enabled: open })
-  return <details onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary>{locale === 'zh' ? '提名材料' : 'Nomination details'}</summary>
-    {open && (detail.error ? <Failure error={detail.error} locale={locale} retry={() => void detail.refetch()} />
-      : detail.data ? <Materials {...props} row={detail.data} /> : <p role="status">…</p>)}
-  </details>
+  const detail = useQuery({ queryKey: [...workflowKey(userId, event.slug), 'detail', id], queryFn: () => awardWorkflow.detail(event.slug, id) })
+  if (detail.error) return <Failure error={detail.error} locale={locale} retry={() => void detail.refetch()} />
+  if (!detail.data) return <p role="status">{locale === 'zh' ? '正在加载提名材料…' : 'Loading nomination details…'}</p>
+  return <Materials {...props} row={detail.data} autoPreview />
 }

@@ -40,7 +40,7 @@ export function NominationFields({ definition, kind, locale, editor }: {
       if (field.type === 'members') {
         if (editor) return <div key={field.key}>{editor.memberPicker(field)}</div>
         return <label className="field" key={field.key}>{label}
-          <input type="search" disabled placeholder={zh ? '查找本届成员' : 'Find an event member'} />
+          <input type="search" disabled placeholder={zh ? '输入 @ 搜索本届成员' : 'Type @ to search for event members'} />
         </label>
       }
       if (field.type === 'image' || field.type === 'attachment') return <div key={field.key}>

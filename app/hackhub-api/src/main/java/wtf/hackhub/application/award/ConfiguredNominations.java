@@ -145,11 +145,10 @@ public class ConfiguredNominations {
 				if (n.status().equals("pending")) access.requireOpen(event, "approval");
 				return n;
 			}
-			if (n.status().equals("approved") && (member.voter() || member.scorer())) {
-				// Browse & Vote also offers read-only candidate details to committee scorers.
-				var voting = access.stageNotice(event, "voting");
-				var scoring = member.scorer() ? access.stageNotice(event, "scoring") : null;
-				if (voting == null || (member.scorer() && scoring == null)) return n.candidateView(json);
+			if (n.status().equals("approved") && (member.voter() || member.canScore())) {
+				var voting = member.voter() ? access.stageNotice(event, "voting") : null;
+				var scoring = member.canScore() ? access.stageNotice(event, "scoring") : null;
+				if ((member.voter() && voting == null) || (member.canScore() && scoring == null)) return n.candidateView(json);
 				if (member.voter() && Boolean.TRUE.equals(db.queryForObject(
 						"SELECT EXISTS(SELECT 1 FROM award_votes WHERE event_id=? AND nomination_id=? AND voter_id=?)",
 						Boolean.class, event.id(), n.id(), user))) return n.candidateView(json);

@@ -16,8 +16,6 @@ import {
   TextInput,
   SimpleGrid,
   Modal,
-  Portal,
-  CloseButton,
   Center,
   Alert,
   Image,
@@ -82,6 +80,7 @@ import {
   normalizeDigitalPioneerTrack,
 } from '../config/digitalPioneer'
 import { AwardCriteriaList } from '../components/AwardCriteriaList'
+import { VoteCart, VoteCartItem } from '../components/VoteCart'
 import './DigitalPioneer.css'
 
 const BD_VOTING_MESSAGE = 'Only folks from the BD department can vote.'
@@ -450,13 +449,6 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
   const [loading, setLoading] = useState(true)
   const [cartOpened, setCartOpened] = useState(false)
   const [locateRequest, setLocateRequest] = useState<{ id: string } | null>(null)
-  const closeVoteCart = () => {
-    setCartOpened(false)
-    // On mobile the trigger must be visible again before it can receive focus.
-    requestAnimationFrame(() => {
-      document.querySelector<HTMLButtonElement>('.dp-vote-cart-button')?.focus({ preventScroll: true })
-    })
-  }
   const [voteError, setVoteError] = useState<string | null>(null)
   const [selectedProject, setSelectedProject] = useState<Project | null>(null)
   const [modalOpened, setModalOpened] = useState(false)
@@ -1623,52 +1615,23 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
           )}
         </SimpleGrid>
 
-        <Portal>
-        {!canDelete && <Button
-          className="dp-vote-cart-button"
-          leftSection={<IconThumbUp size={22} />}
-          rightSection={<Badge className="dp-vote-cart-count" variant="filled">{currentTypeVoteCount}</Badge>}
-          aria-label={language === 'zh' ? `我的点赞（${currentTypeVoteCount}）` : `My votes (${currentTypeVoteCount})`}
-          aria-controls="vote-cart"
-          aria-haspopup="dialog"
-          aria-expanded={cartOpened}
-          onClick={() => setCartOpened((opened) => !opened)}
-        >
-          {language === 'zh' ? '我的点赞' : 'My votes'}
-        </Button>}
-
-        {cartOpened && <section id="vote-cart" className="dp-vote-cart-panel" role="dialog" aria-modal="false"
-          aria-labelledby="vote-cart-title" onKeyDown={(event) => { if (event.key === 'Escape') closeVoteCart() }}>
-          <Group className="dp-vote-cart-header" justify="space-between" wrap="nowrap">
-            <Title order={2} size="h4" id="vote-cart-title" aria-live="polite">My Votes ({submittedProjects.length})</Title>
-            <CloseButton aria-label="Close my votes" onClick={closeVoteCart} />
-          </Group>
-          <div className="dp-vote-cart-body"><Stack gap="md">
+        {!canDelete && <VoteCart opened={cartOpened} onChange={setCartOpened} count={currentTypeVoteCount}
+          total={submittedProjects.length} locale={language} triggerLabel={language === 'zh' ? '我的点赞' : undefined}>
             <Text size="sm">Each successful click is saved immediately. All your submitted Individual and Team votes appear here.</Text>
             {!user ? <Text>Sign in to view your votes.</Text>
               : loading ? <Text role="status">Loading voting records…</Text>
               : loadError ? <Alert color="red">Unable to load voting records.</Alert>
               : submittedProjects.length === 0 ? <Text>No submitted votes yet.</Text>
-              : submittedProjects.map((project) => <div className="dp-vote-cart-item" key={project.id} onClick={() => locateVotedProject(project)}>
-                <UnstyledButton className="dp-vote-cart-locate" aria-label={`Locate ${project.title}`} onClick={(event) => { event.stopPropagation(); locateVotedProject(project) }}>
-                <Group wrap="nowrap" align="flex-start">
-                  <NomineeAvatar project={project} size={56} />
-                  <Stack gap={6} style={{ flex: 1, minWidth: 0 }}>
-                    <Text fw={700} style={{ overflowWrap: 'anywhere' }} translate="no">{project.title}</Text>
-                    <Text size="xs">{project.nomination_type === 'team' ? 'Team' : 'Individual'} · {project.category}</Text>
-                  </Stack>
-                </Group>
-                </UnstyledButton>
-                <Group justify="space-between" mt="sm">
-                  <Button variant="subtle" size="xs" onClick={(event) => { event.stopPropagation(); openProjectModal(project) }}>View details</Button>
+              : submittedProjects.map((project) => <VoteCartItem key={project.id} title={project.title}
+                  metadata={(project.nomination_type === 'team' ? 'Team' : 'Individual') + ' · ' + project.category}
+                  avatar={<NomineeAvatar project={project} size={56} />} locateLabel={`Locate ${project.title}`}
+                  onLocate={() => locateVotedProject(project)}>
+                  <Button variant="subtle" size="xs" onClick={() => openProjectModal(project)}>View details</Button>
                   <Button variant="light" color="red" c="#ffb1b1" size="xs" leftSection={<IconTrash size={15} />}
                     disabled={submitting || deletingRecord} aria-label={`Delete voting record for ${project.title}`}
-                    onClick={(event) => { event.stopPropagation(); setRecordError(null); setRecordToDelete(project) }}>Delete</Button>
-                </Group>
-              </div>)}
-          </Stack></div>
-        </section>}
-        </Portal>
+                    onClick={() => { setRecordError(null); setRecordToDelete(project) }}>Delete</Button>
+              </VoteCartItem>)}
+        </VoteCart>}
         <Modal opened={Boolean(voteError)} onClose={() => setVoteError(null)} title="Vote Not Submitted" centered zIndex={400}>
           <Stack><Alert color="red" role="alert">{voteError}</Alert><Button onClick={() => setVoteError(null)}>OK</Button></Stack>
         </Modal>

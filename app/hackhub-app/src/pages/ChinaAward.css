@@ -100,6 +100,7 @@
 .china-award .search input { width: 148px; border: 0; color: var(--ink); background: transparent; font-size: 14px; }
 .china-award .tools select { height: 39px; padding: 0 10px; border: 1px solid #bfd1de; border-radius: 6px; background: #fff; color: var(--ink); font-size: 14px; }
 .china-award .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.china-award .directory-pagination { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: .75rem; margin-top: 20px; }
 .china-award .card { position: relative; display: grid; min-height: 186px; overflow: hidden; background: #fff; border: 1px solid #ccdae4; border-radius: 12px; }
 .china-award .card-link { display: grid; grid-template-columns: 30% minmax(0, 1fr); color: inherit; text-decoration: none; border-radius: inherit; }
 .china-award .card > .bookmark { position: absolute; top: 16px; right: 16px; }
@@ -164,7 +165,7 @@
 .china-award .modal-intro { color: var(--muted); margin: 9px 0 18px; }
 .china-award .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 15px; }
 .china-award .criterion-heading { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 15px; }
-.china-award .criterion-heading > :last-child { grid-column: 4; }
+.china-award .criterion-heading > :last-child { grid-column: span 2; }
 .china-award .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: 14px; font-weight: 600; }
 .china-award .field :is(input, select, textarea) { min-width: 0; width: 100%; padding: 8px 10px; color: var(--ink); background: #fff; border: 1px solid #b6cbda; border-radius: 5px; }
 .china-award .field textarea { resize: vertical; }
@@ -201,7 +202,7 @@
 .china-award .award-rule-list button.quiet { padding: 4px 8px; margin-block: 4px; border: 1px solid var(--line); border-radius: 4px; background: white; color: var(--blue); }
 .china-award .creator :is(fieldset, .field, .form-grid > *) { min-inline-size: 0; }
 .china-award .creator legend { max-inline-size: 100%; overflow-wrap: anywhere; }
-.china-award :is(.creator details, .nomination-row) {
+.china-award .creator details {
   --panel-inset: clamp(12px, 1.6vw, 22px);
   --row-fill: #fff;
   min-width: 0;
@@ -212,7 +213,7 @@
   background: #fff;
 }
 .china-award .creator details details { --panel-inset: 12px; --row-fill: #f6f9fb; margin-block: 8px; }
-.china-award :is(.creator details, .nomination-row) > summary {
+.china-award .creator details > summary {
   display: flex;
   align-items: center;
   position: relative;
@@ -227,10 +228,10 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.china-award :is(.creator details, .nomination-row) > summary::-webkit-details-marker { display: none; }
-.china-award :is(.creator details, .nomination-row) > summary::before,
-.china-award :is(.creator details, .nomination-row) > summary::after { position: absolute; top: 50%; content: ''; pointer-events: none; }
-.china-award :is(.creator details, .nomination-row) > summary::before {
+.china-award .creator details > summary::-webkit-details-marker { display: none; }
+.china-award .creator details > summary::before,
+.china-award .creator details > summary::after { position: absolute; top: 50%; content: ''; pointer-events: none; }
+.china-award .creator details > summary::before {
   right: var(--panel-inset);
   width: 26px;
   height: 26px;
@@ -238,7 +239,7 @@
   border-radius: 50%;
   background: #e8f1f6;
 }
-.china-award :is(.creator details, .nomination-row) > summary::after {
+.china-award .creator details > summary::after {
   right: calc(var(--panel-inset) + 9px);
   width: 8px;
   height: 8px;
@@ -248,16 +249,16 @@
   box-sizing: border-box;
   transform: translateY(-70%) rotate(45deg);
 }
-.china-award :is(.creator details, .nomination-row)[open] > summary {
+.china-award .creator details[open] > summary {
   margin-bottom: 12px;
   border-bottom: 1px solid var(--line);
   border-radius: 8px 8px 0 0;
   background: #eaf3f8;
 }
-.china-award :is(.creator details, .nomination-row)[open] > summary::after { transform: translateY(-30%) rotate(225deg); }
-.china-award :is(.creator details, .nomination-row) > summary:focus-visible { outline: 3px solid #007db4; outline-offset: 1px; }
+.china-award .creator details[open] > summary::after { transform: translateY(-30%) rotate(225deg); }
+.china-award .creator details > summary:focus-visible { outline: 3px solid #007db4; outline-offset: 1px; }
 @media (hover: hover) {
-  .china-award :is(.creator details, .nomination-row) > summary:hover { background: #e0eff7; color: var(--blue); }
+  .china-award .creator details > summary:hover { background: #e0eff7; color: var(--blue); }
 }
 .china-award .creator .form-actions { position: sticky; bottom: 0; flex-wrap: wrap; padding-block: 12px; background: white; border-top: 1px solid var(--line); z-index: 1; }
 @media (max-width: 680px) {

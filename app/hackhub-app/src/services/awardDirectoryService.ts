@@ -5,6 +5,7 @@ export type Localized = { en: string; zh?: string }
 export type NominationType = 'team' | 'individual' | 'both'
 export type Stage = 'nomination' | 'resubmission' | 'approval' | 'voting' | 'scoring'
 export type AwardView = 'all' | 'following' | 'organized'
+export type AwardStatus = 'all' | 'open' | 'upcoming' | 'closed' | 'draft'
 export type AssetPurpose = 'cover' | 'background'
 export type EntryKind = Exclude<NominationType, 'both'>
 export type VoteQuota = { scope: 'track' | 'event'; limit: number; allowWithdrawal: boolean }
@@ -53,6 +54,9 @@ export type AwardEvent = {
   backgroundUrl?: string | null
 }
 
+export type AwardPage = { content: AwardEvent[]; page: number; pageSize: number; total: number }
+export type AwardHighlights = { featured: AwardEvent[]; upcoming: AwardEvent[] }
+
 const endpoint = '/api/v1/award-events'
 const eventEndpoint = (slug: string) => `${endpoint}/${encodeURIComponent(slug)}`
 
@@ -65,7 +69,11 @@ function draftRequest(request: { definition: AwardDefinition } & ({ slug: string
 }
 
 export const awardDirectory = {
-  list: (view: AwardView) => api.get<AwardEvent[]>(`${endpoint}?view=${view}`),
+  list: (view: AwardView, page: number, status: AwardStatus, search: string) => {
+    const params = new URLSearchParams({ view, page: String(page), status, q: search })
+    return api.get<AwardPage>(`${endpoint}?${params}`)
+  },
+  highlights: () => api.get<AwardHighlights>(`${endpoint}?highlights`),
   get: (slug: string) => api.get<AwardEvent>(eventEndpoint(slug)),
   create: (slug: string, definition: AwardDefinition, roster?: File) =>
     api.post<AwardEvent>(endpoint, draftRequest({ slug, definition }, roster)),

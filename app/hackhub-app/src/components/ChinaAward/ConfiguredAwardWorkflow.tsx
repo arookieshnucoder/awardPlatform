@@ -1,14 +1,14 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { Badge } from '@mantine/core'
+import { Badge, Button } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { awardWorkflow, workflowKey, type EventNomination, type NominationStatus } from '../../services/configuredAwardWorkflow'
 import { ConfiguredNominationForm } from './ConfiguredNominationForm'
 import { ConfiguredSelection } from './ConfiguredSelection'
 import { ManageEventNominations } from './ManageEventNominations'
-import { Failure, Materials } from './WorkflowCommon'
-import { sectionStage, stageNotice, typeTrack, useStageNotice, useStageWindow, type WorkflowProps } from './workflowStage'
-import { notifyEntryClosed } from '../../lib/entryNotice'
+import { Failure, Materials, WorkflowDialog } from './WorkflowCommon'
+import { canOpenWorkflow, sectionStage, typeTrack, useStageNotice, useStageWindow, type WorkflowProps } from './workflowStage'
+import { ApiError } from '../../lib/apiClient'
 import type { AwardEvent, Stage } from '../../services/awardDirectoryService'
 import { formatDate, overviewPath } from './awardPresentation'
 import { NominationSteps } from '../DigitalPioneer/NominationProgress'
@@ -21,6 +21,7 @@ const labels: Record<string, [string, string]> = {
   'manage-nominations': ['Manage Nominations', '管理提名'],
 }
 const statuses: Record<NominationStatus, [string, string]> = { pending: ['Pending approval', '待审批'], approved: ['Approved', '已通过'], rejected: ['Returned', '已退回'] }
+const statusColor: Record<NominationStatus, string> = { pending: 'blue', approved: 'green', rejected: 'red' }
 
 function ApprovalTimeline({ event, locale, row }: WorkflowProps & { row: EventNomination }) {
   const zh = locale === 'zh'
@@ -33,7 +34,7 @@ function ApprovalTimeline({ event, locale, row }: WorkflowProps & { row: EventNo
     </dl>
     <NominationSteps status={row.status} created={zh ? '已创建' : 'Created'} inApproval={zh ? '审批中' : 'In approval'}
       decision={row.status === 'pending' ? (zh ? '审批结果' : 'Decision') : statuses[row.status][language]} />
-    <Badge color={row.status === 'rejected' ? 'red' : row.status === 'approved' ? 'green' : 'blue'}>{statuses[row.status][language]}</Badge>
+    <Badge color={statusColor[row.status]}>{statuses[row.status][language]}</Badge>
     {!!row.history.length && <ol className="approval-activity">
       {row.history.map(step => <li key={step.revision + '-' + step.status} data-status={step.status}>
         <strong>{step.status === 'pending'
@@ -55,70 +56,92 @@ function StageGate({ event, stage, children }: { event: AwardEvent; stage?: Stag
 export default function ConfiguredAwardWorkflow({ section, ...props }: WorkflowProps & { section: string }) {
   const { event, locale, userId } = props
   const navigate = useNavigate()
+  const [search] = useSearchParams()
+  const editId = section === 'nominate' ? search.get('edit') : null
+  const minePath = overviewPath(event) + '/mine'
   const zh = locale === 'zh'
   const access = useQuery({ queryKey: [...workflowKey(userId, event.slug), 'access'], queryFn: () => awardWorkflow.access(event.slug) })
   const a = access.data
-  const allowed = !!a && (section === 'mine' || section === 'nominate' && a.canNominate || section === 'approvals' && a.canApprove ||
-    section === 'browse' && (a.canVote || a.canScore || a.canManage) || ['votes', 'records'].includes(section) && a.canVote ||
-    section === 'scoring' && a.canScore || section === 'results' && (a.canScore || a.canManage) ||
-    section === 'manage-nominations' && a.canManage)
+  const allowed = canOpenWorkflow(a, section)
   return <section className="event-content configured-workflow" key={JSON.stringify([event.id, userId, section])}>
-    <h2>{labels[section]?.[zh ? 1 : 0]}</h2>
+    <h2>{editId === null ? labels[section]?.[zh ? 1 : 0] : zh ? '修改并重提' : 'Edit and resubmit'}</h2>
     {access.error ? <Failure error={access.error} locale={locale} retry={() => void access.refetch()} />
       : !a ? <p role="status">…</p>
         : !allowed ? <p>{zh ? '当前账号没有本届活动的这项权限。' : 'Your account does not have this permission for this event.'}</p>
-          : <StageGate event={event} stage={sectionStage(section)}>{section === 'nominate' ? <ConfiguredNominationForm {...props} done={() => navigate(overviewPath(event) + '/mine')} />
+          : <StageGate event={event} stage={editId === null ? sectionStage(section) : 'resubmission'}>{section === 'nominate'
+            ? editId === null ? <ConfiguredNominationForm {...props} done={() => navigate(minePath)} />
+              : <Resubmission {...props} id={editId} done={() => navigate(minePath, { replace: true })} />
             : section === 'approvals' || section === 'mine' ? <NominationList {...props} approvals={section === 'approvals'} canNominate={a.canNominate} />
               : section === 'manage-nominations' ? <ManageEventNominations {...props} />
                 : <ConfiguredSelection {...props} access={a} section={section} />}</StageGate>}
   </section>
 }
 
+function useNominations({ event, userId }: WorkflowProps, approvals = false) {
+  return useQuery({ queryKey: [...workflowKey(userId, event.slug), approvals ? 'approvals' : 'mine'],
+    queryFn: () => approvals ? awardWorkflow.approvals(event.slug) : awardWorkflow.mine(event.slug), staleTime: 0 })
+}
+
+function Resubmission({ id, done, ...props }: WorkflowProps & { id: string; done: () => void }) {
+  const { event, locale, userId } = props
+  const detail = useQuery({ queryKey: [...workflowKey(userId, event.slug), 'detail', id],
+    queryFn: () => awardWorkflow.detail(event.slug, id), staleTime: 0 })
+  const missing = detail.error instanceof ApiError && detail.error.status === 404
+  if (detail.error && !missing) return <Failure error={detail.error} locale={locale} retry={() => void detail.refetch()} />
+  if (!detail.isFetchedAfterMount) return <p role="status">…</p>
+  const original = detail.data
+  const zh = locale === 'zh'
+  return <>
+    <Link className="textlink" to={overviewPath(event) + '/mine'}>← {labels.mine[zh ? 1 : 0]}</Link>
+    {!missing && original?.submitterId === userId && original.status === 'rejected'
+      ? <ConfiguredNominationForm {...props} original={original} done={done} />
+      : <p role="alert">{zh ? '仅能修改自己当前被退回的提名。' : 'Only your current returned nomination can be resubmitted.'}</p>}
+  </>
+}
+
 function NominationList({ approvals, canNominate, ...props }: WorkflowProps & { approvals: boolean; canNominate: boolean }) {
   const { event, locale, userId } = props
   const zh = locale === 'zh'
-  const list = useQuery({ queryKey: [...workflowKey(userId, event.slug), approvals ? 'approvals' : 'mine'],
-    queryFn: () => approvals ? awardWorkflow.approvals(event.slug) : awardWorkflow.mine(event.slug) })
-  const [editId, setEditId] = useState<string | null>(null)
+  const list = useNominations(props, approvals)
+  const resubmission = useStageWindow(event, 'resubmission')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   if (list.error) return <Failure error={list.error} locale={locale} retry={() => void list.refetch()} />
   if (!list.data) return <p role="status">…</p>
-  const edited = list.data.find(item => item.id === editId)
-  if (!approvals && edited?.status === 'rejected' && canNominate) return <>
-    <button type="button" className="textlink" onClick={() => setEditId(null)}>← {labels.mine[zh ? 1 : 0]}</button>
-    <StageGate event={event} stage="resubmission"><ConfiguredNominationForm {...props} original={edited} done={() => setEditId(null)} /></StageGate></>
+  const selected = list.data.find(row => row.id === selectedId)
+  const nominationPath = overviewPath(event) + '/nominate'
+  const editLabel = zh ? '修改并重提' : 'Edit and resubmit'
+  const displayTime = (at: string) => formatDate(Date.parse(at), locale, undefined, event.definition.timezone)
   return <>
+    <div className="workflow-review-toolbar">
+      <button type="button" className="textlink" disabled={list.isFetching} onClick={() => void list.refetch()}>{zh ? '刷新' : 'Refresh'}</button>
+    </div>
     {!list.data.length && <p>{zh ? '暂无提名。' : 'No nominations yet.'}</p>}
-    {list.data.map(row => {
-      const meta = typeTrack(event, row.nominationType, row.trackId, locale) + ' · ' + (statuses[row.status]?.[zh ? 1 : 0] ?? row.status)
-      const detailsLabel = zh ? '提名材料与审批记录' : 'Nomination details and activity'
-      if (approvals) return <article className="workflow-card" key={row.id}>
-        <h3>{row.title}</h3><p>{meta}</p><p>{row.submitterName} · {row.department}</p>
-        <details><summary>{detailsLabel}</summary><ApprovalTimeline {...props} row={row} /><Materials {...props} row={row} /></details>
-        {row.status === 'pending' && row.canDecide !== false && <ApprovalDecision {...props} row={row} />}
-        {row.status === 'pending' && row.canDecide === false && row.submitterId === userId
-          && <p>{zh ? '此提名需由其他审批人审核。' : 'A different approver must review your nomination.'}</p>}
-      </article>
-      return <details className="nomination-row" name="my-award-nominations" key={row.id}>
-        <summary><strong>{row.title}</strong><span className="nomination-meta">{meta}</span>
-          <span className="nomination-details-label">{zh ? '查看表单和进度' : 'View form and activity'}</span>
-        </summary>
-        <h3>{detailsLabel}</h3>
-        <ApprovalTimeline {...props} row={row} />
-        {row.status === 'rejected' && canNominate && <button type="button" className="secondary" onClick={() => {
-          const reason = stageNotice(event, 'resubmission')
-          if (reason) notifyEntryClosed(reason)
-          else setEditId(row.id)
-        }}>{zh ? '修改并重提' : 'Edit and resubmit'}</button>}
+    {!!list.data.length && <div className="workflow-table"><table className="workflow-review-list">
+      <thead><tr>{(zh ? ['提名', '最近更新', '状态'] : ['Nomination', 'Last updated', 'Status']).map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+      <tbody>{list.data.map(row => <tr key={row.id}>
+        <td><button className="textlink workflow-record" type="button" aria-haspopup="dialog" onClick={() => setSelectedId(row.id)}>{row.title}</button>
+          <div className="nomination-meta">{typeTrack(event, row.nominationType, row.trackId, locale)}{approvals && ' · ' + row.submitterName}</div>
+        </td>
+        <td><time dateTime={row.updatedAt}>{displayTime(row.updatedAt)}</time></td>
+        <td><Badge color={statusColor[row.status]}>{statuses[row.status][zh ? 1 : 0]}</Badge></td>
+      </tr>)}</tbody>
+    </table></div>}
+    <WorkflowDialog title={selected?.title} locale={locale} onClose={() => setSelectedId(null)}>
+      {selected && <>
+        <p className="nomination-meta">{typeTrack(event, selected.nominationType, selected.trackId, locale)} · {selected.submitterName}
+          {selected.department && ' · ' + selected.department}</p>
+        <ApprovalTimeline {...props} row={selected} />
+        {!approvals && selected.status === 'rejected' && canNominate && (resubmission.open
+          ? <Link className="secondary" to={nominationPath + '?edit=' + encodeURIComponent(selected.id)}>{editLabel}</Link>
+          : <Button disabled title={resubmission.reason}>{editLabel}</Button>)}
         <h3>{zh ? '已提交表单' : 'Submitted form'}</h3>
-        <dl className="workflow-answers">
-          <div><dt>{zh ? '提名名称' : 'Nomination title'}</dt><dd>{row.title}</dd></div>
-          <div><dt>{zh ? '类型与赛道' : 'Type and track'}</dt><dd>{typeTrack(event, row.nominationType, row.trackId, locale)}</dd></div>
-          <div><dt>{zh ? '提名人' : 'Submitted by'}</dt><dd>{row.submitterName}</dd></div>
-          <div><dt>{zh ? '部门' : 'Department'}</dt><dd>{row.department || '—'}</dd></div>
-        </dl>
-        <Materials {...props} row={row} showEmpty />
-      </details>
-    })}
+        <Materials {...props} row={selected} autoPreview showEmpty />
+        {approvals && selected.status === 'pending' && selected.canDecide !== false &&
+          <ApprovalDecision key={selected.id + ':' + selected.revision} {...props} row={selected} />}
+        {approvals && selected.status === 'pending' && selected.canDecide === false && selected.submitterId === userId &&
+          <p>{zh ? '此提名需由其他审批人审核。' : 'A different approver must review your nomination.'}</p>}
+      </>}
+    </WorkflowDialog>
   </>
 }
 
