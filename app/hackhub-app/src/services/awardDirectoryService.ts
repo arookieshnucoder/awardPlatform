@@ -8,7 +8,7 @@ export type AwardView = 'all' | 'following' | 'organized'
 export type AssetPurpose = 'cover' | 'background'
 export type EntryKind = Exclude<NominationType, 'both'>
 export type VoteQuota = { scope: 'track' | 'event'; limit: number; allowWithdrawal: boolean }
-export type ScoreCriterion = { label: string; weight: number }
+export type ScoreCriterion = { label: string; weight: number; labelZh?: string | null; description?: Localized | null }
 export type AwardField = {
   key: string
   label: string

@@ -39,8 +39,8 @@ export function AwardSelectionRules({ rules, locale, change, scopedVotes, setSco
         {shared && <label><input type="checkbox" checked={shared.allowWithdrawal} onChange={e => change({ voting: { ...shared, allowWithdrawal: e.target.checked } })} /> {zh ? '允许撤票' : 'Allow withdrawal'}</label>}
       </>}
     </details>
-    <details name="award-registration-section" data-registration-section="scoring" className="registration-section"><summary>{zh ? '委员会评分' : 'Committee scoring'}</summary>
-      <p>{zh ? '本活动的所有赛道和提名类型共用以下评分指标和权重。' : 'These criteria and weights apply to every track and nomination type in this event.'}</p>
+    <details name="award-registration-section" data-registration-section="scoring" className="registration-section"><summary>{zh ? '评分规则' : 'Scoring rules'}</summary>
+      <p>{zh ? 'HoD 和委员会在所有赛道和提名类型中共用这套评分规则。' : 'HoDs and committee members use the same scoring rules across all tracks and nomination types.'}</p>
       {legacyRubrics.length > 1 && <label className="field">{zh ? '从旧草稿中选择一套标准，或重新定义' : 'Choose a rubric from this draft or start a new one'}
         <select required value={legacyChoice} onChange={e => selectLegacyRubric(e.target.value)}>
           <option value="" disabled>{zh ? '请选择' : 'Choose a rubric'}</option>

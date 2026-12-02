@@ -73,6 +73,41 @@ function openTracks() {
   fireEvent.click(screen.getByText(/^Award tracks ·/, { selector: 'summary' }))
 }
 
+it('keeps unsaved event fields when the organiser dismisses the optional file picker', async () => {
+  openEditor()
+  fillIdentity()
+  fireEvent.click(screen.getByText('Employee and HoD roster', { selector: 'summary' }))
+  const input = screen.getByLabelText(/^Employee roster \(/)
+  fireEvent.change(input, { target: { files: [] } })
+  const cancelled = new Event('cancel', { cancelable: true })
+  fireEvent(screen.getByRole('dialog'), cancelled)
+  expect(cancelled.defaultPrevented).toBe(true)
+  expect(screen.getByRole('dialog')).toBeVisible()
+  expect(screen.getByLabelText('Event name')).toHaveValue('Digital Projects 2027')
+  expect(awardDirectory.create).not.toHaveBeenCalled()
+  submit()
+  expect(await screen.findByLabelText('Preview path')).toBeVisible()
+  expect(vi.mocked(awardDirectory.create).mock.calls[0][2]).toBeUndefined()
+})
+
+it('saves the shared criterion names and explanations in both languages', async () => {
+  openEditor()
+  fillIdentity()
+  fireEvent.click(screen.getByText('Scoring rules', { selector: 'summary' }))
+  const firstCriterion = screen.getByRole('group', { name: 'Criterion 1' })
+  const fields = within(firstCriterion)
+  setValue(fields.getByLabelText(/^Chinese criterion name/), '贡献')
+  setValue(fields.getByLabelText(/^Criterion name \(English\)/), 'Contribution')
+  setValue(fields.getByLabelText(/^Criterion explanation \(Chinese\)/), '描述可衡量的成果。')
+  setValue(fields.getByLabelText(/^Criterion explanation \(English\)/), 'Describe measurable outcomes.')
+  submit()
+  expect(await screen.findByLabelText('Preview path')).toBeVisible()
+  expect(vi.mocked(awardDirectory.create).mock.calls[0][1].criteria?.[0]).toEqual({
+    label: 'Contribution', labelZh: '贡献', weight: 70,
+    description: { en: 'Describe measurable outcomes.', zh: '描述可衡量的成果。' },
+  })
+})
+
 it('opens the first invalid section and keeps focus there when another collapsed section also needs correction', () => {
   openEditor()
   fillIdentity()
@@ -112,7 +147,10 @@ it('registers a new event with independent BD forms, award pools and scoring, th
       team: { scope: 'track', limit: 5, allowWithdrawal: true },
       individual: { scope: 'event', limit: 5, allowWithdrawal: true },
     },
-    criteria: [{ label: 'Behavior Demonstration', weight: 70 }, { label: 'Business Impact', weight: 30 }],
+    criteria: [
+      expect.objectContaining({ label: 'Behavior Demonstration', labelZh: '行为示范', weight: 70 }),
+      expect.objectContaining({ label: 'Business Impact', labelZh: '业务影响', weight: 30 }),
+    ],
   })
   expect(definition.windows).toEqual({})
   expect(definition).not.toHaveProperty('criteriaByType')
@@ -129,6 +167,9 @@ it('validates the optional roster and lets an organiser replace a rejected workb
   openEditor()
   fillIdentity()
   const section = screen.getByText('Employee and HoD roster', { selector: 'summary' })
+  const template = screen.getByText('Download the employee and HoD roster template (.xlsx)')
+  expect(template).toHaveAttribute('href', '/templates/award-employee-roster.xlsx')
+  expect(template).toHaveAttribute('download')
   expect(section.closest('details')).toBe(section.closest('fieldset')!.lastElementChild)
   fireEvent.click(section)
   const input = screen.getByLabelText(/^Employee roster \(/)
@@ -352,7 +393,7 @@ function olderRubricDraft(secondLabel: string) {
 
 it('consolidates matching criteria from an older draft without changing labels, order or weights', async () => {
   openEditor(olderRubricDraft('Delivery'))
-  fireEvent.click(screen.getByText('Committee scoring', { selector: 'summary' }))
+  fireEvent.click(screen.getByText('Scoring rules', { selector: 'summary' }))
   expect(screen.getAllByLabelText(/^Criterion name/)).toHaveLength(1)
   expect(screen.getByLabelText(/^Criterion name/)).toHaveValue('Delivery')
   submit()

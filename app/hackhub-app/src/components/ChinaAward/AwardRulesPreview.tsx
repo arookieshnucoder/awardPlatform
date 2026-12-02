@@ -1,6 +1,7 @@
 import type { AwardDefinition, Locale, ScoreCriterion } from '../../services/awardDirectoryService'
 import { entryKinds, kindLabel, legacyRubricGroups } from './registrationRules'
 import { NominationRequirements } from './NominationRequirements'
+import { text } from './awardPresentation'
 
 function weightRatio(criteria: ScoreCriterion[]) {
   const weights = criteria.map(row => row.weight)
@@ -40,6 +41,9 @@ export function AwardRulesPreview({ definition: d, locale }: { definition: Award
       <section className="chapter registration-preview"><h2>{zh ? '评分标准' : 'Scoring criteria'}</h2>
         <p>{mixed ? (zh ? '权重示例' : 'Example weighting') : (zh ? '评分权重' : 'Weighting')}{' · '}<strong>{ratio}</strong>
           {mixed && (zh ? '（本届历史评分表的权重配置有差异）' : ' (historical scoring forms vary)')}</p>
+        {!historical.length && !!d.criteria?.length && <dl className="workflow-answers">{d.criteria.map((row, index) =>
+          <div key={index}><dt>{(zh ? row.labelZh || row.label : row.label)} · {row.weight}%</dt>
+            {row.description && <dd>{text(row.description, locale)}</dd>}</div>)}</dl>}
       </section>}
   </>
 }

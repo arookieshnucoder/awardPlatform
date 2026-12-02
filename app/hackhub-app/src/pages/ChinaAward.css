@@ -163,6 +163,8 @@
 .china-award .modal-main { padding: clamp(18px, 3vw, 36px); }
 .china-award .modal-intro { color: var(--muted); margin: 9px 0 18px; }
 .china-award .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 15px; }
+.china-award .criterion-heading { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 15px; }
+.china-award .criterion-heading > :last-child { grid-column: 4; }
 .china-award .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: 14px; font-weight: 600; }
 .china-award .field :is(input, select, textarea) { min-width: 0; width: 100%; padding: 8px 10px; color: var(--ink); background: #fff; border: 1px solid #b6cbda; border-radius: 5px; }
 .china-award .field textarea { resize: vertical; }
@@ -247,6 +249,8 @@
 .china-award .creator .form-actions { position: sticky; bottom: 0; flex-wrap: wrap; padding-block: 12px; background: white; border-top: 1px solid var(--line); z-index: 1; }
 @media (max-width: 680px) {
   .china-award .creator .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .china-award .criterion-heading { grid-template-columns: minmax(0, 1fr); }
+  .china-award .criterion-heading > :last-child { grid-column: auto; }
   .china-award .creator .modal-main { padding: 16px; }
 }
 

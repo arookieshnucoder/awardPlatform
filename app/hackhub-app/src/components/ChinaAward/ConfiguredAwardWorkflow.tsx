@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
+import { Badge } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { awardWorkflow, workflowKey, type EventNomination, type NominationStatus } from '../../services/configuredAwardWorkflow'
@@ -9,6 +10,7 @@ import { sectionStage, stageNotice, typeTrack, useStageNotice, useStageWindow, t
 import { notifyEntryClosed } from '../../lib/entryNotice'
 import type { AwardEvent, Stage } from '../../services/awardDirectoryService'
 import { formatDate, overviewPath } from './awardPresentation'
+import { NominationSteps } from '../DigitalPioneer/NominationProgress'
 import './ConfiguredAwardWorkflow.css'
 
 const labels: Record<string, [string, string]> = {
@@ -17,6 +19,30 @@ const labels: Record<string, [string, string]> = {
   scoring: ['Committee Scoring', '委员会评分'], results: ['Scores & rankings', '评分与排名'],
 }
 const statuses: Record<NominationStatus, [string, string]> = { pending: ['Pending approval', '待审批'], approved: ['Approved', '已通过'], rejected: ['Returned', '已退回'] }
+
+function ApprovalTimeline({ event, locale, row }: WorkflowProps & { row: EventNomination }) {
+  const zh = locale === 'zh'
+  const language = zh ? 1 : 0
+  const displayTime = (at: string) => formatDate(Date.parse(at), locale, undefined, event.definition.timezone)
+  return <section aria-label={zh ? '审批时间线' : 'Approval timeline'}>
+    <dl className="approval-dates">
+      <div><dt>{zh ? '创建时间' : 'Created at'}</dt><dd><time dateTime={row.createdAt}>{displayTime(row.createdAt)}</time></dd></div>
+      <div><dt>{zh ? '最近更新' : 'Last updated'}</dt><dd><time dateTime={row.updatedAt}>{displayTime(row.updatedAt)}</time></dd></div>
+    </dl>
+    <NominationSteps status={row.status} created={zh ? '已创建' : 'Created'} inApproval={zh ? '审批中' : 'In approval'}
+      decision={row.status === 'pending' ? (zh ? '审批结果' : 'Decision') : statuses[row.status][language]} />
+    <Badge color={row.status === 'rejected' ? 'red' : row.status === 'approved' ? 'green' : 'blue'}>{statuses[row.status][language]}</Badge>
+    {!!row.history.length && <ol className="approval-activity">
+      {row.history.map(step => <li key={step.revision + '-' + step.status} data-status={step.status}>
+        <strong>{step.status === 'pending'
+          ? (step.revision === 1 ? (zh ? '已提交' : 'Submitted') : (zh ? '已重新提交' : 'Resubmitted'))
+          : statuses[step.status][language]}</strong>{' '}
+        <time dateTime={step.at}>{displayTime(step.at)}</time>
+        {step.comment && <p>{zh ? 'HoD 意见' : 'HoD comment'} · {step.comment}</p>}
+      </li>)}
+    </ol>}
+  </section>
+}
 
 function StageGate({ event, stage, children }: { event: AwardEvent; stage?: Stage; children: ReactNode }) {
   const { reason } = useStageWindow(event, stage)
@@ -61,24 +87,21 @@ function NominationList({ approvals, canNominate, ...props }: WorkflowProps & { 
     {list.data.map(row => {
       const meta = typeTrack(event, row.nominationType, row.trackId, locale) + ' · ' + (statuses[row.status]?.[zh ? 1 : 0] ?? row.status)
       const detailsLabel = zh ? '提名材料与审批记录' : 'Nomination details and activity'
-      const materials = <><Materials {...props} row={row} />
-        <ol>{row.history.map((step, i) => <li key={i}>{formatDate(Date.parse(step.at), locale, undefined, event.definition.timezone)}
-          {' · '}{statuses[step.status]?.[zh ? 1 : 0] ?? step.status}{step.comment && <p>{zh ? 'HoD 意见' : 'HoD comment'} · {step.comment}</p>}</li>)}</ol>
-      </>
       if (approvals) return <article className="workflow-card" key={row.id}>
         <h3>{row.title}</h3><p>{meta}</p><p>{row.submitterName} · {row.department}</p>
-        <details><summary>{detailsLabel}</summary>{materials}</details>
+        <details><summary>{detailsLabel}</summary><ApprovalTimeline {...props} row={row} /><Materials {...props} row={row} /></details>
         {row.status === 'pending' && <ApprovalDecision {...props} row={row} />}
       </article>
       return <details className="nomination-row" name="my-award-nominations" key={row.id}>
         <summary><strong>{row.title}</strong><span className="nomination-meta">{meta}</span></summary>
         <h3>{detailsLabel}</h3>
-        {materials}
+        <ApprovalTimeline {...props} row={row} />
         {row.status === 'rejected' && canNominate && <button type="button" className="secondary" onClick={() => {
           const reason = stageNotice(event, 'resubmission')
           if (reason) notifyEntryClosed(reason)
           else setEditId(row.id)
         }}>{zh ? '修改并重提' : 'Edit and resubmit'}</button>}
+        <Materials {...props} row={row} />
       </details>
     })}
   </>

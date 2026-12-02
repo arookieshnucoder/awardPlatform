@@ -124,18 +124,30 @@ export function AwardRuleFields({ locale, type, tracks, onTracksChange, forms, o
       <legend>{zh ? '评分指标' : 'Scoring criteria'}</legend>
       {criteria.map((row, i) => <fieldset className="award-rule-row" key={i}>
         <legend>{(zh ? '指标 ' : 'Criterion ') + (i + 1)}</legend>
-        <div className="form-grid">
-          <TextInput className="field" label={zh ? '指标名称' : 'Criterion name'} required maxLength={120} value={row.label}
+        <div className="criterion-heading">
+          <TextInput className="field" label={zh ? '指标名称（中文）' : 'Chinese criterion name'}
+            required={row.labelZh != null || row.description != null} maxLength={120} value={row.labelZh ?? ''}
+            onChange={(e) => onCriteriaChange(replaceAt(criteria, i, { ...row, labelZh: e.currentTarget.value }))} />
+          <TextInput className="field" label={zh ? '指标名称（英文）' : 'Criterion name (English)'} required maxLength={120} value={row.label}
             onChange={(e) => onCriteriaChange(replaceAt(criteria, i, { ...row, label: e.currentTarget.value }))} />
           <TextInput className="field" label={zh ? '权重（%）' : 'Weight (%)'} type="number" min={1} max={100} required value={row.weight || ''}
             onChange={(e) => onCriteriaChange(replaceAt(criteria, i, { ...row, weight: Number(e.currentTarget.value) }))} />
+        </div>
+        <div className="form-grid">
+          {(['zh', 'en'] as const).map(language => <Textarea key={language} className="field" rows={2} maxLength={5000}
+            label={language === 'zh' ? (zh ? '指标解释（中文）' : 'Criterion explanation (Chinese)')
+              : (zh ? '指标解释（英文）' : 'Criterion explanation (English)')}
+            required={row.labelZh != null || row.description != null} value={row.description?.[language] ?? ''}
+            onChange={(e) => onCriteriaChange(replaceAt(criteria, i, {
+              ...row, description: { en: row.description?.en ?? '', zh: row.description?.zh ?? '', [language]: e.currentTarget.value },
+            }))} />)}
         </div>
         <UnstyledButton type="button" className="quiet"
           onClick={() => onCriteriaChange(criteria.filter((_, index) => index !== i))}>{zh ? '删除指标' : 'Remove criterion'}</UnstyledButton>
       </fieldset>)}
       <div className="award-rule-actions">
         <UnstyledButton type="button" className="quiet" disabled={criteria.length >= 20}
-          onClick={() => onCriteriaChange([...criteria, { label: '', weight: Math.max(0, 100 - total) }])}>{zh ? '添加指标' : 'Add criterion'}</UnstyledButton>
+          onClick={() => onCriteriaChange([...criteria, { label: '', labelZh: '', description: { en: '', zh: '' }, weight: Math.max(0, 100 - total) }])}>{zh ? '添加指标' : 'Add criterion'}</UnstyledButton>
         {criteria.length > 0 && <output aria-live="polite">{zh ? '权重合计 ' : 'Total weight '}{total}% / 100%</output>}
       </div>
     </fieldset>}

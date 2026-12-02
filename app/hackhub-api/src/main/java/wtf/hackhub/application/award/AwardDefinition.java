@@ -53,7 +53,18 @@ public record AwardDefinition(
 			@Min(0) @Max(200) Integer sameDepartmentLimit) {
 	}
 
-	public record Criterion(@NotBlank @Size(max = 120) String label, @Min(1) @Max(100) int weight) {
+	public record Criterion(@NotBlank @Size(max = 120) String label, @Min(1) @Max(100) int weight,
+			@Size(max = 120) String labelZh, @Valid Localized description) {
+		public Criterion(String label, int weight) {
+			this(label, weight, null, null);
+		}
+
+		boolean completeTranslations() {
+			return labelZh == null && description == null
+					|| labelZh != null && !labelZh.isBlank() && description != null
+							&& description.en() != null && !description.en().isBlank()
+							&& description.zh() != null && !description.zh().isBlank();
+		}
 	}
 
 	public record VoteQuota(@NotNull @Pattern(regexp = "track|event") String scope,
@@ -125,7 +136,7 @@ public record AwardDefinition(
 			throw badRequest("Choose shared voting rules or voting rules by nomination type.");
 		}
 		requireEventWideScoring();
-		if (!criteria.isEmpty()) validateWeights(criteria);
+		if (!criteria.isEmpty()) validateRubric(criteria);
 		if (title.en().length() > 160 || (title.zh() != null && title.zh().length() > 160)) {
 			throw badRequest("The activity title must be at most 160 characters.");
 		}
@@ -138,7 +149,10 @@ public record AwardDefinition(
 		}
 	}
 
-	private static void validateWeights(List<Criterion> rubric) {
+	private static void validateRubric(List<Criterion> rubric) {
+		if (rubric.stream().anyMatch(criterion -> !criterion.completeTranslations())) {
+			throw badRequest("Provide the criterion name and description in English and Chinese.");
+		}
 		if (rubric.stream().mapToInt(Criterion::weight).sum() != 100) {
 			throw badRequest("Scoring criteria weights must add up to 100.");
 		}

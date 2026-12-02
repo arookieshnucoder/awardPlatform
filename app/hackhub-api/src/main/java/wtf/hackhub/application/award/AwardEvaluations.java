@@ -34,8 +34,15 @@ public class AwardEvaluations {
 	public record Evaluation(Candidate candidate, List<AwardDefinition.Criterion> criteria, List<Integer> scores,
 			String comment, BigDecimal weightedTotal) {
 	}
-	public record Result(UUID id, String title, String nominationType, String trackId, int scoreCount,
+	public record Result(UUID id, String title, String nominationType, String trackId, String department, int scoreCount,
 			BigDecimal averageScore, Integer rank, int voteCount) {
+	}
+
+	public record ScorerResult(UUID scorerId, String scorerName, List<Integer> scores, BigDecimal weightedTotal,
+			String comment) {
+	}
+
+	public record ResultDetails(List<AwardDefinition.Criterion> criteria, List<ScorerResult> evaluations) {
 	}
 
 	private static final String CANDIDATES = """
@@ -209,10 +216,7 @@ public class AwardEvaluations {
 	}
 
 	public List<Result> results(UUID user, String slug) {
-		var event = access.event(user, slug);
-		var member = access.member(event.id(), user);
-		if (!event.canManage() && (member == null || !(member.scorer() || member.eventAdmin())))
-			throw forbidden();
+		var event = resultsEvent(user, slug);
 		return db.query(
 				"""
 						WITH scores AS (
@@ -221,21 +225,48 @@ public class AwardEvaluations {
 						), ballots AS (
 							SELECT nomination_id, count(*) AS vote_count FROM award_votes WHERE event_id=? GROUP BY nomination_id
 						), candidates AS (
-							SELECT n.id, n.title, n.nomination_type, n.track_id, s.score_count, s.average_score, b.vote_count,
+							SELECT n.id, n.title, n.nomination_type, n.track_id, n.department, s.score_count, s.average_score, b.vote_count,
 								CASE WHEN ?='combined' THEN '' ELSE n.nomination_type END AS type_pool
 							FROM award_nominations n LEFT JOIN scores s ON s.nomination_id=n.id
 							LEFT JOIN ballots b ON b.nomination_id=n.id WHERE n.event_id=? AND n.status='approved'
 						)
-						SELECT id,title,nomination_type,track_id,score_count,average_score,vote_count,
+						SELECT id,title,nomination_type,track_id,department,score_count,average_score,vote_count,
 							CASE WHEN average_score IS NOT NULL THEN rank() OVER (
 							  PARTITION BY type_pool,track_id ORDER BY average_score DESC NULLS LAST) END AS place
 						FROM candidates ORDER BY type_pool,track_id,place NULLS LAST,title,id
 						""",
 				(rs, i) -> new Result(rs.getObject("id", UUID.class), rs.getString("title"),
-						rs.getString("nomination_type"), rs.getString("track_id"), rs.getInt("score_count"),
+						rs.getString("nomination_type"), rs.getString("track_id"), rs.getString("department"), rs.getInt("score_count"),
 						rs.getBigDecimal("average_score"), rs.getObject("place") == null ? null : rs.getInt("place"),
 						rs.getInt("vote_count")),
 				event.id(), event.id(), event.definition().poolMode(), event.id());
+	}
+
+	@Transactional(readOnly = true)
+	public ResultDetails resultDetails(UUID user, String slug, UUID nomination) {
+		var event = resultsEvent(user, slug);
+		var candidate = db.query("""
+				SELECT id,title,nomination_type,track_id,department,false AS voted
+				FROM award_nominations WHERE event_id=? AND id=? AND status='approved'
+				""", (rs, i) -> candidate(rs), event.id(), nomination).stream().findFirst()
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+		var evaluations = db.query("""
+				SELECT e.scorer_id,p.name,e.scores,e.weighted_total,e.comment
+				FROM award_evaluations e JOIN profiles p ON p.id=e.scorer_id
+				WHERE e.event_id=? AND e.nomination_id=?
+				ORDER BY p.name,e.scorer_id
+				""", (rs, i) -> new ScorerResult(rs.getObject("scorer_id", UUID.class), rs.getString("name"),
+				List.of((Integer[]) rs.getArray("scores").getArray()), rs.getBigDecimal("weighted_total"), rs.getString("comment")),
+				event.id(), nomination);
+		return new ResultDetails(rubric(event.definition(), candidate), evaluations);
+	}
+
+	private AwardDirectory.Event resultsEvent(UUID user, String slug) {
+		var event = access.event(user, slug);
+		var member = access.member(event.id(), user);
+		if (!event.canManage() && (member == null || !(member.scorer() || member.eventAdmin())))
+			throw forbidden();
+		return event;
 	}
 
 	private static ResponseStatusException forbidden() {

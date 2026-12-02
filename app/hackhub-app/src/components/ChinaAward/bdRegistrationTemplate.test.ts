@@ -53,7 +53,9 @@ describe('BD registration template', () => {
 
   it('seeds the common BD rubric once for the entire activity', () => {
     const template = createBdRegistrationTemplate()
-    expect(template.criteria).toEqual(DIGITAL_PIONEER_RUBRIC.map(({ name, weight }) => ({ label: name, weight })))
+    expect(template.criteria).toEqual(DIGITAL_PIONEER_RUBRIC.map(({ name, nameZh, weight, description }) => ({
+      label: name, labelZh: nameZh, weight, description: { en: description, zh: expect.any(String) },
+    })))
     expect(template).not.toHaveProperty('criteriaByType')
   })
 

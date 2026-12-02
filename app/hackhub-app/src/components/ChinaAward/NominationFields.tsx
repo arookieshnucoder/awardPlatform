@@ -9,11 +9,11 @@ interface FormEditor {
   title: string
   trackId: string
   answers: Answers
-  fileNames: Record<string, string>
   changeTitle: (value: string) => void
   changeTrack: (value: string) => void
   changeAnswer: (key: string, value: string) => void
   upload: (field: AwardField, file: File) => void
+  filePreview: (field: AwardField, id: string) => ReactNode
   memberPicker: (field: AwardField) => ReactNode
 }
 
@@ -52,8 +52,10 @@ export function NominationFields({ definition, kind, locale, editor }: {
               if (file) editor?.upload(field, file)
             }} />
         </label>
-        {editor && value && <p>{editor.fileNames[value] ?? field.label} <button type="button" className="textlink"
-          onClick={() => editor.changeAnswer(field.key, '')}>{zh ? '移除' : 'Remove'}</button></p>}
+        {editor && value && <>
+          {editor.filePreview(field, value)}
+          <button type="button" className="textlink" onClick={() => editor.changeAnswer(field.key, '')}>{zh ? '移除' : 'Remove'}</button>
+        </>}
       </div>
       return <label className="field" key={field.key}>{label}
         {field.type === 'select' ? <select required={field.required} value={editor ? value : undefined}

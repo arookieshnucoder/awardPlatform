@@ -21,7 +21,8 @@ export function legacyRubricGroups(definition: Pick<AwardDefinition, 'nomination
   for (const kind of entryKinds(definition.nominationType)) {
     for (const track of definition.tracks) {
       const criteria = definition.criteriaByType?.[kind]?.[track.id] ?? []
-      const key = JSON.stringify(criteria.map(({ label, weight }) => [label, weight]))
+      const key = JSON.stringify(criteria.map(({ label, weight, labelZh, description }) =>
+        [label, weight, labelZh ?? '', description?.en ?? '', description?.zh ?? '']))
       const group = groups.get(key)
       if (group) group.sources.push({ kind, track })
       else groups.set(key, { criteria, sources: [{ kind, track }] })
@@ -54,7 +55,16 @@ export function prepareRules(input: RegistrationRules, locale: Locale, previousT
   if (missing) error('tracks', 'Enter an English or Chinese description for ' + missing.name.en + '.',
     '请为「' + (missing.name.zh || missing.name.en) + '」填写中文或英文赛道简介。')
 
-  const criteria = (input.criteria ?? []).map(row => ({ ...row, label: row.label.trim() }))
+  const criteria = (input.criteria ?? []).map(({ label, weight, labelZh, description }) => {
+    const name = label.trim()
+    if (labelZh == null && description == null) return { label: name, weight }
+    const chinese = labelZh?.trim()
+    const en = description?.en.trim()
+    const zh = description?.zh?.trim()
+    if (!chinese || !en || !zh) return error('scoring', 'Enter the criterion name and explanation in English and Chinese.',
+      '请填写指标的中英文名称与解释。')
+    return { label: name, weight, labelZh: chinese, description: { en, zh } }
+  })
   if (criteria.length && (criteria.some(row => !row.label || !Number.isInteger(row.weight) || row.weight < 1 || row.weight > 100) ||
       criteria.reduce((total, row) => total + row.weight, 0) !== 100)) {
     error('scoring', 'Name every criterion and set weights totalling 100%.', '请填写评分指标名称，权重合计须为 100%。')

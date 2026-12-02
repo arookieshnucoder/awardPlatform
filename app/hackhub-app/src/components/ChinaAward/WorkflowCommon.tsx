@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { ApiError } from '../../lib/apiClient'
 import type { Locale } from '../../services/awardDirectoryService'
 import { awardWorkflow, workflowKey, type EventNomination } from '../../services/configuredAwardWorkflow'
+import { PdfAttachmentPreview } from '../PdfAttachmentPreview'
 import { useStageNotice, type WorkflowProps } from './workflowStage'
 
 export function Failure({ error, retry, locale }: { error: Error | null; retry?: () => void; locale: Locale }) {
@@ -12,19 +13,37 @@ export function Failure({ error, retry, locale }: { error: Error | null; retry?:
   </div>
 }
 
-function FileLink({ id, name, event, userId, locale }: WorkflowProps & { id: string; name: string }) {
-  const [requested, setRequested] = useState(false)
+export function UploadedNominationFile({ id, name, image, autoPreview, event, userId, locale }: WorkflowProps & {
+  id: string; name: string; image: boolean; autoPreview?: boolean
+}) {
+  const [open, setOpen] = useState(!!autoPreview && image)
+  const zh = locale === 'zh'
+  const pdf = !image && /\.pdf$/i.test(name)
+  const preview = image || pdf
   const file = useQuery({ queryKey: [...workflowKey(userId, event.slug), 'file', id],
-    queryFn: () => awardWorkflow.fileUrl(event.slug, id), enabled: requested, retry: false, staleTime: 0, gcTime: 0 })
-  return <>{file.data && !file.error && requested
-    ? <><a className="textlink" href={file.data.url} target="_blank" rel="noreferrer">{name} ↗</a>
-      {' '}<button type="button" className="quiet" disabled={file.isFetching} onClick={() => void file.refetch()}>{locale === 'zh' ? '更新链接' : 'Refresh link'}</button></>
-    : <button className="textlink" type="button" disabled={file.isFetching} onClick={() => setRequested(true)}>
-      {file.isFetching ? '…' : (locale === 'zh' ? '获取附件链接' : 'Get attachment link')} · {name}</button>}
-    <Failure error={file.error} locale={locale} retry={() => void file.refetch()} /></>
+    queryFn: () => awardWorkflow.fileUrl(event.slug, id), enabled: open, retry: false, staleTime: 0, gcTime: 0,
+    refetchInterval: open ? 4 * 60 * 1000 : false })
+  return <div className="workflow-attachment">
+    <span>{name}</span>{' '}
+    <button className="textlink" type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      {open ? (zh ? '收起附件' : 'Hide attachment')
+        : preview ? (zh ? '预览附件' : 'Preview attachment') : (zh ? '打开附件' : 'Open attachment')}
+    </button>
+    {open && <>
+      {file.isPending && <span role="status">{zh ? '正在加载…' : 'Loading…'}</span>}
+      <Failure error={file.error} locale={locale} retry={() => void file.refetch()} />
+      {file.data && !file.error && <>
+        {' '}<a className="textlink" href={file.data.url} download={name}>{zh ? '下载' : 'Download'} {name}</a>
+        {image && <img className="workflow-file-image" src={file.data.url} alt={name} />}
+        {pdf && <PdfAttachmentPreview title={zh ? `PDF 预览：${name}` : `PDF preview: ${name}`} url={file.data.url} />}
+      </>}
+    </>}
+  </div>
 }
 
-export function Materials({ row, ...props }: WorkflowProps & { row: Pick<EventNomination, 'nominationType' | 'answers' | 'memberNames' | 'fileNames'> }) {
+export function Materials({ row, autoPreview, ...props }: WorkflowProps & {
+  row: Pick<EventNomination, 'nominationType' | 'answers' | 'memberNames' | 'fileNames'>; autoPreview?: boolean
+}) {
   const fields = props.event.definition.forms[row.nominationType] ?? []
   return <dl className="workflow-answers">{fields.map(field => {
     const value = row.answers[field.key]
@@ -32,7 +51,8 @@ export function Materials({ row, ...props }: WorkflowProps & { row: Pick<EventNo
     return <div key={field.key}><dt>{field.label}</dt><dd>{Array.isArray(value)
       ? value.map(id => row.memberNames?.[id] ?? id).join(', ')
       : field.type === 'attachment' || field.type === 'image'
-        ? <FileLink {...props} id={value} name={row.fileNames?.[value] ?? field.label} />
+        ? <UploadedNominationFile key={value} {...props} id={value} name={row.fileNames?.[value] ?? field.label}
+          image={field.type === 'image'} autoPreview={autoPreview} />
         : value}</dd></div>
   })}</dl>
 }

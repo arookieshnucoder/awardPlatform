@@ -182,10 +182,7 @@ export function AwardEditor({ event: initialEvent, locale, userId }: { event?: A
       target.closest(`[data-registration-section="${save.error.section}"]`)) save.reset()
   }
 
-  return <dialog ref={dialog} className="creator" aria-labelledby="create-title" onCancel={(e) => {
-    e.preventDefault()
-    if (!save.isPending) navigate(organizedPath)
-  }}>
+  return <dialog ref={dialog} className="creator" aria-labelledby="create-title" onCancel={e => e.preventDefault()}>
     <div className="modal-main">
       <h2 id="create-title">{event ? (zh ? '编辑活动草稿' : 'Edit event draft') : (zh ? '创建活动' : 'Create an event')}</h2>
       <p className="modal-intro">{zh ? '保存后可预览并继续编辑。发布前请设置本届提名时间。' : 'Save a draft to preview and edit it. Set this event’s nomination dates before publishing.'}</p>
@@ -249,8 +246,11 @@ export function AwardEditor({ event: initialEvent, locale, userId }: { event?: A
         <details name="award-registration-section" data-registration-section="roster" className="registration-section">
           <summary>{zh ? '员工与 HoD 名单' : 'Employee and HoD roster'}</summary>
           <p id="roster-hint">{zh
-            ? '使用 BD 员工名单格式导入本届可提名、可投票的员工及其审批 HoD。'
-            : 'Use the BD employee list format to import eligible nominators, voters and their approving HoDs for this event.'}</p>
+            ? '下载模板，按首个工作表中的列填写员工姓名、部门、登录邮箱和审批 HoD，再上传。'
+            : 'Download the template and fill in the employee name, department, sign-in email and approving HoD on the first sheet before uploading.'}</p>
+          <a className="textlink" href="/templates/award-employee-roster.xlsx" download>
+            {zh ? '下载员工与 HoD 名单模板（.xlsx）' : 'Download the employee and HoD roster template (.xlsx)'}
+          </a>
           {event && <p>{zh ? '选择新文件将替换本届之前导入的名单，手工设置的成员保留。'
             : 'A new workbook replaces this event’s previous import. Members assigned manually are retained.'}</p>}
           <label className="field">{zh ? '员工名单（.xlsx，选填，最多 5 MiB）' : 'Employee roster (.xlsx, optional, up to 5 MiB)'}

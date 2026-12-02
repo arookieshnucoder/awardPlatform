@@ -43,6 +43,10 @@ export function createBdRegistrationTemplate(): RegistrationRules {
       team: { scope: 'track', limit: 5, allowWithdrawal: true },
       individual: { scope: 'event', limit: 5, allowWithdrawal: true },
     },
-    criteria: DIGITAL_PIONEER_RUBRIC.map(({ name, weight }) => ({ label: name, weight })),
+    criteria: DIGITAL_PIONEER_RUBRIC.map(({ key, name, nameZh, weight, description }) => ({
+      label: name, labelZh: nameZh, weight,
+      description: { en: description, zh: key === 'behavior' ? '被提名人的实际行动在多大程度上体现了所选奖项的评选标准。'
+        : '成果的影响范围、佐证及持续性。' },
+    })),
   }
 }

@@ -65,4 +65,10 @@ public class AwardEvaluationController {
 	public List<AwardEvaluations.Result> results(@AuthenticationPrincipal UUID user, @PathVariable String slug) {
 		return judging.results(user, slug);
 	}
+
+	@GetMapping("/results/{id}")
+	public AwardEvaluations.ResultDetails resultDetails(@AuthenticationPrincipal UUID user, @PathVariable String slug,
+			@PathVariable UUID id) {
+		return judging.resultDetails(user, slug, id);
+	}
 }

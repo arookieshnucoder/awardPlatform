@@ -6,7 +6,7 @@ import { validatePersonalPhoto } from '../../services/storageService'
 import { useAuthStore } from '../../store/authStore'
 import { entryKinds, kindLabel } from './registrationRules'
 import { NominationFields } from './NominationFields'
-import { Failure, Materials } from './WorkflowCommon'
+import { Failure, Materials, UploadedNominationFile } from './WorkflowCommon'
 import { type WorkflowProps, nominationTitleField, typeTrack, useStageWindow } from './workflowStage'
 
 function MemberPicker({ value, names, update, field, event, userId, locale }: WorkflowProps & {
@@ -123,10 +123,15 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
   return <form className="workflow-form" onSubmit={submit}>
     {!window.open && <p role="status">{window.reason}</p>}
     {!review ? <fieldset disabled={!window.open || send.isPending || upload.isPending}>
-      {hasDraft && <button type="button" className="textlink" onClick={() => draft(false)}>{zh ? '恢复草稿' : 'Restore draft'}</button>}
+      {hasDraft && <div className="workflow-draft" role="group" aria-label={zh ? '本地草稿' : 'Local draft'}>
+        <strong>{zh ? '此浏览器中有已保存的提名草稿' : 'A saved nomination draft is available in this browser'}</strong>
+        <button type="button" className="secondary" onClick={() => draft(false)}>{zh ? '恢复草稿' : 'Restore draft'}</button>
+      </div>}
       <NominationFields definition={event.definition} kind={kind} locale={locale} editor={{
         ...form, changeTitle: title => setForm({ ...form, title }), changeTrack: trackId => setForm({ ...form, trackId }),
         changeAnswer: setAnswer, upload: (field, selected) => upload.mutate({ field, selected }),
+        filePreview: (field, id) => <UploadedNominationFile key={id} {...props} id={id} name={form.fileNames[id] ?? field.label} autoPreview
+          image={field.type === 'image'} />,
         memberPicker: field => {
           const ids = form.answers[field.key]
           return <MemberPicker {...props} field={field} value={Array.isArray(ids) ? ids : []} names={form.memberNames}
@@ -134,7 +139,7 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
         },
       }} />
     </fieldset> : <section className="workflow-card"><h3>{title}</h3><p>{typeTrack(event, kind, form.trackId, locale)}</p>
-      <Materials {...props} row={{ nominationType: kind, answers: form.answers, fileNames: form.fileNames, memberNames: form.memberNames }} /></section>}
+      <Materials {...props} autoPreview row={{ nominationType: kind, answers: form.answers, fileNames: form.fileNames, memberNames: form.memberNames }} /></section>}
     {problem && <p role="alert" className="form-error">{problem}</p>}
     <Failure error={upload.error ?? send.error} locale={locale} />
     {(upload.isPending || message) && <p role="status">{upload.isPending ? (zh ? '正在上传…' : 'Uploading…') : message}</p>}

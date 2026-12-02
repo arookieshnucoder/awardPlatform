@@ -15,6 +15,10 @@ export interface EventNomination extends NominationInput {
 export interface Candidate { id: string; title: string; nominationType: EntryKind; trackId: string; department: string; voted: boolean }
 export interface Evaluation { candidate: Candidate; criteria: ScoreCriterion[]; scores: number[] | null; comment: string | null; weightedTotal: number | null }
 export interface Ranking extends Omit<Candidate, 'voted'> { scoreCount: number; averageScore: number | null; rank: number | null; voteCount: number }
+export interface RankingDetails {
+  criteria: ScoreCriterion[]
+  evaluations: { scorerId: string; scorerName: string; scores: number[]; weightedTotal: number; comment: string }[]
+}
 
 const base = (slug: string) => '/api/v1/award-events/' + encodeURIComponent(slug)
 const nomination = (slug: string, id: string) => base(slug) + '/nominations/' + encodeURIComponent(id)
@@ -50,4 +54,5 @@ export const awardWorkflow = {
   evaluate: (slug: string, id: string, scores: number[], comment: string) =>
     api.put(base(slug) + '/evaluations/' + encodeURIComponent(id), { scores, comment }),
   results: (slug: string) => api.get<Ranking[]>(base(slug) + '/results'),
+  resultDetails: (slug: string, id: string) => api.get<RankingDetails>(base(slug) + '/results/' + encodeURIComponent(id)),
 }

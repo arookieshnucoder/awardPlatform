@@ -106,6 +106,19 @@ class AwardEvaluationsIT extends PostgresIntegrationTest {
 		rejects(HttpStatus.FORBIDDEN, () -> judging.vote(owner, event.slug(), approved, true));
 		rejects(HttpStatus.FORBIDDEN, () -> judging.score(owner, event.slug(), approved, List.of(8), ""));
 		rejects(HttpStatus.FORBIDDEN, () -> judging.results(voter, event.slug()));
+		rejects(HttpStatus.FORBIDDEN, () -> judging.resultDetails(voter, event.slug(), approved));
+		rejects(HttpStatus.NOT_FOUND, () -> judging.resultDetails(scorer, event.slug(), pending));
+		rejects(HttpStatus.NOT_FOUND, () -> judging.resultDetails(scorer, event.slug(), cross));
+		judging.score(scorer, event.slug(), approved, List.of(8), "Evidence verified");
+		var details = judging.resultDetails(scorer, event.slug(), approved);
+		assertThat(details.criteria()).containsExactly(new AwardDefinition.Criterion("Impact", 100));
+		assertThat(details.evaluations()).singleElement().satisfies(rating -> {
+			assertThat(rating.scorerId()).isEqualTo(scorer);
+			assertThat(rating.scorerName()).isNotBlank();
+			assertThat(rating.scores()).containsExactly(8);
+			assertThat(rating.weightedTotal()).isEqualByComparingTo("8.00");
+			assertThat(rating.comment()).isEqualTo("Evidence verified");
+		});
 		var closed = event(owner, true, SCOPED);
 		grant(closed.id(), voter, true, true);
 		var old = nomination(closed.id(), "team", "impact", "approved", "BD/X");
