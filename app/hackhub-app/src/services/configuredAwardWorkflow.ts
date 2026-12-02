@@ -1,4 +1,5 @@
 import { api } from '../lib/apiClient'
+import type { NominationAnswer } from '../lib/nominationFormatting'
 import type { EntryKind, ScoreCriterion } from './awardDirectoryService'
 
 export interface WorkflowAccess {
@@ -7,8 +8,9 @@ export interface WorkflowAccess {
 }
 export interface EventMember { profileId: string; name: string; department?: string }
 export type Answers = Record<string, string | string[]>
+export type NominationFormats = Record<string, NominationAnswer>
 export type NominationStatus = 'pending' | 'approved' | 'rejected'
-export interface NominationInput { nominationType: EntryKind; trackId: string; title: string; answers: Answers }
+export interface NominationInput { nominationType: EntryKind; trackId: string; title: string; answers: Answers; formats?: NominationFormats }
 export interface EventNomination extends NominationInput {
   id: string; submitterId: string; submitterName: string; department: string; hodId: string | null;
   status: NominationStatus; revision: number; createdAt: string; updatedAt: string;

@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import type { AwardDefinition, AwardField, EntryKind, Locale } from '../../services/awardDirectoryService'
-import type { Answers } from '../../services/configuredAwardWorkflow'
+import type { Answers, NominationFormats } from '../../services/configuredAwardWorkflow'
+import type { NominationAnswer } from '../../lib/nominationFormatting'
+import { NominationAnswerEditor } from '../DigitalPioneer/NominationAnswer'
 import { PHOTO_ACCEPT } from '../../services/storageService'
 import { text } from './awardPresentation'
 import { nominationTitleField } from './workflowStage'
@@ -9,9 +11,12 @@ interface FormEditor {
   title: string
   trackId: string
   answers: Answers
+  formats: NominationFormats
+  disabled: boolean
   changeTitle: (value: string) => void
   changeTrack: (value: string) => void
   changeAnswer: (key: string, value: string) => void
+  changeRichAnswer: (key: string, value: string, format?: NominationAnswer) => void
   upload: (field: AwardField, file: File) => void
   filePreview: (field: AwardField, id: string) => ReactNode
   memberPicker: (field: AwardField) => ReactNode
@@ -37,6 +42,15 @@ export function NominationFields({ definition, kind, locale, editor }: {
       const answer = editor?.answers[field.key]
       const value = typeof answer === 'string' ? answer : ''
       const label = field.label + (field.required ? ' *' : '')
+      const format = editor?.formats[field.key]
+      const maxWords = field.maxWords && <small>{zh ? '最多 ' + field.maxWords + ' 词' : 'Up to ' + field.maxWords + ' words'}</small>
+      if (field.type === 'richText' && editor) return <div key={field.key} className="field workflow-rich-field">
+        <NominationAnswerEditor label={field.label} value={value} format={Array.isArray(format) ? format : undefined}
+          required={field.required} disabled={editor.disabled}
+          placeholder={zh ? '输入文本，点击上方按钮设置格式' : 'Enter text and use the toolbar to format it'}
+          onChange={(text, format) => editor.changeRichAnswer(field.key, text, format)} />
+        {maxWords}
+      </div>
       if (field.type === 'members') {
         if (editor) return <div key={field.key}>{editor.memberPicker(field)}</div>
         return <label className="field" key={field.key}>{label}
@@ -67,7 +81,7 @@ export function NominationFields({ definition, kind, locale, editor }: {
             onChange={e => editor?.changeAnswer(field.key, e.target.value)} />
             : <input required={field.required} readOnly={!editor} value={value} maxLength={projectName?.key === field.key ? 200 : undefined}
               onChange={e => editor?.changeAnswer(field.key, e.target.value)} />}
-        {field.maxWords && <small>{zh ? '最多 ' + field.maxWords + ' 词' : 'Up to ' + field.maxWords + ' words'}</small>}
+        {maxWords}
       </label>
     })}
   </>

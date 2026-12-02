@@ -933,13 +933,6 @@
 .dp-detail-modal :is(.mantine-Title-root, .mantine-Modal-title) { font-family: var(--app-font-body); font-size: 1.125rem; font-weight: 700; line-height: 1.5; }
 .dp-nomination-review .dp-nomination-review-notice { color: var(--mantine-color-blue-9) !important; font-weight: 700; }
 
-.dp-nomination-answer,
-.dp-answer-editor {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.55;
-}
-.dp-nomination-answer { margin-top: 0.4rem; }
 .dp-nomination-flow .dp-answer-editor {
   position: relative;
   height: auto;
@@ -949,36 +942,7 @@
   overflow: auto;
   resize: vertical;
 }
-.dp-answer-editor[data-empty='true']::before {
-  content: attr(data-placeholder);
-  color: #b7bfcc;
-  font-size: 0.75rem;
-  pointer-events: none;
-  position: absolute;
-}
-.dp-answer-editor[aria-invalid='true'] { outline: 1px solid var(--mantine-color-red-6); }
-.dp-answer-editor[aria-disabled='true'] { opacity: 0.65; }
-.dp-answer-toolbar { margin-block: 0.25rem; }
 .dp-answer-toolbar button { color: #f5f8ff; }
-:is(.dp-answer-editor, .dp-nomination-answer) :is(ul, ol) {
-  padding-inline-start: 1.65em;
-  margin-block: 0.25em;
-}
-:is(.dp-answer-editor, .dp-nomination-answer) ul { list-style: disc; }
-:is(.dp-answer-editor, .dp-nomination-answer) ol { list-style: decimal; }
-.dp-answer-table-scroll { overflow-x: auto; }
-:is(.dp-answer-editor, .dp-nomination-answer) table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-block: 0.35em;
-}
-:is(.dp-answer-editor, .dp-nomination-answer) td {
-  min-width: 4.5em;
-  border: 1px solid currentColor;
-  padding: 0.25em 0.45em;
-  vertical-align: top;
-}
-.dp-answer-table-scroll td .dp-nomination-answer { margin: 0; }
 
 /* The portal uses Mantine's global styles. Keep the background rule more
    specific than Mantine's default so the CSS load order cannot change it. */

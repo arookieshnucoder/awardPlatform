@@ -4,12 +4,13 @@ import { useDebouncedValue } from '@mantine/hooks'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AwardField, EntryKind } from '../../services/awardDirectoryService'
-import { awardWorkflow, workflowKey, type Answers, type EventNomination, type NominationInput } from '../../services/configuredAwardWorkflow'
+import { awardWorkflow, workflowKey, type Answers, type EventNomination, type NominationFormats, type NominationInput } from '../../services/configuredAwardWorkflow'
+import type { NominationAnswer } from '../../lib/nominationFormatting'
 import { validatePersonalPhoto } from '../../services/storageService'
 import { useAuthStore } from '../../store/authStore'
 import { entryKinds, kindLabel } from './registrationRules'
 import { NominationFields } from './NominationFields'
-import { Failure, Materials, UploadedNominationFile } from './WorkflowCommon'
+import { Failure, Materials, UploadedNominationFile, WorkflowDialog } from './WorkflowCommon'
 import { type WorkflowProps, nominationTitleField, typeTrack, useStageWindow } from './workflowStage'
 import { overviewPath } from './awardPresentation'
 
@@ -88,7 +89,10 @@ function MemberPicker({ value, names, update, field, event, userId, locale }: Wo
   </fieldset>
 }
 
-interface FormState { title: string; trackId: string; answers: Answers; memberNames: Record<string, string>; fileNames: Record<string, string> }
+interface FormState {
+  title: string; trackId: string; answers: Answers; formats: NominationFormats
+  memberNames: Record<string, string>; fileNames: Record<string, string>
+}
 type Props = WorkflowProps & { original?: EventNomination; done: () => void }
 
 export function ConfiguredNominationForm(props: Props) {
@@ -126,7 +130,8 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
   const employeeName = useAuthStore(state => state.user?.name ?? '')
   const [form, setForm] = useState<FormState>(() => ({
     title: original?.title ?? (kind === 'individual' ? employeeName : ''), trackId: original?.trackId ?? event.definition.tracks[0]?.id ?? '',
-    answers: original?.answers ?? {}, memberNames: original?.memberNames ?? {}, fileNames: original?.fileNames ?? {},
+    answers: original?.answers ?? {}, formats: original?.formats ?? {},
+    memberNames: original?.memberNames ?? {}, fileNames: original?.fileNames ?? {},
   }))
   const draftKey = JSON.stringify(['award-nomination', userId, event.id, event.version, kind, original?.id, original?.revision])
   const [hasDraft, setHasDraft] = useState(() => { try { return !!localStorage.getItem(draftKey) } catch { return false } })
@@ -138,23 +143,37 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
   const projectName = nominationTitleField(fields)
   const title = (projectName ? String(form.answers[projectName.key] ?? '') : form.title).trim()
   const setAnswer = (key: string, value: string | string[]) => setForm(old => ({ ...old, answers: { ...old.answers, [key]: value } }))
+  const setRichAnswer = (key: string, value: string, format?: NominationAnswer) => setForm(old => {
+    const formats = { ...old.formats }
+    if (format) formats[key] = format
+    else delete formats[key]
+    return { ...old, answers: { ...old.answers, [key]: value }, formats }
+  })
   const upload = useMutation({ mutationFn: async ({ field, selected }: { field: AwardField; selected: File }) => {
     if (!selected.size || selected.size > 10 * 1024 * 1024) throw new Error(zh ? '文件须非空且不超过 10 MiB。' : 'Choose a nonempty file up to 10 MiB.')
     if (field.type === 'image') { const error = validatePersonalPhoto(selected); if (error) throw new Error(error) }
     return awardWorkflow.file(event.slug, kind, field.key, selected, original?.id)
   }, onSuccess: (file, { field }) => setForm(old => ({ ...old, answers: { ...old.answers, [field.key]: file.id }, fileNames: { ...old.fileNames, [file.id]: file.name } })) })
   const send = useMutation({ mutationFn: async () => {
+    const formats = Object.fromEntries(fields.flatMap(field => {
+      const answer = form.answers[field.key]
+      const format = form.formats[field.key]
+      return field.type === 'richText' && typeof answer === 'string' && answer.trim() && Array.isArray(format)
+        ? [[field.key, format] as const] : []
+    }))
     const data: NominationInput = { nominationType: kind, trackId: form.trackId, title,
-      answers: Object.fromEntries(Object.entries(form.answers).filter(([, v]) => v.length > 0)) }
+      answers: Object.fromEntries(Object.entries(form.answers).filter(([, value]) => value.length > 0)),
+      ...(Object.keys(formats).length ? { formats } : {}) }
     return original ? awardWorkflow.resubmit(event.slug, original.id, original.revision, data) : awardWorkflow.submit(event.slug, data)
   }, onSuccess: () => {
     try { localStorage.removeItem(draftKey) } catch { /* Submission is already recorded. */ }
     void cache.invalidateQueries({ queryKey: workflowKey(userId, event.slug) })
     done()
   } })
-  const submit = (e: FormEvent) => {
+  const blocked = !window.open || send.isPending || upload.isPending
+  const preview = (e: FormEvent) => {
     e.preventDefault()
-    if (!window.open || send.isPending || upload.isPending) return
+    if (blocked || review) return
     for (const field of fields) {
       const value = form.answers[field.key]
       if (field.required && !(Array.isArray(value) ? value.length : value?.trim())) {
@@ -166,8 +185,12 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
     }
     if (!title || !form.trackId) { setProblem(zh ? '请填写提名名称并选择赛道。' : 'Enter a nomination title and choose a track.'); return }
     setProblem('')
-    if (review) send.mutate()
-    else setReview(true)
+    setReview(true)
+  }
+  const closeReview = () => {
+    if (send.isPending) return
+    send.reset()
+    setReview(false)
   }
   const draft = (save: boolean) => {
     setProblem('')
@@ -178,22 +201,24 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
         if (!raw) throw new Error()
         const stored: FormState = JSON.parse(raw)
         if (typeof stored.title !== 'string' || !event.definition.tracks.some(t => t.id === stored.trackId) || !stored.answers || !stored.fileNames || !stored.memberNames ||
-          !Object.values(stored.answers).every(v => typeof v === 'string' || Array.isArray(v) && v.every(s => typeof s === 'string'))) throw new Error()
-        setForm(stored)
+            !Object.values(stored.answers).every(v => typeof v === 'string' || Array.isArray(v) && v.every(s => typeof s === 'string')) ||
+            !Object.values(stored.formats ?? {}).every(Array.isArray)) throw new Error()
+        setForm({ ...stored, formats: stored.formats ?? {} })
       }
       setMessage(save ? (zh ? '草稿已保存在此浏览器。' : 'Draft saved in this browser.') : (zh ? '已恢复草稿。' : 'Draft restored.'))
     } catch { setProblem(zh ? '无法访问此浏览器中的草稿。' : 'Could not access the draft in this browser.') }
   }
-  return <form className="workflow-form" onSubmit={submit}>
+  return <form className="workflow-form" onSubmit={preview}>
     {!window.open && <p role="status">{window.reason}</p>}
-    {!review ? <fieldset disabled={!window.open || send.isPending || upload.isPending}>
+    <fieldset disabled={blocked || review}>
       {hasDraft && <div className="workflow-draft" role="group" aria-label={zh ? '本地草稿' : 'Local draft'}>
         <strong>{zh ? '此浏览器中有已保存的提名草稿' : 'A saved nomination draft is available in this browser'}</strong>
         <button type="button" className="secondary" onClick={() => draft(false)}>{zh ? '恢复草稿' : 'Restore draft'}</button>
       </div>}
       <NominationFields definition={event.definition} kind={kind} locale={locale} editor={{
+        disabled: blocked || review,
         ...form, changeTitle: title => setForm({ ...form, title }), changeTrack: trackId => setForm({ ...form, trackId }),
-        changeAnswer: setAnswer, upload: (field, selected) => upload.mutate({ field, selected }),
+        changeAnswer: setAnswer, changeRichAnswer: setRichAnswer, upload: (field, selected) => upload.mutate({ field, selected }),
         filePreview: (field, id) => <UploadedNominationFile key={id} {...props} id={id} name={form.fileNames[id] ?? field.label} autoPreview
           image={field.type === 'image'} />,
         memberPicker: field => {
@@ -202,15 +227,25 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
             update={(members, names) => setForm({ ...form, answers: { ...form.answers, [field.key]: members }, memberNames: names })} />
         },
       }} />
-    </fieldset> : <section className="workflow-card"><h3>{title}</h3><p>{typeTrack(event, kind, form.trackId, locale)}</p>
-      <Materials {...props} autoPreview row={{ nominationType: kind, answers: form.answers, fileNames: form.fileNames, memberNames: form.memberNames }} /></section>}
+    </fieldset>
     {problem && <p role="alert" className="form-error">{problem}</p>}
-    <Failure error={upload.error ?? send.error} locale={locale} />
+    <Failure error={upload.error} locale={locale} />
     {(upload.isPending || message) && <p role="status">{upload.isPending ? (zh ? '正在上传…' : 'Uploading…') : message}</p>}
     <div className="workflow-actions">
-      {!review && <button type="button" className="textlink" disabled={upload.isPending || !window.open} onClick={() => draft(true)}>{zh ? '保存草稿' : 'Save draft'}</button>}
-      {review && <button type="button" className="textlink" disabled={send.isPending} onClick={() => setReview(false)}>{zh ? '返回修改' : 'Back to edit'}</button>}
-      <button className="secondary" disabled={!window.open || send.isPending || upload.isPending}>{review ? (zh ? '确认提交' : 'Confirm and submit') : (zh ? '预览提名' : 'Review nomination')}</button>
+      <button type="button" className="textlink" disabled={blocked || review} onClick={() => draft(true)}>{zh ? '保存草稿' : 'Save draft'}</button>
+      <button type="submit" className="secondary" disabled={blocked || review}>{zh ? '预览提名' : 'Review nomination'}</button>
     </div>
+    <WorkflowDialog title={review ? (zh ? '预览提名' : 'Nomination preview') : undefined}
+      locale={locale} busy={send.isPending} onClose={closeReview}>
+      <h3>{title}</h3><p>{typeTrack(event, kind, form.trackId, locale)}</p>
+      <Materials {...props} autoPreview row={{ nominationType: kind, ...form }} />
+      <Failure error={send.error} locale={locale} />
+      <div className="workflow-actions">
+        <button type="button" className="textlink" disabled={send.isPending} onClick={closeReview}>{zh ? '返回修改' : 'Back to edit'}</button>
+        <button type="button" className="secondary" disabled={blocked} onClick={() => { if (!blocked) send.mutate() }}>
+          {send.isPending ? (zh ? '正在提交…' : 'Submitting…') : (zh ? '确认提交' : 'Confirm and submit')}
+        </button>
+      </div>
+    </WorkflowDialog>
   </form>
 }

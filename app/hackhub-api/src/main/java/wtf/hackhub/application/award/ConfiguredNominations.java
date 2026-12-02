@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import wtf.hackhub.application.idea.NominationFormatting;
 import wtf.hackhub.application.storage.StoragePort;
 
 import java.io.IOException;
@@ -35,6 +36,7 @@ public class ConfiguredNominations {
 			FROM award_nominations n
 			""";
 	private static final Pattern WORD = Pattern.compile("(?U)\\S+");
+	private static final String FORMATS_KEY = "_formats";
 	private static final long MAX_FILE_BYTES = 10L * 1024 * 1024;
 	private static final Set<String> IMAGES = Set.of("image/jpeg", "image/png", "image/webp");
 	private static final Set<String> TEAM_DOCUMENTS = Set.of("application/pdf", "text/plain", "text/markdown", "application/zip");
@@ -55,7 +57,11 @@ public class ConfiguredNominations {
 	}
 
 	public record Submission(@NotNull @jakarta.validation.constraints.Pattern(regexp = "team|individual") String nominationType, @NotBlank @Size(max = 64) String trackId,
-			@NotBlank @Size(max = 200) String title, @NotNull ObjectNode answers, @Positive Integer revision) {}
+			@NotBlank @Size(max = 200) String title, @NotNull ObjectNode answers, @Positive Integer revision, ObjectNode formats) {
+		public Submission(String nominationType, String trackId, String title, ObjectNode answers, Integer revision) {
+			this(nominationType, trackId, title, answers, revision, null);
+		}
+	}
 
 	public record Decision(@Positive int revision,
 			@jakarta.validation.constraints.Pattern(regexp = "approved|rejected") @NotNull String decision,
@@ -64,22 +70,28 @@ public class ConfiguredNominations {
 	public record Nomination(UUID id, String nominationType, String trackId, String title, String department,
 			UUID submitterId, String submitterName, UUID hodId, String status, int revision, JsonNode answers,
 			JsonNode memberNames, JsonNode fileNames, JsonNode history, OffsetDateTime createdAt, OffsetDateTime updatedAt,
-			@JsonInclude(JsonInclude.Include.NON_NULL) Boolean canDecide) {
+			@JsonInclude(JsonInclude.Include.NON_NULL) Boolean canDecide,
+			@JsonInclude(JsonInclude.Include.NON_NULL) JsonNode formats) {
 		private Nomination candidateView(ObjectMapper json) {
 			return new Nomination(id, nominationType, trackId, title, department, submitterId, submitterName,
-					null, status, revision, answers, memberNames, fileNames, json.createArrayNode(), createdAt, updatedAt, null);
+					null, status, revision, answers, memberNames, fileNames, json.createArrayNode(), createdAt, updatedAt, null, formats);
 		}
 
 		private Nomination withDecisionPermission(boolean allowed) {
 			return new Nomination(id, nominationType, trackId, title, department, submitterId, submitterName,
-					hodId, status, revision, answers, memberNames, fileNames, history, createdAt, updatedAt, allowed);
+					hodId, status, revision, answers, memberNames, fileNames, history, createdAt, updatedAt, allowed, formats);
 		}
 	}
 	public record Uploaded(UUID id, String name) {}
 	public record SubmissionSlot(String nominationType, boolean deleted) {}
 	public record ManagedNomination(UUID id, String title, String nominationType, String trackId, String submitterName,
 			String status, boolean deleted, String deleteBy) {}
-	private record Evidence(ObjectNode answers, ObjectNode members, ObjectNode files) {}
+	private record Evidence(ObjectNode answers, ObjectNode members, ObjectNode files, ObjectNode formats) {
+		ObjectNode storedAnswers() {
+			if (formats.isEmpty()) return answers;
+			return answers.deepCopy().set(FORMATS_KEY, formats);
+		}
+	}
 	private record FileInfo(UUID id, UUID owner, String type, String key, String name, String objectKey) {}
 
 	public List<Nomination> mine(UUID user, String slug) {
@@ -173,7 +185,7 @@ public class ConfiguredNominations {
 				VALUES(?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?::jsonb,'pending',1)
 				ON CONFLICT(event_id,submitter_id,nomination_type) WHERE NOT deleted DO NOTHING
 				""", event.id(), id, event.version(), user, member.name(), member.department(), assignment.profileHead(), assignment.workbookHead(),
-				input.nominationType(), input.trackId(), input.title().strip(), evidence.answers().toString(),
+				input.nominationType(), input.trackId(), input.title().strip(), evidence.storedAnswers().toString(),
 				evidence.members().toString(), evidence.files().toString());
 		if (added == 0) {
 			var existing = db.query(ROWS + " WHERE n.event_id=? AND n.submitter_id=? AND n.nomination_type=? AND NOT n.deleted",
@@ -204,7 +216,7 @@ public class ConfiguredNominations {
 				UPDATE award_nominations SET track_id=?,title=?,answers=?::jsonb,member_names=?::jsonb,file_names=?::jsonb,
 				  config_version=?,hod_id=?,roster_hod_id=?,submitter_name=?,department=?,revision=revision+1,status='pending',updated_at=now()
 				WHERE event_id=? AND id=?
-				""", input.trackId(), input.title().strip(), evidence.answers().toString(), evidence.members().toString(),
+				""", input.trackId(), input.title().strip(), evidence.storedAnswers().toString(), evidence.members().toString(),
 				evidence.files().toString(), event.version(), assignment.profileHead(), assignment.workbookHead(), member.name(), member.department(), event.id(), id);
 		recordSubmission(event.id(), id, user);
 		return load(event.id(), id);
@@ -245,7 +257,8 @@ public class ConfiguredNominations {
 
 	private boolean sameSubmission(Nomination n, Submission input, Evidence evidence) {
 		return n.title().equals(input.title().strip()) && n.trackId().equals(input.trackId())
-				&& n.answers().equals(evidence.answers());
+				&& n.answers().equals(evidence.answers())
+				&& Objects.equals(n.formats(), evidence.formats().isEmpty() ? null : evidence.formats());
 	}
 
 	private record Assignment(AwardWorkflowAccess.Member employee, AwardWorkflowAccess.Member head) {
@@ -288,7 +301,8 @@ public class ConfiguredNominations {
 			throw bad("Choose a track from this event.");
 		var answers = input.answers();
 		var validKeys = new HashSet<String>();
-		var evidence = new Evidence(json.createObjectNode(), json.createObjectNode(), json.createObjectNode());
+		var formats = input.formats();
+		var evidence = new Evidence(json.createObjectNode(), json.createObjectNode(), json.createObjectNode(), json.createObjectNode());
 		for (var field : fields) {
 			validKeys.add(field.key());
 			var value = answers.path(field.key());
@@ -331,10 +345,18 @@ public class ConfiguredNominations {
 				default -> throw bad("Unsupported field type.");
 			}
 			evidence.answers().put(field.key(), answer);
+			if (formats != null && formats.has(field.key()) && field.type().equals("richText")) {
+				var format = formats.get(field.key());
+				if (!NominationFormatting.plainText(format).equals(answer))
+					throw bad("The text and formatting do not match for " + field.label());
+				evidence.formats().set(field.key(), format);
+			}
 		}
 		answers.fieldNames().forEachRemaining(key -> {
 			if (!validKeys.contains(key)) throw bad("Unknown field for this form: " + key);
 		});
+		if (formats != null && formats.size() != evidence.formats().size())
+			throw bad("Formatting is allowed only for completed long-text fields.");
 		return evidence;
 	}
 
@@ -419,11 +441,14 @@ public class ConfiguredNominations {
 
 	private Nomination row(ResultSet rs, int index) throws SQLException {
 		try {
+			var answers = (ObjectNode) json.readTree(rs.getString("answers"));
+			var formats = answers.remove(FORMATS_KEY);
 			return new Nomination(rs.getObject("id", UUID.class), rs.getString("nomination_type"), rs.getString("track_id"),
 					rs.getString("title"), rs.getString("department"), rs.getObject("submitter_id", UUID.class),
 					rs.getString("submitter_name"), rs.getObject("reviewer_key", UUID.class), rs.getString("status"), rs.getInt("revision"),
-					json.readTree(rs.getString("answers")), json.readTree(rs.getString("member_names")), json.readTree(rs.getString("file_names")),
-					json.readTree(rs.getString("history")), rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class), null);
+					answers, json.readTree(rs.getString("member_names")), json.readTree(rs.getString("file_names")),
+					json.readTree(rs.getString("history")), rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class),
+					null, formats);
 		} catch (JsonProcessingException e) { throw new SQLException("Invalid stored nomination.", e); }
 	}
 

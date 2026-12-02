@@ -5,6 +5,7 @@ import { ApiError } from '../../lib/apiClient'
 import type { Locale } from '../../services/awardDirectoryService'
 import { awardWorkflow, workflowKey, type EventNomination } from '../../services/configuredAwardWorkflow'
 import { PdfAttachmentPreview } from '../PdfAttachmentPreview'
+import { NominationAnswerBody } from '../DigitalPioneer/NominationAnswer'
 import { useStageNotice, type WorkflowProps } from './workflowStage'
 
 export function Failure({ error, retry, locale }: { error: Error | null; retry?: () => void; locale: Locale }) {
@@ -14,11 +15,12 @@ export function Failure({ error, retry, locale }: { error: Error | null; retry?:
   </div>
 }
 
-export function WorkflowDialog({ title, locale, onClose, children, size = 'min(56rem, calc(100vw - 2rem))' }: {
-  title?: string; locale: Locale; onClose: () => void; children: ReactNode; size?: ModalProps['size'];
+export function WorkflowDialog({ title, locale, onClose, children, busy = false, size = 'min(56rem, calc(100vw - 2rem))' }: {
+  title?: string; locale: Locale; onClose: () => void; children: ReactNode; size?: ModalProps['size']; busy?: boolean;
 }) {
   return <Modal opened={title !== undefined} onClose={onClose} title={title} centered withinPortal={false}
     size={size} classNames={{ inner: 'candidate-dialog-inner', content: 'candidate-dialog' }}
+    closeOnClickOutside={!busy} closeOnEscape={!busy} withCloseButton={!busy}
     closeButtonProps={{ 'aria-label': locale === 'zh' ? '关闭详情' : 'Close details' }}>{children}</Modal>
 }
 
@@ -51,18 +53,21 @@ export function UploadedNominationFile({ id, name, image, autoPreview, event, us
 }
 
 export function Materials({ row, autoPreview, showEmpty, ...props }: WorkflowProps & {
-  row: Pick<EventNomination, 'nominationType' | 'answers' | 'memberNames' | 'fileNames'>; autoPreview?: boolean; showEmpty?: boolean
+  row: Pick<EventNomination, 'nominationType' | 'answers' | 'memberNames' | 'fileNames' | 'formats'>; autoPreview?: boolean; showEmpty?: boolean
 }) {
   const fields = props.event.definition.forms[row.nominationType] ?? []
   return <dl className="workflow-answers">{fields.map(field => {
     const value = row.answers[field.key]
+    const format = row.formats?.[field.key]
     if (!value || !value.length) return showEmpty ? <div key={field.key}><dt>{field.label}</dt><dd>—</dd></div> : null
     return <div key={field.key}><dt>{field.label}</dt><dd>{Array.isArray(value)
       ? value.map(id => row.memberNames?.[id] ?? id).join(', ')
       : field.type === 'attachment' || field.type === 'image'
         ? <UploadedNominationFile key={value} {...props} id={value} name={row.fileNames?.[value] ?? field.label}
           image={field.type === 'image'} autoPreview={autoPreview} />
-        : value}</dd></div>
+        : field.type === 'richText' && Array.isArray(format)
+          ? <NominationAnswerBody text={value} format={format} />
+          : value}</dd></div>
   })}</dl>
 }
 

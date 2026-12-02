@@ -88,15 +88,48 @@ it('previews member and uploaded file names, then submits the scoped track and I
   expect(await screen.findByTitle('PDF preview: evidence.pdf')).toHaveAttribute('src', '/signed-evidence')
   expect(screen.getByRole('link', { name: 'Download evidence.pdf' })).toHaveAttribute('download', 'evidence.pdf')
   click('Review nomination')
-  expect(screen.getByText('Core member')).toBeVisible()
-  click('Preview attachment')
-  expect(await screen.findByTitle('PDF preview: evidence.pdf')).toBeVisible()
+  const preview = within(await screen.findByRole('dialog', { name: 'Nomination preview' }))
+  expect(preview.getByText('Core member')).toBeVisible()
+  fireEvent.click(preview.getByRole('button', { name: 'Preview attachment' }))
+  expect(await preview.findByTitle('PDF preview: evidence.pdf')).toBeVisible()
   expect(api.submit).not.toHaveBeenCalled()
-  click('Confirm and submit')
+  fireEvent.click(preview.getByRole('button', { name: 'Confirm and submit' }))
   expect(await screen.findByRole('heading', { name: 'Submitted nominations' })).toBeVisible()
   expect(api.submit).toHaveBeenCalledWith('quality-award', {
     title: 'New prototype', nominationType: 'team', trackId: 'quality', answers: { project_name: 'New prototype', members: ['p-2'], file: 'f-2' },
   })
+})
+
+it('preserves long-text formatting when saving a draft, previewing, returning to edit, and submitting', async () => {
+  const richEvent = { ...event, definition: { ...event.definition, forms: { team: [...event.definition.forms.team!,
+    { key: 'summary', type: 'richText' as const, label: 'Achievement summary', required: true }] } } }
+  api.submit.mockResolvedValue(nomination)
+  let view = open('nominate', richEvent)
+  fireEvent.change(await screen.findByLabelText('Project name *'), { target: { value: 'New prototype' } })
+  const editor = screen.getByRole('textbox', { name: /Achievement summary/ })
+  editor.innerHTML = '<div><strong>Measured</strong> impact</div>'
+  fireEvent.input(editor)
+  click('Save draft')
+  view.unmount()
+  view = open('nominate', richEvent)
+  fireEvent.click(await screen.findByRole('button', { name: 'Restore draft' }))
+  expect(screen.getByRole('textbox', { name: /Achievement summary/ }).querySelector('strong')).toHaveTextContent('Measured')
+  click('Review nomination')
+  let dialog = await screen.findByRole('dialog', { name: 'Nomination preview' })
+  expect(dialog.querySelector('strong')).toHaveTextContent('Measured')
+  expect(api.submit).not.toHaveBeenCalled()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Back to edit' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(screen.getByRole('textbox', { name: /Achievement summary/ }).querySelector('strong')).toHaveTextContent('Measured')
+  click('Review nomination')
+  dialog = await screen.findByRole('dialog', { name: 'Nomination preview' })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm and submit' }))
+  await waitFor(() => expect(api.submit).toHaveBeenCalledExactlyOnceWith(event.slug, {
+    title: 'New prototype', nominationType: 'team', trackId: 'quality',
+    answers: { project_name: 'New prototype', summary: 'Measured impact' },
+    formats: { summary: [{ runs: [{ text: 'Measured', bold: true }, { text: ' impact' }] }] },
+  }))
+  view.unmount()
 })
 
 it('waits for Chinese input composition before searching an event roster with a full-width @', async () => {
@@ -124,7 +157,8 @@ it('shows uploaded images immediately in the nomination form and its submission 
   fireEvent.change(screen.getByLabelText('Photo *'), { target: { files: [new File(['test'], 'team.jpg', { type: 'image/jpeg' })] } })
   expect(await screen.findByRole('img', { name: 'team.jpg' })).toHaveAttribute('src', '/signed-photo')
   click('Review nomination')
-  expect(await screen.findByRole('img', { name: 'team.jpg' })).toHaveAttribute('src', '/signed-photo')
+  const preview = within(await screen.findByRole('dialog', { name: 'Nomination preview' }))
+  expect(await preview.findByRole('img', { name: 'team.jpg' })).toHaveAttribute('src', '/signed-photo')
   expect(api.fileUrl).toHaveBeenCalledWith(event.slug, 'photo-id')
   expect(api.submit).not.toHaveBeenCalled()
 })

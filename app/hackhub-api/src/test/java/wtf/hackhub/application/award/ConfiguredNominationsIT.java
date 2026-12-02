@@ -87,6 +87,25 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 	}
 
 	@Test
+	void formattedLongTextRoundTripsAndParticipatesInIdempotentSubmission() throws Exception {
+		var formats = (ObjectNode) json.readTree("""
+				{"summary":[{"runs":[{"text":"Project","bold":true},{"text":" summary"}]}]}
+				""");
+		var input = new Submission("team", "customer", "Team project", answers(), null, formats);
+		var sent = nominations.submit(author, slug, input);
+		assertThat(sent.answers()).isEqualTo(answers());
+		assertThat(nominations.approvals(hod, slug).getFirst().formats()).isEqualTo(formats);
+		assertThat(nominations.submit(author, slug, input).id()).isEqualTo(sent.id());
+		error(HttpStatus.CONFLICT, () -> nominations.submit(author, slug, team(answers(), null)));
+		error(HttpStatus.BAD_REQUEST, () -> nominations.submit(author, slug,
+				new Submission("team", "customer", "Team project", answers().put("summary", "Different text"), null, formats)));
+		var misplaced = json.createObjectNode();
+		misplaced.set("choice", formats.get("summary"));
+		error(HttpStatus.BAD_REQUEST, () -> nominations.submit(author, slug,
+				new Submission("team", "customer", "Team project", answers().put("choice", "Choice A"), null, misplaced)));
+	}
+
+	@Test
 	void softDeletionRetainsTheOriginalSubmissionAndReleasesItsTypeSlot() {
 		var submitted = nominations.submit(author, slug, team(answers(), null));
 		nominations.softDelete(owner, slug, submitted.id());
