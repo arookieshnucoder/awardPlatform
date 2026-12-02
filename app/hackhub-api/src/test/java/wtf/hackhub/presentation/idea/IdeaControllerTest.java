@@ -75,7 +75,7 @@ class IdeaControllerTest {
 		when(voteIdeaUseCase.execute(IDEA_ID, USER_ID))
 				.thenThrow(new VoteIdeaUseCase.ParticipantNotEligibleException(USER_ID));
 		doThrow(new VoteIdeaUseCase.ParticipantNotEligibleException(USER_ID)).when(voteIdeaUseCase)
-				.submit(List.of(IDEA_ID), USER_ID);
+				.submit(null, List.of(IDEA_ID), USER_ID);
 		mvc.perform(post("/api/v1/ideas/" + IDEA_ID + "/votes").with(MockAuthHelper.asParticipant(USER_ID)))
 				.andExpect(status().isForbidden()).andExpect(jsonPath("$.type").value("/errors/not-voting-participant"))
 				.andExpect(jsonPath("$.detail").value("Only folks from the BD department can vote."));
@@ -90,7 +90,21 @@ class IdeaControllerTest {
 	void clear_votes_uses_authenticated_user_only() throws Exception {
 		mvc.perform(delete("/api/v1/me/votes").param("userId", UUID.randomUUID().toString())
 				.with(MockAuthHelper.asParticipant(USER_ID))).andExpect(status().isNoContent());
-		verify(voteIdeaUseCase).clearAll(USER_ID);
+		verify(voteIdeaUseCase).clearAll(null, USER_ID);
+	}
+
+	@Test
+	void explicit_award_reaches_batch_and_withdrawal_endpoints() throws Exception {
+		mvc.perform(post("/api/v1/me/votes").with(MockAuthHelper.asParticipant(USER_ID))
+				.contentType(MediaType.APPLICATION_JSON).content("{\"hackathonId\":\"" + HACKATHON_ID
+						+ "\",\"ideaIds\":[\"" + IDEA_ID + "\"]}")).andExpect(status().isNoContent());
+		verify(voteIdeaUseCase).submit(HACKATHON_ID, List.of(IDEA_ID), USER_ID);
+		mvc.perform(delete("/api/v1/me/votes/" + IDEA_ID).param("hackathonId", HACKATHON_ID.toString())
+				.with(MockAuthHelper.asParticipant(USER_ID))).andExpect(status().isNoContent());
+		verify(voteIdeaUseCase).deleteRecord(HACKATHON_ID, IDEA_ID, USER_ID);
+		mvc.perform(delete("/api/v1/me/votes").param("hackathonId", HACKATHON_ID.toString())
+				.with(MockAuthHelper.asParticipant(USER_ID))).andExpect(status().isNoContent());
+		verify(voteIdeaUseCase).clearAll(HACKATHON_ID, USER_ID);
 	}
 
 	@Test
@@ -244,7 +258,7 @@ class IdeaControllerTest {
 			"false, 'The three Individual categories share a limit of 5 votes. To change your selection, you can withdraw an Individual vote in any category first.'"})
 	void vote_rule_violation_returns_409_with_detail(boolean teamVote, String detail) throws Exception {
 		doThrow(new VoteIdeaUseCase.VoteLimitExceededException(5, teamVote)).when(voteIdeaUseCase)
-				.submit(List.of(IDEA_ID), USER_ID);
+				.submit(null, List.of(IDEA_ID), USER_ID);
 		mvc.perform(post("/api/v1/me/votes").with(MockAuthHelper.asParticipant(USER_ID))
 				.contentType(MediaType.APPLICATION_JSON).content("{\"ideaIds\":[\"" + IDEA_ID + "\"]}"))
 				.andExpect(status().isConflict()).andExpect(jsonPath("$.title").value("Voting Rule Conflict"))

@@ -4,6 +4,14 @@ export type HackathonVisibility = 'public' | 'private'
 export type HackathonJoinPolicy = 'invite_only' | 'self_register'
 export type JudgingMode = 'panel' | 'community' | 'blended'
 
+export interface AwardVotingRules {
+  digitalPioneer: boolean
+  teamPerCategory: number
+  individualScope: 'award' | 'category'
+  individualLimit: number
+  departmentLimit: number | null
+}
+
 export interface Hackathon {
   id: string
   title: string
@@ -27,6 +35,7 @@ export interface Hackathon {
   joinPolicy: HackathonJoinPolicy
   judgingMode: JudgingMode
   panelWeight: number
+  votingRules?: AwardVotingRules
 }
 
 export interface PageResponse<T> {

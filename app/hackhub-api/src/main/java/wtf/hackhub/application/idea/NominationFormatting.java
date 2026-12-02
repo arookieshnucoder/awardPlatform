@@ -10,7 +10,7 @@ import java.util.Set;
  * Validates the optional structured formatting stored with a nomination.
  * 校验提名富文本 JSON 并生成与其一致的纯文本回答。
  */
-final class NominationFormatting {
+public final class NominationFormatting {
 	private static final Set<String> LINE_FIELDS = Set.of("runs", "list");
 	private static final Set<String> MARKS = Set.of("bold", "italic", "underline");
 	private static final int[] INDIVIDUAL_LENGTHS = {1200, 2400, 2000};
@@ -68,20 +68,22 @@ final class NominationFormatting {
 	private static List<String> readAnswers(JsonNode answers) {
 		if (!answers.isArray() || answers.size() != 3) throw invalidFormatting();
 		var result = new ArrayList<String>();
-		for (var answer : answers) {
-			if (!answer.isArray() || answer.isEmpty() || answer.size() > 4000) throw invalidFormatting();
-			var text = new StringBuilder();
-			var counter = new AnswerSize();
-			for (int index = 0; index < answer.size(); index++) {
-				var block = answer.get(index);
-				if (index > 0) text.append('\n');
-				if (block.has("table")) appendTable(block, text, counter);
-				else appendLine(block, text, counter);
-				if (text.length() > 32_000) throw invalidFormatting();
-			}
-			result.add(text.toString().strip());
-		}
+		for (var answer : answers) result.add(plainText(answer));
 		return result;
+	}
+
+	public static String plainText(JsonNode answer) {
+		if (!answer.isArray() || answer.isEmpty() || answer.size() > 4000) throw invalidFormatting();
+		var text = new StringBuilder();
+		var counter = new AnswerSize();
+		for (int index = 0; index < answer.size(); index++) {
+			var block = answer.get(index);
+			if (index > 0) text.append('\n');
+			if (block.has("table")) appendTable(block, text, counter);
+			else appendLine(block, text, counter);
+			if (text.length() > 32_000) throw invalidFormatting();
+		}
+		return text.toString().strip();
 	}
 
 	private static final class AnswerSize {

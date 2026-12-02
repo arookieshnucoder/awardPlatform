@@ -3,6 +3,7 @@ import { Alert, Button, Group, Stack, Text } from '@mantine/core'
 import { IconExternalLink } from '@tabler/icons-react'
 import type { ProjectAttachment } from '../../services/ideaService'
 import { StorageService } from '../../services/storageService'
+import { PdfAttachmentPreview } from '../PdfAttachmentPreview'
 
 export function NominationEvidence({ attachment }: { attachment: ProjectAttachment }) {
   const [url, setUrl] = useState<string | null>(null)
@@ -45,9 +46,7 @@ export function NominationEvidence({ attachment }: { attachment: ProjectAttachme
       loading={!url} variant="light" c="white" rightSection={<IconExternalLink size={15} />}>
       {attachment.name || 'Review attachment'}
     </Button>
-      {url && isDocument && isPdf && <iframe
-        title={`PDF preview: ${attachment.name || 'Attachment'}`} src={url}
-        style={{ display: 'block', position: 'static', width: '100%', maxWidth: '100%', height: 560, border: '1px solid #adb5bd', borderRadius: 8 }} />}
+      {url && isDocument && isPdf && <PdfAttachmentPreview title={`PDF preview: ${attachment.name || 'Attachment'}`} url={url} />}
     </Stack>
   ))}
   </Stack>

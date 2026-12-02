@@ -252,7 +252,7 @@ public class IdeaController {
 	@PostMapping("/api/v1/me/votes")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void submitVotes(@Valid @RequestBody SubmitVotesRequest req, @AuthenticationPrincipal UUID userId) {
-		voteIdeaUseCase.submit(req.ideaIds(), userId);
+		voteIdeaUseCase.submit(req.hackathonId(), req.ideaIds(), userId);
 		req.ideaIds().stream().distinct().forEach(this::publishVote);
 	}
 
@@ -270,9 +270,10 @@ public class IdeaController {
 	/**
 	 * 员工显式提交投票的请求体。
 	 *
+	 * @param hackathonId 本次投票所属的活动 ID，旧客户端可由提名推断
 	 * @param ideaIds 本次选中的提名 ID，必须至少有一项
 	 */
-	public record SubmitVotesRequest(
+	public record SubmitVotesRequest(UUID hackathonId,
 			@jakarta.validation.constraints.NotEmpty List<@jakarta.validation.constraints.NotNull UUID> ideaIds) {
 	}
 
@@ -285,21 +286,23 @@ public class IdeaController {
 	@Operation(summary = "Delete one voting record belonging to the signed-in user")
 	@DeleteMapping("/api/v1/me/votes/{ideaId}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	public void deleteVoteRecord(@PathVariable UUID ideaId, @AuthenticationPrincipal UUID userId) {
-		voteIdeaUseCase.deleteRecord(ideaId, userId);
+	public void deleteVoteRecord(@PathVariable UUID ideaId, @RequestParam(required = false) UUID hackathonId,
+			@AuthenticationPrincipal UUID userId) {
+		voteIdeaUseCase.deleteRecord(hackathonId, ideaId, userId);
 		publishVote(ideaId);
 	}
 
 	/**
-	 * 清空当前登录用户的投票记录。
+	 * 清空当前登录用户在指定活动的投票记录。
 	 *
+	 * @param hackathonId 活动 ID，用户有多个活动的选票时必须明确指定
 	 * @param userId 当前用户的账号 ID
 	 */
-	@Operation(summary = "Clear all votes belonging to the signed-in user")
+	@Operation(summary = "Clear the signed-in user's ballot for one award")
 	@DeleteMapping("/api/v1/me/votes")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	public void clearMyVotes(@AuthenticationPrincipal UUID userId) {
-		voteIdeaUseCase.clearAll(userId);
+	public void clearMyVotes(@RequestParam(required = false) UUID hackathonId, @AuthenticationPrincipal UUID userId) {
+		voteIdeaUseCase.clearAll(hackathonId, userId);
 	}
 
 	/**

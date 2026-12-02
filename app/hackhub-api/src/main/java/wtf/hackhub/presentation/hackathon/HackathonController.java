@@ -13,6 +13,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.security.access.prepost.PreAuthorize;
 import wtf.hackhub.application.hackathon.*;
+import wtf.hackhub.application.idea.LegacyVotingRules;
 import wtf.hackhub.application.judging.UpdateHackathonJudgingConfigUseCase;
 import wtf.hackhub.domain.Hackathon;
 
@@ -33,17 +34,19 @@ public class HackathonController {
 	private final JoinHackathonUseCase joinHackathonUseCase;
 	private final GetLeaderboardUseCase getLeaderboardUseCase;
 	private final UpdateHackathonJudgingConfigUseCase updateJudgingConfigUseCase;
+	private final LegacyVotingRules votingRules;
 
 	public HackathonController(CreateHackathonUseCase createHackathonUseCase, GetHackathonsUseCase getHackathonsUseCase,
 			UpdateHackathonUseCase updateHackathonUseCase, JoinHackathonUseCase joinHackathonUseCase,
 			GetLeaderboardUseCase getLeaderboardUseCase,
-			UpdateHackathonJudgingConfigUseCase updateJudgingConfigUseCase) {
+			UpdateHackathonJudgingConfigUseCase updateJudgingConfigUseCase, LegacyVotingRules votingRules) {
 		this.createHackathonUseCase = createHackathonUseCase;
 		this.getHackathonsUseCase = getHackathonsUseCase;
 		this.updateHackathonUseCase = updateHackathonUseCase;
 		this.joinHackathonUseCase = joinHackathonUseCase;
 		this.getLeaderboardUseCase = getLeaderboardUseCase;
 		this.updateJudgingConfigUseCase = updateJudgingConfigUseCase;
+		this.votingRules = votingRules;
 	}
 
 	@Operation(summary = "List hackathons. Admin receives all; everyone else receives platform-wide and own-org hackathons.")
@@ -53,15 +56,21 @@ public class HackathonController {
 			org.springframework.security.core.Authentication authentication) {
 		boolean isAdmin = authentication != null
 				&& authentication.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+		Page<Hackathon> page;
 		if (isAdmin) {
 			if (status != null) {
 				Hackathon.Status s = Hackathon.Status.valueOf(status.toUpperCase());
-				return getHackathonsUseCase.listByStatus(s, pageable).map(HackathonResponse::from);
-			}
-			return getHackathonsUseCase.listAll(pageable).map(HackathonResponse::from);
+				page = getHackathonsUseCase.listByStatus(s, pageable);
+			} else page = getHackathonsUseCase.listAll(pageable);
+		} else {
+			page = getHackathonsUseCase.listForUser((UUID) authentication.getPrincipal(), pageable);
 		}
-		UUID userId = (UUID) authentication.getPrincipal();
-		return getHackathonsUseCase.listForUser(userId, pageable).map(HackathonResponse::from);
+		var binding = votingRules.current();
+		return page.map(h -> HackathonResponse.from(h, binding.forAward(h.getId())));
+	}
+
+	private HackathonResponse response(Hackathon hackathon) {
+		return HackathonResponse.from(hackathon, votingRules.current().forAward(hackathon.getId()));
 	}
 
 	@Operation(summary = "Get a hackathon by ID")
@@ -70,7 +79,7 @@ public class HackathonController {
 	@GetMapping("/{id}")
 	@PreAuthorize("@hackathonSecurity.canView(#id, authentication)")
 	public HackathonResponse getById(@PathVariable UUID id) {
-		return HackathonResponse.from(getHackathonsUseCase.getById(id));
+		return response(getHackathonsUseCase.getById(id));
 	}
 
 	@Operation(summary = "Create a new hackathon")
@@ -86,7 +95,7 @@ public class HackathonController {
 		Hackathon h = createHackathonUseCase.execute(new CreateHackathonUseCase.Command(req.title(), req.description(),
 				req.startDate(), req.endDate(), req.maxTeamSize(), req.allowedParticipants(), userId,
 				req.organizationId(), req.tags(), req.prizes()));
-		return HackathonResponse.from(h);
+		return response(h);
 	}
 
 	@Operation(summary = "Update a hackathon's details")
@@ -101,7 +110,7 @@ public class HackathonController {
 		Hackathon h = updateHackathonUseCase.execute(new UpdateHackathonUseCase.Command(id, req.title(),
 				req.description(), req.startDate(), req.endDate(), req.maxTeamSize(), req.allowedParticipants(),
 				req.rules(), req.bannerUrl(), req.prizes(), req.tags()));
-		return HackathonResponse.from(h);
+		return response(h);
 	}
 
 	@Operation(summary = "Transition a hackathon to a new status")
@@ -114,7 +123,7 @@ public class HackathonController {
 	@PatchMapping("/{id}/status")
 	public HackathonResponse transitionStatus(@PathVariable UUID id, @RequestBody StatusTransitionRequest req) {
 		Hackathon h = updateHackathonUseCase.transitionStatus(id, Hackathon.Status.valueOf(req.status().toUpperCase()));
-		return HackathonResponse.from(h);
+		return response(h);
 	}
 
 	@Operation(summary = "Get leaderboard for a hackathon — ideas ranked by weighted score")
@@ -138,7 +147,7 @@ public class HackathonController {
 				req.joinPolicy() != null ? Hackathon.JoinPolicy.valueOf(req.joinPolicy().toUpperCase()) : null,
 				req.judgingMode() != null ? Hackathon.JudgingMode.valueOf(req.judgingMode().toUpperCase()) : null,
 				req.panelWeight());
-		return HackathonResponse.from(h);
+		return response(h);
 	}
 
 	@Operation(summary = "Join a hackathon using its registration key")
@@ -147,7 +156,7 @@ public class HackathonController {
 			@ApiResponse(responseCode = "401", description = "Not authenticated")})
 	@PostMapping("/join")
 	public HackathonResponse join(@RequestBody JoinRequest req) {
-		return HackathonResponse.from(joinHackathonUseCase.execute(req.registrationKey()));
+		return response(joinHackathonUseCase.execute(req.registrationKey()));
 	}
 
 	@Operation(summary = "Delete an award campaign and its associated records")
@@ -164,13 +173,13 @@ public class HackathonController {
 			String registrationKey, String status, int maxTeamSize, int allowedParticipants, int currentParticipants,
 			UUID createdBy, UUID organizationId, String bannerUrl, String rules, List<String> prizes, List<String> tags,
 			String visibility, String joinPolicy, String judgingMode, int panelWeight, Instant createdAt,
-			Instant updatedAt) {
-		static HackathonResponse from(Hackathon h) {
+			Instant updatedAt, LegacyVotingRules.Rules votingRules) {
+		static HackathonResponse from(Hackathon h, LegacyVotingRules.Rules votingRules) {
 			return new HackathonResponse(h.getId(), h.getTitle(), h.getDescription(), h.getStartDate(), h.getEndDate(),
 					h.getRegistrationKey(), h.getStatus().toDbValue(), h.getMaxTeamSize(), h.getAllowedParticipants(),
 					h.getCurrentParticipants(), h.getCreatedBy(), h.getOrganizationId(), h.getBannerUrl(), h.getRules(),
 					h.getPrizes(), h.getTags(), h.getVisibility().toDbValue(), h.getJoinPolicy().toDbValue(),
-					h.getJudgingMode().toDbValue(), h.getPanelWeight(), h.getCreatedAt(), h.getUpdatedAt());
+					h.getJudgingMode().toDbValue(), h.getPanelWeight(), h.getCreatedAt(), h.getUpdatedAt(), votingRules);
 		}
 	}
 

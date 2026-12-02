@@ -31,6 +31,7 @@ vi.mock('./components/HackathonAccess', () => ({
 vi.mock('./pages/Login', () => ({ Login: () => <div>Employee SSO sign-in</div> }))
 vi.mock('./pages/LandingPage', () => ({ LandingPage: ({ children }: { children: ReactNode }) => children }))
 vi.mock('./pages/DigitalPioneerOverview', () => ({ DigitalPioneerOverview: () => <div>CN Award overview</div> }))
+vi.mock('./pages/ChinaAward', () => ({ default: () => <div>China Award directory</div> }))
 vi.mock('./contexts/RealtimeContext', () => ({ RealtimeProvider: ({ children }: { children: ReactNode }) => children }))
 vi.mock('./hooks/useAwardAccess', () => ({ useAwardAccess: () => ({ canReview: true, loading: false }) }))
 vi.mock('./hooks/useNominationEligibility', () => ({ useNominationEligibility: () => eligibility }))
@@ -126,9 +127,18 @@ it.each(['/', '/login'])('restores a recent visit to %s without displaying the s
   auth.initialized = true
   auth.loading = false
   rendered.rerender(view())
-  expect(await screen.findByText('CN Award overview')).toBeInTheDocument()
+  expect(await screen.findByText('China Award directory')).toBeInTheDocument()
   expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/$/)
   expect(screen.queryByText('Employee SSO sign-in')).not.toBeInTheDocument()
+})
+
+it.each(['/DigitalPioneerAward', '/#overview'])('keeps the existing BD overview reachable at %s', async (path) => {
+  auth.user = { id: 'employee-1', role: 'participant' }
+  auth.initialized = true
+  auth.loading = false
+  render(<MantineProvider env="test"><MemoryRouter initialEntries={[path]}><CurrentPath /><App /></MemoryRouter></MantineProvider>)
+  expect(await screen.findByText('CN Award overview')).toBeInTheDocument()
+  expect(screen.getByLabelText('Current path')).toHaveTextContent('/DigitalPioneerAward')
 })
 
 it('shows employee sign-in when the initial session check finds no valid session', async () => {

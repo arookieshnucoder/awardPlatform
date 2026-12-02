@@ -45,13 +45,9 @@ public interface IdeaVoteRepository extends JpaRepository<IdeaVote, UUID> {
 	 */
 	@Query("SELECT v.ideaId FROM IdeaVote v WHERE v.userId = :userId AND v.ideaId IN :ideaIds")
 	List<UUID> findVotedIdeaIds(UUID userId, List<UUID> ideaIds);
-	/**
-	 * 读取指定用户拥有的全部选票。
-	 *
-	 * @param userId 当前用户的账号 ID
-	 * @return 员工投票明细
-	 */
-	List<IdeaVote> findAllByUserId(UUID userId);
+
+	@Query(value = "SELECT DISTINCT i.hackathon_id FROM idea_votes v JOIN ideas i ON i.id=v.idea_id WHERE v.user_id=:userId LIMIT 2", nativeQuery = true)
+	List<UUID> findBallotCampaignIds(UUID userId);
 
 	/**
 	 * 查询用户在活动中的选票，供赛道配额计算使用。

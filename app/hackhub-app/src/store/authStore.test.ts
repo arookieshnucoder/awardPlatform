@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { tokenStore } from '../lib/tokenStore'
+import { browserAccountKey, setBrowserAccount, tokenStore } from '../lib/tokenStore'
 import { useAuthStore } from './authStore'
 
 // Mock the api client so no real HTTP happens
@@ -37,6 +37,7 @@ describe('authStore', () => {
     // Reset Zustand store state between tests
     useAuthStore.setState({ user: null, loading: false, initialized: false })
     tokenStore.clear()
+    localStorage.removeItem(browserAccountKey)
     vi.resetAllMocks()
   })
 
@@ -129,6 +130,18 @@ describe('authStore', () => {
 
     expect(useAuthStore.getState().user).toBeNull()
     window.removeEventListener('auth:session-expired', handler)
+  })
+
+  it.each(['storage', 'pageshow'])('clears the old account when %s detects an account switch', async (event) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ accessToken: 'alice-token', user: PROFILE })))
+    await useAuthStore.getState().initialize()
+    expect(useAuthStore.getState().user?.id).toBe(PROFILE.id)
+    setBrowserAccount('another-account')
+    window.dispatchEvent(event === 'storage'
+      ? new StorageEvent(event, { key: browserAccountKey, newValue: 'another-account' })
+      : Object.assign(new Event(event), { persisted: true }))
+    expect(useAuthStore.getState().user).toBeNull()
+    expect(tokenStore.hasToken()).toBe(false)
   })
 
   // ── refreshProfile ─────────────────────────────────────────────────────────

@@ -40,6 +40,11 @@ const committeeLoaders = {
   leaderboard: () => import('./pages/Leaderboard').then((module) => ({ default: module.Leaderboard })),
 }
 const AcceptInvitation = lazy(() => import('./pages/AcceptInvitation').then((module) => ({ default: module.AcceptInvitation })))
+let chinaAwardImport: Promise<{ default: ComponentType }> | undefined
+const loadChinaAward = () => chinaAwardImport ??= import('./pages/ChinaAward').catch((error: unknown) => {
+  chinaAwardImport = undefined
+  throw error
+})
 
 function DeferredPage({ load }: { load: () => Promise<{ default: ComponentType }> }) {
   const [Page, setPage] = useState<ComponentType>()
@@ -89,9 +94,17 @@ function BrowseVotingAccess({ children }: { children: ReactNode }) {
   </Container>
 }
 
+function CampaignProjectsRedirect() {
+  const { id } = useParams<{ id: string }>()
+  const query = new URLSearchParams(useLocation().search)
+  if (id) query.set('awardId', id)
+  return <Navigate to={'/projects?' + query} replace />
+}
+
 function App() {
   const location = useLocation()
   const { user, loading, initialized, initialize } = useAuthStore()
+  const chinaAwardRoute = (location.pathname === '/' && location.hash !== '#overview') || /^\/award-events(?:\/|$)/.test(location.pathname)
 
   // Initialize auth on app start
   useEffect(() => {
@@ -102,13 +115,14 @@ function App() {
 
   // Download route modules alongside session restoration and access checks.
   useEffect(() => {
+    if (chinaAwardRoute) void loadChinaAward().catch(() => { /* The route reports load failures when rendered. */ })
     if (/^\/(awards(?:\/[^/]+)?|committee|hackathons)$/.test(location.pathname)) {
       void loadAwardManagement().catch(() => { /* The lazy route handles import failures when rendered. */ })
     }
     if (/^\/(nominate|projects)\/?$/.test(location.pathname)) preloadProjectShowcase()
     const committee = /^\/hackathons\/[^/]+\/(judge|leaderboard)\/?$/.exec(location.pathname)?.[1] as keyof typeof committeeLoaders | undefined
     if (committee) void committeeLoaders[committee]().catch(() => { /* The route reports load failures. */ })
-  }, [location.pathname])
+  }, [location.pathname, chinaAwardRoute])
 
   // Keep the login form mounted while submitting so failed attempts retain their input.
   if (!initialized || (loading && location.pathname !== '/login')) {
@@ -132,8 +146,15 @@ function App() {
 
   if (location.pathname === '/login') return <Navigate to={loginDestination(location.search)} replace />
 
+  if (location.pathname === '/' && location.hash === '#overview') {
+    return <Navigate to="/DigitalPioneerAward#overview" replace />
+  }
+  if (chinaAwardRoute) {
+    return <DeferredPage load={loadChinaAward} />
+  }
+
   // Website sections share the original layout after authentication.
-  if (['/', '/overview', '/nominate', '/projects'].includes(location.pathname)) {
+  if (['/DigitalPioneerAward', '/overview', '/nominate', '/projects'].includes(location.pathname)) {
     return <RealtimeProvider><LandingPage>
       <Suspense fallback={<LoadingOverlay visible />}>
         {location.pathname === '/nominate' ? <ProjectShowcase nominationMode />
@@ -150,6 +171,7 @@ function App() {
       <LandingPage>
         <Suspense fallback={<LoadingOverlay visible />}>
           <Routes>
+            <Route path="/DigitalPioneerAward" element={<DigitalPioneerOverview />} />
             <Route path="/overview" element={<DigitalPioneerOverview />} />
             <Route path="/committee" element={<ReviewAccess><AwardManagement /></ReviewAccess>} />
             <Route path="/awards" element={<ReviewAccess><AwardManagement /></ReviewAccess>} />
@@ -158,12 +180,12 @@ function App() {
             <Route path="/hackathons/create" element={isParticipant ? <Navigate to="/" replace /> : <CreateHackathon />} />
             <Route path="/hackathons/:id" element={isParticipant ? <Navigate to="/" replace /> : <HackathonAccess><AwardManagement /></HackathonAccess>} />
             <Route path="/hackathons/:id/edit" element={isParticipant ? <Navigate to="/" replace /> : <HackathonAccess><HackathonEdit /></HackathonAccess>} />
-            <Route path="/hackathons/:id/teams" element={<Navigate to="/projects" replace />} />
-            <Route path="/organizations/:orgId/hackathons/:id/teams" element={<Navigate to="/projects" replace />} />
+            <Route path="/hackathons/:id/teams" element={<CampaignProjectsRedirect />} />
+            <Route path="/organizations/:orgId/hackathons/:id/teams" element={<CampaignProjectsRedirect />} />
             <Route path="/teams" element={<Navigate to="/projects" replace />} />
             <Route path="/teams/:id" element={<Navigate to="/projects" replace />} />
             <Route path="/ideas" element={<Navigate to="/projects" replace />} />
-            <Route path="/hackathons/:id/ideas" element={<Navigate to="/projects" replace />} />
+            <Route path="/hackathons/:id/ideas" element={<CampaignProjectsRedirect />} />
             <Route path="/projects" element={<BrowseVotingAccess><DeferredPage load={loadProjectShowcase} /></BrowseVotingAccess>} />
             <Route path="/nominate" element={<ProjectShowcase nominationMode />} />
             <Route path="/my-nominations" element={<NominationApprovals />} />

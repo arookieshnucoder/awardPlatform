@@ -12,11 +12,20 @@ import { api } from '../lib/apiClient'
 import { VotingCriteriaManager } from '../components/VotingCriteriaManager'
 import { useLanguage } from '../contexts/LanguageContext'
 import { translateUiText } from '../contexts/uiTranslations'
-import { DIGITAL_PIONEER_VOTING_RULES, getDigitalPioneerTracks } from '../config/digitalPioneer'
-
-const { teamVotesPerCategory, individualVotesPerAward } = DIGITAL_PIONEER_VOTING_RULES
-const totalTeamVotes = teamVotesPerCategory * getDigitalPioneerTracks('team').length
+import { votingLimitText } from '../lib/awardVotingRules'
+import { getDigitalPioneerTracks } from '../config/digitalPioneer'
 import './DigitalPioneer.css'
+
+function managementVotingRules(rules: NonNullable<Hackathon['votingRules']>, language: 'zh' | 'en') {
+  if (!rules.digitalPioneer) {
+    return votingLimitText(rules, 'team', language) + ' ' + votingLimitText(rules, 'individual', language)
+  }
+  const { teamPerCategory, individualLimit } = rules
+  const totalTeamVotes = teamPerCategory * getDigitalPioneerTracks('team').length
+  return language === 'zh'
+    ? `员工投票规则。团队奖项每个赛道最多可投 ${teamPerCategory} 票，合计最多 ${totalTeamVotes} 票。个人奖项三个赛道合计最多可投 ${individualLimit} 票。`
+    : `Associate voting rules. Team awards allow up to ${teamPerCategory} votes per category and ${totalTeamVotes} in total. Individual awards allow up to ${individualLimit} votes total across all three categories.`
+}
 
 export function AwardManagement() {
   const { id } = useParams<{ id: string }>()
@@ -159,9 +168,13 @@ export function AwardManagement() {
             <Card className="dp-form-shell dp-light-surface" p={{ base: 'lg', md: 32 }}>
               <Title order={3}>Evaluation Standard</Title>
               <Text mt="md">Individual and Team nominations use their category criteria: Customer Values / Innovation 40% / 30% / 30%; Collaboration 30% / 35% / 35%. All verified roster HoDs may score.</Text>
-              {canManage && <Text mt="lg">{language === 'zh'
-                ? `员工投票规则。团队奖项每个赛道最多可投 ${teamVotesPerCategory} 票，合计最多 ${totalTeamVotes} 票。个人奖项三个赛道合计最多可投 ${individualVotesPerAward} 票。组委会排名依据加权评分。`
-                : `Associate voting rules. Team awards allow up to ${teamVotesPerCategory} votes per category and ${totalTeamVotes} in total. Individual awards allow up to ${individualVotesPerAward} votes total across all three categories. Committee rankings use the weighted evaluation score.`}</Text>}
+              {canManage && campaign.votingRules && <Text mt="lg">
+                {managementVotingRules(campaign.votingRules, language)}
+                {campaign.votingRules.departmentLimit != null && (language === 'zh'
+                  ? ' 部门按组织代码中“-”前的部分识别：BD/DPA-SRE3 → BD/DPA。'
+                  : ' Department is the Org.code prefix before “-”: BD/DPA-SRE3 → BD/DPA.')}
+                {' '}{language === 'zh' ? '组委会排名依据加权评分。' : 'Committee rankings use the weighted evaluation score.'}
+              </Text>}
             </Card>
           </>
         )}

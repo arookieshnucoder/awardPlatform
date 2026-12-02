@@ -12,11 +12,10 @@ import {
   Avatar,
   ThemeIcon,
   Select,
+  NativeSelect,
   TextInput,
   SimpleGrid,
   Modal,
-  Portal,
-  CloseButton,
   Center,
   Alert,
   Image,
@@ -50,6 +49,7 @@ import { useLanguage } from '../contexts/LanguageContext'
 import { notifications } from '@mantine/notifications'
 import { getAllPages } from '../services/pagination'
 import { ApiError } from '../lib/apiClient'
+import { votingLimitText } from '../lib/awardVotingRules'
 import { HackathonService } from '../services/hackathonService'
 import { PublicAwardService, type AwardSummary } from '../services/publicAwardService'
 import { IdeaService, type Idea, type CreateIdeaInput, type ProjectAttachment } from '../services/ideaService'
@@ -76,17 +76,25 @@ import { TeamService } from '../services/teamService'
 import { JudgingService } from '../services/judgingService'
 import {
   DIGITAL_PIONEER_TRACKS,
-  DIGITAL_PIONEER_VOTING_RULES,
   getDigitalPioneerTracks,
   normalizeDigitalPioneerTrack,
 } from '../config/digitalPioneer'
 import { AwardCriteriaList } from '../components/AwardCriteriaList'
+import { VoteCart, VoteCartItem } from '../components/VoteCart'
 import './DigitalPioneer.css'
 
 const BD_VOTING_MESSAGE = 'Only folks from the BD department can vote.'
 const BD_NOMINATION_MESSAGE = 'Only associates from the BD China can submit'
-const { teamVotesPerCategory, individualVotesPerAward } = DIGITAL_PIONEER_VOTING_RULES
-const totalTeamVotes = teamVotesPerCategory * getDigitalPioneerTracks('team').length
+
+function votingAward<T extends AwardSummary>(awards: T[], requestedId: string | null) {
+  return awards.find(award => requestedId === null ? award.votingRules?.digitalPioneer : award.id === requestedId)
+}
+
+function awardsToLoad<T extends AwardSummary>(awards: T[], votingPage: boolean, requestedId: string | null): T[] {
+  if (!votingPage) return awards
+  const selected = votingAward(awards, requestedId)
+  return selected?.votingRules ? [selected] : []
+}
 
 function nomineeNameFromEmail(email?: string): string | undefined {
   const localPart = email?.split('@', 2)[0].replace(/^fixed-term\./i, '')
@@ -395,6 +403,8 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
   const { user } = useAuthStore()
   const { language } = useLanguage()
   const [searchParams, setSearchParams] = useSearchParams()
+  const votingPage = !nominationMode && !managementMode
+  const requestedAwardId = votingPage ? searchParams.get('awardId') : null
   const [preferredNominationType, setNominationType] = useNominationType()
   const [votingType, setVotingType] = useState<'individual' | 'team'>(() => searchParams.get('type') === 'individual' ? 'individual' : 'team')
   const [submitting, setSubmitting] = useState(false)
@@ -439,13 +449,6 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
   const [loading, setLoading] = useState(true)
   const [cartOpened, setCartOpened] = useState(false)
   const [locateRequest, setLocateRequest] = useState<{ id: string } | null>(null)
-  const closeVoteCart = () => {
-    setCartOpened(false)
-    // On mobile the trigger must be visible again before it can receive focus.
-    requestAnimationFrame(() => {
-      document.querySelector<HTMLButtonElement>('.dp-vote-cart-button')?.focus({ preventScroll: true })
-    })
-  }
   const [voteError, setVoteError] = useState<string | null>(null)
   const [selectedProject, setSelectedProject] = useState<Project | null>(null)
   const [modalOpened, setModalOpened] = useState(false)
@@ -460,6 +463,8 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
   const [draftNotice, setDraftNotice] = useState<string | null>(null)
   const [submissionDraftWarning, setSubmissionDraftWarning] = useState<string | null>(null)
   const [hackathons, setHackathons] = useState<AwardSummary[]>([])
+  const activeAward = votingPage ? votingAward(hackathons, requestedAwardId) : undefined
+  const voteRules = activeAward?.votingRules
   const [projectImage, setProjectImage] = useState<File | null>(null)
   const [individualDocument, setIndividualDocument] = useState<File | null>(null)
   const [photoToCrop, setPhotoToCrop] = useState<File | null>(null)
@@ -638,7 +643,8 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
           const awards = await getAllPages((page) => PublicAwardService.getAwards(page))
           if (sequence !== loadSequence.current) return
           setHackathons(awards)
-          const nominations = await Promise.all(awards.map((award) => getAllPages((page) => PublicAwardService.getNominations(award.id, page))))
+          const visible = awardsToLoad(awards, votingPage, requestedAwardId)
+          const nominations = await Promise.all(visible.map((award) => getAllPages((page) => PublicAwardService.getNominations(award.id, page))))
           if (sequence !== loadSequence.current) return
           setProjects(nominations.flat().map((nomination) => ({ ...nomination, technologies: parseNominationTags(nomination.technologies.join(','), /[,，、]/), user_vote: false, nomination_type: nomination.nomination_type ?? 'individual' })))
           return
@@ -662,7 +668,8 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
           }
           return request.catch(() => null)
         }
-        const hackathonData = await Promise.all(loadedHackathons.map(async (hackathon) => {
+        const visible = awardsToLoad(loadedHackathons, votingPage, requestedAwardId)
+        const hackathonData = await Promise.all(visible.map(async (hackathon) => {
           const ideasPage = await getAllPages((page) => canDelete
             ? IdeaService.getManagedNominations(hackathon.id, page)
             : IdeaService.getIdeas(hackathon.id, page, 100, !managementMode))
@@ -735,12 +742,14 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
       } finally {
         if (sequence === loadSequence.current) setLoading(false)
       }
-  }, [user, nominationMode, managementMode, canDelete])
+  }, [user, nominationMode, managementMode, canDelete, requestedAwardId, votingPage])
 
   useEffect(() => {
     setRecordToDelete(null)
     setRecordError(null)
     setProjects([])
+    setHackathons([])
+    restoredNominee.current = null
     setAssignedJudgeHackathons(new Set())
     setUploadForm(emptyUploadForm())
     individualCategoryForms.current.clear()
@@ -885,7 +894,7 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
   }
 
   useEffect(() => {
-    if (nominationMode || managementMode || loading || loadError) return
+    if (!activeAward?.votingRules || loading || loadError) return
     let active = true
     let running = false
     const sequence = loadSequence.current
@@ -893,11 +902,11 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
       if (document.visibilityState === 'hidden' || running || ballotBusy.current) return
       running = true
       try {
-        const pages = await Promise.all(hackathons.map(async (award) => user
-          ? (await getAllPages((page) => IdeaService.getIdeas(award.id, page, 100))).map((idea) => ({ id: idea.id, votes: idea.votes ?? 0, user_vote: idea.userHasVoted ?? false }))
-          : (await getAllPages((page) => PublicAwardService.getNominations(award.id, page))).map((idea) => ({ id: idea.id, votes: idea.votes ?? 0, user_vote: false }))))
+        const ideas = user
+          ? (await getAllPages((page) => IdeaService.getIdeas(activeAward.id, page, 100))).map((idea) => ({ id: idea.id, votes: idea.votes ?? 0, user_vote: idea.userHasVoted ?? false }))
+          : (await getAllPages((page) => PublicAwardService.getNominations(activeAward.id, page))).map((idea) => ({ id: idea.id, votes: idea.votes ?? 0, user_vote: false }))
         if (!active || sequence !== loadSequence.current) return
-        const counts = new Map(pages.flat().map((idea) => [idea.id, { votes: idea.votes, user_vote: idea.user_vote }]))
+        const counts = new Map(ideas.map((idea) => [idea.id, { votes: idea.votes, user_vote: idea.user_vote }]))
         setProjects((current) => current.map((project) => ({ ...project, ...counts.get(project.id) })))
         setSelectedProject((current) => current ? { ...current, ...counts.get(current.id) } : null)
       } catch { /* Existing totals remain visible; the next refresh can retry. */ }
@@ -907,40 +916,41 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
     window.addEventListener('focus', refresh)
     document.addEventListener('visibilitychange', refresh)
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh) }
-  }, [nominationMode, managementMode, loading, loadError, hackathons, user])
+  }, [loading, loadError, activeAward, user])
 
   useEffect(() => {
-    if (nominationMode || managementMode || !isConnected) return
-    const stops = hackathons.map((award) => subscribeToHackathonUpdates(award.id, (event) => {
+    if (!activeAward?.votingRules || !isConnected) return
+    return subscribeToHackathonUpdates(activeAward.id, (event) => {
       if (event.event !== 'VOTE_UPDATED' || typeof event.ideaId !== 'string' || typeof event.voteCount !== 'number' || event.voteCount < 0) return
       const count = event.voteCount
       setProjects((current) => current.map((item) => item.id === event.ideaId ? { ...item, votes: count } : item))
       setSelectedProject((current) => current && current.id === event.ideaId ? { ...current, votes: count } : current)
-    }))
-    return () => stops.forEach((stop) => stop?.())
-  }, [hackathons, isConnected, subscribeToHackathonUpdates, nominationMode, managementMode])
+    }) ?? undefined
+  }, [activeAward, isConnected, subscribeToHackathonUpdates])
 
   const handleVote = async (projectId: string) => {
+    const project = projects.find((item) => item.id === projectId && item.hackathon_id === activeAward?.id)
+    if (!voteRules || !project) return
     if (!user) {
-      navigate(`/login?redirect=${encodeURIComponent(`/projects?nominee=${projectId}`)}`)
+      const destination = new URLSearchParams({ nominee: projectId, awardId: project.hackathon_id })
+      navigate(`/login?redirect=${encodeURIComponent('/projects?' + destination)}`)
       return
     }
     if (ballotBusy.current || loading || loadError) return
-    const project = projects.find((item) => item.id === projectId)
-    if (!project) return
     const removing = Boolean(project.user_vote)
     const sequence = loadSequence.current
     ballotBusy.current = true
     setSubmitting(true)
     setVoteError(null)
     try {
-      if (removing) await IdeaService.deleteVoteRecord(projectId)
-      else await IdeaService.submitVotes([projectId])
+      if (removing) await IdeaService.deleteVoteRecord(project.hackathon_id, projectId)
+      else await IdeaService.submitVotes(project.hackathon_id, [projectId])
       if (sequence !== loadSequence.current) return
       setProjects((current) => current.map((item) => item.id === projectId
         ? { ...item, user_vote: !removing, votes: Math.max(0, item.votes + (removing ? -1 : 1)) } : item))
       setSelectedProject((current) => current?.id === projectId
         ? { ...current, user_vote: !removing, votes: Math.max(0, current.votes + (removing ? -1 : 1)) } : current)
+      if (!voteRules.digitalPioneer) setCartOpened(true)
       await refreshVoteState([projectId], sequence)
     } catch (error) {
       if (sequence === loadSequence.current) {
@@ -957,14 +967,14 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
   }
 
   const deleteVotingRecord = async () => {
-    if (!user || !recordToDelete || ballotBusy.current) return
+    if (!user || !recordToDelete || recordToDelete.hackathon_id !== activeAward?.id || ballotBusy.current) return
     const sequence = loadSequence.current
     const id = recordToDelete.id
     ballotBusy.current = true
     setDeletingRecord(true)
     setRecordError(null)
     try {
-      await IdeaService.deleteVoteRecord(id)
+      await IdeaService.deleteVoteRecord(recordToDelete.hackathon_id, id)
       if (sequence !== loadSequence.current) return
       setProjects((current) => current.map((project) => project.id === id
         ? { ...project, user_vote: false, votes: Math.max(0, project.votes - 1) } : project))
@@ -1388,6 +1398,25 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
     <Container size={1240} pt={{ base: 'sm', md: 'lg' }} className="dp-page dp-voting-page">
       <Stack gap="lg">
         {loadError && <Alert color="red" title="Unable to Load Nominations"><Button variant="subtle" onClick={() => void loadProjects()}>Retry</Button></Alert>}
+        {votingPage && hackathons.length > 0 && (hackathons.length > 1 || !activeAward) && <NativeSelect
+          label={language === 'zh' ? '投票活动' : 'Voting award'}
+          value={activeAward?.id ?? ''} maw={480}
+          onChange={event => {
+            const awardId = event.currentTarget.value
+            setSearchParams(current => {
+              const next = new URLSearchParams(current)
+              next.set('awardId', awardId)
+              next.delete('nominee')
+              return next
+            })
+          }}>
+          {!activeAward && <option value="" disabled>{language === 'zh' ? '选择活动' : 'Choose an award'}</option>}
+          {hackathons.map(award => <option key={award.id} value={award.id}>{award.title}</option>)}
+        </NativeSelect>}
+        {votingPage && !loading && !loadError && !voteRules && <Alert color="yellow">
+          {requestedAwardId ? (language === 'zh' ? '当前活动的投票配置不可用。' : 'Voting settings for this award are unavailable.')
+            : (language === 'zh' ? 'Digital Pioneer Award 尚未绑定投票活动。' : 'Digital Pioneer Award has no linked voting campaign.')}
+        </Alert>}
         <div className="dp-selection-header">
           <div className="dp-category-heading">
             <div>
@@ -1398,18 +1427,16 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
           </div>
         </div>
 
-        {!canDelete && <section className="dp-voting-rules" aria-label="Voting rules" lang="en" translate="no">
+        {!canDelete && voteRules && <section className="dp-voting-rules" aria-label="Voting rules" lang="en" translate="no">
           <Text fw={700}>{votingType === 'team' ? 'Team Awards — Voting Rules' : 'Individual Awards — Voting Rules'}</Text>
           <ol style={{ paddingLeft: 22 }}>
-            {votingType === 'team' ? <li>You may cast up to {teamVotesPerCategory} votes in each Team category, for up to {totalTeamVotes} Team votes in total.</li>
-              : <li>You may cast up to {individualVotesPerAward} Individual votes in total across all three categories.</li>}
+            <li>{votingLimitText(voteRules, votingType, 'en')}</li>
             <li>You can click &quot;Vote&quot; to submit or &quot;Submitted&quot; to withdraw a vote if you’d like to change your selection.</li>
           </ol>
           <div lang="zh-CN">
             <Text fw={700}>{votingType === 'team' ? '团队奖项投票规则' : '个人奖项投票规则'}</Text>
             <ol style={{ paddingLeft: 22 }}>
-              {votingType === 'team' ? <li>团队奖项每个赛道最多可投 {teamVotesPerCategory} 票，三个赛道合计最多 {totalTeamVotes} 票。</li>
-                : <li>个人奖项的三个赛道共享同一额度，合计最多可投 {individualVotesPerAward} 票。</li>}
+              <li>{votingLimitText(voteRules, votingType, 'zh')}</li>
               <li>点击「Vote」即可投票。如需调整选择，可点击「Submitted」撤回该票。</li>
             </ol>
           </div>
@@ -1588,52 +1615,23 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
           )}
         </SimpleGrid>
 
-        <Portal>
-        {!canDelete && <Button
-          className="dp-vote-cart-button"
-          leftSection={<IconThumbUp size={22} />}
-          rightSection={<Badge className="dp-vote-cart-count" variant="filled">{currentTypeVoteCount}</Badge>}
-          aria-label={language === 'zh' ? `我的点赞（${currentTypeVoteCount}）` : `My votes (${currentTypeVoteCount})`}
-          aria-controls="vote-cart"
-          aria-haspopup="dialog"
-          aria-expanded={cartOpened}
-          onClick={() => setCartOpened((opened) => !opened)}
-        >
-          {language === 'zh' ? '我的点赞' : 'My votes'}
-        </Button>}
-
-        {cartOpened && <section id="vote-cart" className="dp-vote-cart-panel" role="dialog" aria-modal="false"
-          aria-labelledby="vote-cart-title" onKeyDown={(event) => { if (event.key === 'Escape') closeVoteCart() }}>
-          <Group className="dp-vote-cart-header" justify="space-between" wrap="nowrap">
-            <Title order={2} size="h4" id="vote-cart-title" aria-live="polite">My Votes ({submittedProjects.length})</Title>
-            <CloseButton aria-label="Close my votes" onClick={closeVoteCart} />
-          </Group>
-          <div className="dp-vote-cart-body"><Stack gap="md">
+        {!canDelete && <VoteCart opened={cartOpened} onChange={setCartOpened} count={currentTypeVoteCount}
+          total={submittedProjects.length} locale={language} triggerLabel={language === 'zh' ? '我的点赞' : undefined}>
             <Text size="sm">Each successful click is saved immediately. All your submitted Individual and Team votes appear here.</Text>
             {!user ? <Text>Sign in to view your votes.</Text>
               : loading ? <Text role="status">Loading voting records…</Text>
               : loadError ? <Alert color="red">Unable to load voting records.</Alert>
               : submittedProjects.length === 0 ? <Text>No submitted votes yet.</Text>
-              : submittedProjects.map((project) => <div className="dp-vote-cart-item" key={project.id} onClick={() => locateVotedProject(project)}>
-                <UnstyledButton className="dp-vote-cart-locate" aria-label={`Locate ${project.title}`} onClick={(event) => { event.stopPropagation(); locateVotedProject(project) }}>
-                <Group wrap="nowrap" align="flex-start">
-                  <NomineeAvatar project={project} size={56} />
-                  <Stack gap={6} style={{ flex: 1, minWidth: 0 }}>
-                    <Text fw={700} style={{ overflowWrap: 'anywhere' }} translate="no">{project.title}</Text>
-                    <Text size="xs">{project.nomination_type === 'team' ? 'Team' : 'Individual'} · {project.category}</Text>
-                  </Stack>
-                </Group>
-                </UnstyledButton>
-                <Group justify="space-between" mt="sm">
-                  <Button variant="subtle" size="xs" onClick={(event) => { event.stopPropagation(); openProjectModal(project) }}>View details</Button>
+              : submittedProjects.map((project) => <VoteCartItem key={project.id} title={project.title}
+                  metadata={(project.nomination_type === 'team' ? 'Team' : 'Individual') + ' · ' + project.category}
+                  avatar={<NomineeAvatar project={project} size={56} />} locateLabel={`Locate ${project.title}`}
+                  onLocate={() => locateVotedProject(project)}>
+                  <Button variant="subtle" size="xs" onClick={() => openProjectModal(project)}>View details</Button>
                   <Button variant="light" color="red" c="#ffb1b1" size="xs" leftSection={<IconTrash size={15} />}
                     disabled={submitting || deletingRecord} aria-label={`Delete voting record for ${project.title}`}
-                    onClick={(event) => { event.stopPropagation(); setRecordError(null); setRecordToDelete(project) }}>Delete</Button>
-                </Group>
-              </div>)}
-          </Stack></div>
-        </section>}
-        </Portal>
+                    onClick={() => { setRecordError(null); setRecordToDelete(project) }}>Delete</Button>
+              </VoteCartItem>)}
+        </VoteCart>}
         <Modal opened={Boolean(voteError)} onClose={() => setVoteError(null)} title="Vote Not Submitted" centered zIndex={400}>
           <Stack><Alert color="red" role="alert">{voteError}</Alert><Button onClick={() => setVoteError(null)}>OK</Button></Stack>
         </Modal>

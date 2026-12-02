@@ -10,6 +10,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 
+import java.util.UUID;
+
 /**
  * Base class for integration tests that need a real PostgreSQL database. Single
  * container shared across all subclasses (reuse=true in Testcontainers). Each
@@ -54,6 +56,19 @@ public abstract class PostgresIntegrationTest {
 				    refresh_tokens, profiles
 				RESTART IDENTITY CASCADE
 				""");
+	}
+
+	protected void bindDigitalPioneerCampaign(UUID campaign) {
+		jdbc.update("""
+				WITH entry AS (
+				    INSERT INTO award_events(id,slug,entry_type,current_version,legacy_hackathon_id)
+				    VALUES(gen_random_uuid(),'bdcn-digital-pioneer-2026','legacy',1,?)
+				    ON CONFLICT (slug) DO UPDATE SET legacy_hackathon_id=EXCLUDED.legacy_hackathon_id
+				    RETURNING id,current_version
+				)
+				INSERT INTO award_event_versions(event_id,version,definition)
+				SELECT id,current_version,'{}'::jsonb FROM entry ON CONFLICT DO NOTHING
+				""", campaign);
 	}
 
 	/** Inserts a profile with a dummy bcrypt hash. Convenience for test setup. */

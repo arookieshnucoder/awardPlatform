@@ -24,6 +24,7 @@ const uiTranslations: Record<string, string> = {
   "Confirm deletion": "确认删除",
   "Unable to save changes. Please try again.": "修改失败，请重试。",
   "Org. code": "组织编码",
+  "At most 2 votes per award category may go outside your department.": "每赛道最多为其他部门投 2 票；如需更换，请先撤回一张其他部门的投票。",
   "Nominee department is missing or ambiguous in the associate roster. Please contact an administrator.": "人员名册中缺少候选人部门或存在重名，请联系管理员核对。",
   "Unable to load attachment.": "附件加载失败。",
 
@@ -383,6 +384,7 @@ const uiTranslations: Record<string, string> = {
   "Open an assigned award to review nominations and submit your ratings.": "进入已分配的评选，查看报名材料并提交评分。",
   "Unable to load associates for committee assignment. Refresh to retry.": "无法加载员工名单，请刷新后重试。",
   "Unable to load award campaigns.": "无法加载奖项评选。",
+  "Associate voting: up to 4 votes per category. Up to 2 votes may go to the voter's department and up to 2 to other departments. Both allowances are optional, with no voting or withdrawal order. Department is the Org.code prefix before “-”: BD/DPA-SRE3 → BD/DPA; BD/BA-AP → BD/BA. Committee rankings use the weighted evaluation score.": "员工投票：每个赛道最多 4 票；本部门最多 2 票，其他部门合计最多 2 票。两组额度均可少投或不投，投票和撤票无先后顺序。部门按组织代码中“-”前的部分识别：BD/DPA-SRE3 → BD/DPA；BD/BA-AP → BD/BA。组委会排名依据加权评分。",
   "Behavior Demonstration": "行为示范",
   "Behavior": "行为示范",
   "Business Impact": "业务影响",
@@ -1163,6 +1165,7 @@ const uiTranslations: Record<string, string> = {
 const dynamicTranslations: Array<[RegExp, (...matches: string[]) => string]> = [
   [/^This Team category allows up to (\d+) votes\. To change your selection, you can withdraw a vote in this category first\.$/, (count) => `这个团队赛道最多可投 ${count} 票。如需调整选择，可先撤回该赛道的一票。`],
   [/^The three Individual categories share a limit of (\d+) votes\. To change your selection, you can withdraw an Individual vote in any category first\.$/, (count) => `个人奖项的三个赛道合计最多可投 ${count} 票。如需调整选择，可先撤回任一赛道的一张个人奖项投票。`],
+  [/^At most (\d+) votes may be cast for projects from your department \((.+)\)\.$/i, (count, department) => `每赛道最多为本部门（${department}）投 ${count} 票；如需更换，请先撤回一张本部门的投票。`],
   [/^Each participant can cast at most (\d+) votes per award category\.$/i, (count) => `每个奖项的每个赛道最多保留 ${count} 票，请在“我的点赞”中撤票或清空该赛道后重新选择。`],
   [/^(\d+) participants?$/i, (count) => `${count} 位参与者`],
   [/^(\d+) members?$/i, (count) => `${count} 位成员`],
@@ -1180,6 +1183,8 @@ const dynamicTranslations: Array<[RegExp, (...matches: string[]) => string]> = [
   [/^Prize #(\d+)$/i, (count) => `奖项 ${count}`],
   [/^You joined (.+)$/i, (value) => `您已加入 ${value}`],
   [/^(.+) weighted avg$/i, (value) => `${value} 加权平均分`],
+  [/^At most 2 votes may be cast for projects from your department \((.+)\)\.$/i,
+    (department) => `本部门（${department}）的项目最多可投 2 票。`],
   [/^User is not uniquely matched to the BD participant roster: (.+)$/i,
     () => '当前账号无法唯一匹配 BD 参会名单，因此不能投票。'],
   [/^Project owner is not uniquely matched to the BD participant roster: (.+)$/i,

@@ -10,6 +10,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import wtf.hackhub.application.hackathon.*;
+import wtf.hackhub.application.idea.LegacyVotingRules;
+import wtf.hackhub.infrastructure.persistence.hackathon.HackathonRepository;
 import wtf.hackhub.application.judging.UpdateHackathonJudgingConfigUseCase;
 import wtf.hackhub.domain.Hackathon;
 import wtf.hackhub.infrastructure.config.SecurityConfig;
@@ -29,7 +31,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(HackathonController.class)
-@Import({SecurityConfig.class, JwtAuthFilter.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, JwtAuthFilter.class, GlobalExceptionHandler.class, LegacyVotingRules.class})
 @TestPropertySource(properties = {
 		"app.jwt.private-key=-----BEGIN PRIVATE KEY-----\\nMIIEvAIBADANBg=====\\n-----END PRIVATE KEY-----",
 		"app.jwt.public-key=-----BEGIN PUBLIC KEY-----\\nMIIBIjANBg=====\\n-----END PUBLIC KEY-----",
@@ -39,6 +41,8 @@ class HackathonControllerTest {
 
 	@Autowired
 	MockMvc mvc;
+	@MockBean
+	HackathonRepository awards;
 	@MockBean
 	CreateHackathonUseCase createUseCase;
 	@MockBean
@@ -60,8 +64,10 @@ class HackathonControllerTest {
 	static final UUID USER_ID = UUID.randomUUID();
 
 	static Hackathon hackathon() {
-		return new Hackathon("Hack 2026", "Desc", Instant.now(), Instant.now().plusSeconds(86400), "KEY123", 4, 100,
+		var h = new Hackathon("Hack 2026", "Desc", Instant.now(), Instant.now().plusSeconds(86400), "KEY123", 4, 100,
 				USER_ID, null);
+		org.springframework.test.util.ReflectionTestUtils.setField(h, "id", UUID.randomUUID());
+		return h;
 	}
 
 	@Test

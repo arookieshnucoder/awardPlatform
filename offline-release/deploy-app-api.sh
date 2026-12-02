@@ -71,6 +71,66 @@ rollback() {
     printf 'Rollback complete. API_IMAGE=%s APP_IMAGE=%s\n' "$previous_api" "$previous_app"
 }
 
+read_database() {
+  compose exec -T -e 'PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=10000' \
+    postgres psql -X -w -At -v ON_ERROR_STOP=1 -U hackhub -d hackhub -c "$1" </dev/null
+}
+
+read_migrations() {
+  read_database \
+    "SELECT script, CASE WHEN success AND type = 'SQL' THEN checksum::text ELSE 'INVALID_HISTORY' END
+     FROM public.flyway_schema_history WHERE version IS NOT NULL OR NOT success ORDER BY script"
+}
+
+verify_deployed_migrations() (
+  local applied
+  applied=$(mktemp)
+  trap 'rm -f -- "$applied"' EXIT
+  read_migrations >"$applied" && diff -u "$package/api-migrations.txt" "$applied"
+)
+
+verify_bd_campaign() {
+  if ! grep -Fq 'V036__link_digital_pioneer_voting_campaign.sql|' "$package/api-migrations.txt"; then return 0; fi
+  local linked
+  linked=$(read_database \
+    "SELECT EXISTS (SELECT 1 FROM public.award_events
+     WHERE slug = 'bdcn-digital-pioneer-2026' AND entry_type = 'legacy' AND legacy_hackathon_id IS NOT NULL)") || return 1
+  if [[ "$linked" != t ]]; then
+    printf 'BD voting campaign is not linked. Verify the existing campaign UUID before deploying.\n' >&2
+    return 1
+  fi
+  printf 'BD voting campaign link verified.\n'
+}
+
+check_bd_campaign_before_switch() {
+  local applied=$1 ready
+  if ! grep -Fq 'V036__link_digital_pioneer_voting_campaign.sql|' "$package/api-migrations.txt"; then return 0; fi
+  if grep -Fq 'V036__link_digital_pioneer_voting_campaign.sql|' "$applied"; then
+    verify_bd_campaign
+    return
+  fi
+
+  # Mirror V036's exact match. A renamed or duplicated campaign needs a separately confirmed UUID.
+  local original="SELECT id FROM public.hackathons
+    WHERE title = '2026 Digital Pioneer Award'
+      AND description = 'Recognizing contributions in Customer Values, Innovation Breakthrough, and Collaboration to Win.'"
+  if grep -Fq 'V031__china_award_directory.sql|' "$applied"; then
+    ready=$(read_database "WITH original AS ($original)
+      SELECT EXISTS (
+        SELECT 1 FROM public.award_events e
+        WHERE e.slug = 'bdcn-digital-pioneer-2026' AND e.entry_type = 'legacy'
+          AND (e.legacy_hackathon_id IS NOT NULL OR (
+            (SELECT count(*) FROM original) = 1 AND NOT EXISTS (
+              SELECT 1 FROM public.award_events other JOIN original ON other.legacy_hackathon_id = original.id
+            )
+          ))
+      )") || return 1
+  else
+    ready=$(read_database "SELECT count(*) = 1 FROM ($original) original") || return 1
+  fi
+  [[ "$ready" == t ]]
+}
+
 check_production_data() (
   local temporary
   temporary=$(mktemp -d)
@@ -87,27 +147,36 @@ expected = {
     "SPRING_FLYWAY_TABLE": "flyway_schema_history",
     "SPRING_FLYWAY_DEFAULT_SCHEMA": "public",
     "SPRING_FLYWAY_SCHEMAS": "public",
+    "SPRING_FLYWAY_ENABLED": "true",
+    "SPRING_FLYWAY_VALIDATE_ON_MIGRATE": "true",
+    "SPRING_FLYWAY_OUT_OF_ORDER": "false",
 }
 for key, value in expected.items():
-    if env.get(key, value) != value:
+    if str(env.get(key, value)) != value:
         sys.exit(f"Unexpected production setting: {key}")
 for key in ("SPRING_APPLICATION_JSON", "SPRING_CONFIG_LOCATION", "SPRING_CONFIG_ADDITIONAL_LOCATION"):
     if env.get(key):
         sys.exit(f"Cannot verify custom production configuration: {key}")
 ' || die 'Production database configuration could not be verified. Images unchanged.'
 
-  compose exec -T -e 'PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=10000' \
-    postgres psql -X -w -At -v ON_ERROR_STOP=1 -U hackhub -d hackhub -c \
-    "SELECT script, checksum FROM public.flyway_schema_history WHERE success AND type = 'SQL' AND version IS NOT NULL ORDER BY script" \
-    </dev/null >"$temporary/migrations" || die 'Could not read production Flyway history. Images unchanged.'
-  diff -u "$package/api-migrations.txt" "$temporary/migrations" ||
-    die 'Production Flyway migrations differ from the new image. Images unchanged.'
+  read_migrations >"$temporary/migrations" || die 'Could not read production Flyway history. Images unchanged.'
+  [[ -s "$temporary/migrations" ]] || die 'Production Flyway history is empty. Images unchanged.'
+  local applied pending
+  applied=$(wc -l <"$temporary/migrations")
+  diff -u "$temporary/migrations" <(head -n "$applied" "$package/api-migrations.txt") ||
+    die 'Production Flyway history is not a checksum-matching prefix of the release. Images unchanged.'
+  pending=$(tail -n "+$((applied + 1))" "$package/api-migrations.txt")
+  if [[ -n "$pending" ]]; then
+    printf 'Pending migrations to be applied by the new API:\n%s\n' "$pending"
+  fi
+  check_bd_campaign_before_switch "$temporary/migrations" ||
+    die 'The BD voting campaign could not be verified or linked automatically. Confirm the existing campaign UUID before deploying. Images unchanged.'
   docker cp hackhub-api:/app/hackhub-api.jar "$temporary/api.jar" ||
     die 'Could not read the running API JAR. Images unchanged.'
   python3 "$package/roster-checksums.py" "$temporary/api.jar" >"$temporary/rosters" &&
     cmp -s "$package/api-rosters.sha256" "$temporary/rosters" ||
     die 'Employee rosters differ from the running API. Images unchanged.'
-  printf 'Production checks passed. Flyway history and both packaged rosters match.\n'
+  printf 'Production checks passed. Applied Flyway checksums and both packaged rosters match.\n'
 )
 
 if [[ $# != 0 && ( $# != 2 || ${1:-} != rollback ) ]]; then
@@ -153,7 +222,8 @@ if [[ $scope == app-api ]]; then
   grep -Fxq "$(image_id "$new_app")" "$package/app.image.ids" || die 'Loaded frontend image ID mismatch'
 fi
 if [[ "$old_api" == "$new_api" && "$old_app" == "$new_app" ]]; then
-  probe_services "$new_api" "$new_app" || die 'Existing release failed its health check'
+  probe_services "$new_api" "$new_app" && verify_deployed_migrations && verify_bd_campaign ||
+    die 'Existing release failed verification'
   echo 'Release already deployed and healthy.'
   exit
 fi
@@ -166,7 +236,7 @@ printf '%s\n' "$old_app" >"$backup_dir/app.previous-image"
 printf '%s\n' "$old_app_id" >"$backup_dir/app.previous-id"
 printf 'BACKUP=%s\nRollback command: bash %q rollback %q\n' "$backup_dir" "$package/deploy.sh" "$backup_dir"
 
-if switch_to "$new_api" "$new_app"; then
+if switch_to "$new_api" "$new_app" && verify_deployed_migrations && verify_bd_campaign; then
   printf 'Release deployed. SCOPE=%s RELEASE=%s BACKUP=%s\n' "$scope" "$release" "$backup_dir"
 else
   compose logs --no-color --tail=150 api app </dev/null >"$backup_dir/deployment-failure.log" 2>&1 || true

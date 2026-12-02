@@ -13,6 +13,9 @@ import java.util.UUID;
 
 public interface HackathonRepository extends JpaRepository<Hackathon, UUID> {
 
+	@Query(value = "SELECT legacy_hackathon_id FROM award_events WHERE slug='bdcn-digital-pioneer-2026' AND entry_type='legacy' AND legacy_hackathon_id IS NOT NULL", nativeQuery = true)
+	Optional<UUID> findDigitalPioneerCampaignId();
+
 	Page<Hackathon> findByVisibilityAndStatusNotOrderByCreatedAtDesc(Hackathon.Visibility visibility,
 			Hackathon.Status status, Pageable pageable);
 

@@ -97,6 +97,7 @@ class AwardDepartmentsIT extends PostgresIntegrationTest {
 	@Test
 	void voters_in_different_departments_have_the_same_individual_limit() {
 		UUID award = award();
+		bindDigitalPioneerCampaign(award);
 		Map<String, UUID> cases = new HashMap<>();
 		for (String name : accounts.keySet())
 			cases.put(name, idea(award, name, false));
@@ -139,6 +140,7 @@ class AwardDepartmentsIT extends PostgresIntegrationTest {
 	@Test
 	void legacy_screenshot_only_cases_show_department_and_share_the_displayed_track_quota() throws Exception {
 		UUID campaign = award(), voter = accounts.get("Yiheng.LU");
+		bindDigitalPioneerCampaign(campaign);
 		Map<String, UUID> cases = new LinkedHashMap<>();
 		String[] oldCategories = {"AI & Software", "Industry 4.0", "Developer Tools", "Knowledge Management",
 				"Sustainability"};
@@ -159,15 +161,18 @@ class AwardDepartmentsIT extends PostgresIntegrationTest {
 			assertThat(attachments.get(1).get("name").asText()).isEqualTo(name);
 			assertThat(attachments.get(1).get("nomineeOrgCode").asText()).startsWith("BD/");
 		}
-		for (String name : List.of("ZOU Yi", "LUO Joya"))
-			votes.execute(cases.get(name), voter);
-		assertThatThrownBy(() -> votes.execute(cases.get("WANG Nick"), voter)).hasMessageContaining("At most 2");
+		for (UUID idea : cases.values())
+			assertThat(votes.execute(idea, voter).voted()).isTrue();
+		UUID sixth = idea(campaign, "WANG Nick");
+		jdbc.update("UPDATE ideas SET category='Innovation Breakthrough' WHERE id=?", sixth);
+		assertThatThrownBy(() -> votes.execute(sixth, voter))
+				.isInstanceOf(VoteIdeaUseCase.VoteLimitExceededException.class);
 		UUID other = idea(campaign, "XIE Barrie");
 		votes.execute(other, voter); // Customer Values still has its own quota.
 		for (int i = 0; i < 2; i++)
 			migrate("V021__legacy_award_nominees_and_tracks.sql");
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM idea_votes WHERE user_id=?", Integer.class, voter))
-				.isEqualTo(3);
+				.isEqualTo(6);
 		assertThat(jdbc.queryForObject("SELECT jsonb_array_length(project_attachments) FROM ideas WHERE id=?",
 				Integer.class, cases.get("ZOU Yi"))).isEqualTo(2);
 		votes.clearTrack(campaign, voter, "Innovation Breakthrough");

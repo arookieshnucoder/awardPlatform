@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import wtf.hackhub.application.idea.NomineeDirectory;
+import wtf.hackhub.application.idea.LegacyVotingRules;
 import wtf.hackhub.application.storage.StoragePort;
 import wtf.hackhub.domain.AwardTrack;
 import wtf.hackhub.domain.Hackathon;
@@ -34,14 +35,16 @@ public class PublicAwardController {
 	private final NomineeDirectory nominees;
 	private final StoragePort storage;
 	private final ObjectMapper mapper;
+	private final LegacyVotingRules votingRules;
 
 	public PublicAwardController(HackathonRepository awards, IdeaRepository ideas, NomineeDirectory nominees,
-			StoragePort storage, ObjectMapper mapper) {
+			StoragePort storage, ObjectMapper mapper, LegacyVotingRules votingRules) {
 		this.awards = awards;
 		this.ideas = ideas;
 		this.nominees = nominees;
 		this.storage = storage;
 		this.mapper = mapper;
+		this.votingRules = votingRules;
 	}
 
 	/**
@@ -52,10 +55,11 @@ public class PublicAwardController {
 	 */
 	@GetMapping
 	public Page<AwardSummary> list(Pageable pageable) {
+		var binding = votingRules.current();
 		return awards
 				.findByVisibilityAndStatusNotOrderByCreatedAtDesc(Hackathon.Visibility.PUBLIC, Hackathon.Status.DRAFT,
 						pageable)
-				.map(h -> new AwardSummary(h.getId(), h.getTitle(), h.getStatus().name().toLowerCase()));
+				.map(h -> new AwardSummary(h.getId(), h.getTitle(), h.getStatus().name().toLowerCase(), binding.forAward(h.getId())));
 	}
 
 	/**
@@ -122,8 +126,9 @@ public class PublicAwardController {
 	 * @param id 活动 ID
 	 * @param title 活动标题
 	 * @param status 活动状态
+	 * @param votingRules 活动使用的投票规则
 	 */
-	public record AwardSummary(UUID id, String title, String status) {
+	public record AwardSummary(UUID id, String title, String status, LegacyVotingRules.Rules votingRules) {
 	}
 	/**
 	 * 未登录访问的提名卡片模型，包含可公开展示的内容和票数。

@@ -11,6 +11,7 @@ import '@mantine/notifications/styles.css'
 import './index.css'
 import App from './App.tsx'
 import { LanguageProvider } from './contexts/LanguageContext.tsx'
+import { useAuthStore } from './store/authStore'
 
 
 const queryClient = new QueryClient({
@@ -20,6 +21,10 @@ const queryClient = new QueryClient({
       gcTime: 10 * 60 * 1000, // 10 minutes
     },
   },
+})
+
+useAuthStore.subscribe((current, previous) => {
+  if (current.user?.id !== previous.user?.id) queryClient.clear()
 })
 
 createRoot(document.getElementById('root')!).render(

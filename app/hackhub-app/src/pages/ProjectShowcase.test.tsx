@@ -34,7 +34,8 @@ const { createIdea, getIdea, createTeam, getOrCreateNominationTeam, getComments,
   deleteIdeas: vi.fn().mockResolvedValue(undefined),
   currentUser: { id: 'user-1', email: 'user@example.com', name: 'User', role: 'participant' as 'participant' | 'manager' | 'admin', skills: [] },
   listNominees: vi.fn().mockResolvedValue({ content: [{ id: 'nominee-2', name: 'Named Associate', email: 'associate@example.com' }] }),
-  getHackathons: vi.fn().mockResolvedValue({ content: [{ id: 'hackathon-1', title: 'Spring 2026 Hackathon', status: 'running' }] }),
+  getHackathons: vi.fn().mockResolvedValue({ content: [{ id: 'hackathon-1', title: 'Spring 2026 Hackathon', status: 'running',
+    votingRules: { digitalPioneer: true, teamPerCategory: 5, individualScope: 'award', individualLimit: 5, departmentLimit: null } }] }),
   createIdea: vi.fn().mockResolvedValue({ id: 'new-idea' }),
   getOrCreateNominationTeam: vi.fn().mockResolvedValue({ id: 'personal-team', name: 'User nomination' }),
   getComments: vi.fn().mockResolvedValue([{ id: 'comment-1', ideaId: 'idea-1', userId: 'reviewer', content: 'The customer impact is well documented.', createdAt: '2026-09-01T00:00:00Z' }]),
@@ -380,12 +381,36 @@ describe('ProjectShowcase', () => {
     const page = await getIdeas.getMockImplementation()!()
     getIdeas.mockResolvedValueOnce({ ...page, content: page.content.map((idea) => ({ ...idea, userHasVoted: true, votes: 3 })) })
   }
+  it('loads only the bound BD campaign by default and isolates the ballot when changing award IDs', async () => {
+    const page = await getIdeas.getMockImplementation()!()
+    const base = page.content[0]
+    const awards = { content: [
+      { id: 'another', title: 'Another award', status: 'running', votingRules: { digitalPioneer: false, teamPerCategory: 3, individualScope: 'category', individualLimit: 4, departmentLimit: 2 } },
+      { id: 'official', title: 'BD renamed', status: 'running', votingRules: { digitalPioneer: true, teamPerCategory: 5, individualScope: 'award', individualLimit: 5, departmentLimit: null } },
+    ] }
+    getHackathons.mockResolvedValueOnce(awards).mockResolvedValueOnce(awards)
+    getIdeas.mockResolvedValueOnce({ content: [{ ...base, id: 'bd-nominee', title: 'BD choice', userHasVoted: true }] })
+      .mockResolvedValueOnce({ content: [{ ...base, id: 'another-nominee', title: 'Another choice' }] })
+      .mockResolvedValueOnce({ content: [{ ...base, id: 'another-nominee', title: 'Another choice', userHasVoted: true }] })
+    renderVoting()
+    expect(await screen.findByText('BD choice')).toBeInTheDocument()
+    expect(getIdeas).toHaveBeenCalledExactlyOnceWith('official', 0, 100, true)
+    expect(screen.getByRole('button', { name: 'My votes (1)' })).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Voting award' }), 'another')
+    expect(await screen.findByText('Another choice')).toBeInTheDocument()
+    expect(screen.queryByText('BD choice')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'My votes (0)' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Voting rules' })).toHaveTextContent('These two quotas are counted separately.')
+    await userEvent.click(screen.getByRole('button', { name: 'Vote, 2 votes' }))
+    expect(submitVotes).toHaveBeenCalledExactlyOnceWith('another', ['another-nominee'])
+    expect(await screen.findByRole('button', { name: 'My votes (1)' })).toBeInTheDocument()
+  })
   it('submits a vote without opening the panel and shows the confirmed record when opened manually', async () => {
     renderVoting()
     const vote = await screen.findByRole('button', { name: 'Vote, 2 votes' })
     await mockSubmitted()
     await userEvent.click(vote)
-    await waitFor(() => expect(submitVotes).toHaveBeenCalledExactlyOnceWith(['idea-1']))
+    await waitFor(() => expect(submitVotes).toHaveBeenCalledExactlyOnceWith('hackathon-1', ['idea-1']))
     expect(await screen.findByRole('button', { name: 'Submitted, 3 votes' })).toBeInTheDocument()
     const myVotes = screen.getByRole('button', { name: 'My votes (1)' })
     expect(myVotes).toHaveAttribute('aria-expanded', 'false')
@@ -417,7 +442,7 @@ describe('ProjectShowcase', () => {
     await waitFor(() => expect(submitted).toBeEnabled())
     expect(screen.getByRole('button', { name: 'My votes (1)' })).toBeInTheDocument()
     await userEvent.click(submitted)
-    await waitFor(() => expect(deleteVoteRecord).toHaveBeenCalledExactlyOnceWith('idea-1'))
+    await waitFor(() => expect(deleteVoteRecord).toHaveBeenCalledExactlyOnceWith('hackathon-1', 'idea-1'))
     expect(await screen.findByRole('button', { name: 'Vote, 2 votes' })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByRole('button', { name: 'My votes (0)' })).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('dialog', { name: 'Delete Voting Record?' })).not.toBeInTheDocument()
@@ -454,14 +479,14 @@ describe('ProjectShowcase', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Vote, 2 votes' }))
     const submitted = await screen.findByRole('button', { name: 'Submitted, 3 votes' })
     await waitFor(() => expect(submitted).toBeEnabled())
-    expect(submitVotes).toHaveBeenCalledExactlyOnceWith(['individual-new'])
+    expect(submitVotes).toHaveBeenCalledExactlyOnceWith('hackathon-1', ['individual-new'])
     expect(screen.getByRole('button', { name: 'My votes (2)' })).toHaveTextContent('2')
     await userEvent.click(screen.getByRole('button', { name: 'Team', exact: true }))
     expect(screen.getByRole('button', { name: 'My votes (2)' })).toHaveTextContent('2')
     await userEvent.click(screen.getByRole('button', { name: 'Individual', exact: true }))
     getIdeas.mockResolvedValueOnce({ ...page, content })
     await userEvent.click(screen.getByRole('button', { name: 'Submitted, 3 votes' }))
-    await waitFor(() => expect(deleteVoteRecord).toHaveBeenCalledExactlyOnceWith('individual-new'))
+    await waitFor(() => expect(deleteVoteRecord).toHaveBeenCalledExactlyOnceWith('hackathon-1', 'individual-new'))
     expect(await screen.findByRole('button', { name: 'My votes (1)' })).toHaveTextContent('1')
     await userEvent.click(screen.getByRole('button', { name: 'Team', exact: true }))
     expect(screen.getByRole('button', { name: 'My votes (2)' })).toHaveTextContent('2')
@@ -539,7 +564,7 @@ describe('ProjectShowcase', () => {
     await userEvent.click(within(confirmation).getByRole('button', { name: 'Delete permanently' }))
     expect(await within(confirmation).findByRole('alert')).toHaveTextContent('Please try again.')
     await userEvent.click(within(confirmation).getByRole('button', { name: 'Delete permanently' }))
-    expect(deleteVoteRecord).toHaveBeenLastCalledWith('idea-1')
+    expect(deleteVoteRecord).toHaveBeenLastCalledWith('hackathon-1', 'idea-1')
     expect(await within(records).findByText('No submitted votes yet.')).toBeInTheDocument()
     await userEvent.click(within(records).getByRole('button', { name: 'Back to nominees' }))
     await mockSubmitted()

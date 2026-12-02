@@ -5,6 +5,7 @@ import {
   answerText, individualAnswerHeadings, plainAnswer, readNominationAnswer, tableLimits, teamAnswerHeadings,
   type FormattedAnswers, type NominationAnswer, type NominationLine, type NominationRun, type NominationTable,
 } from '../../lib/nominationFormatting'
+import './NominationAnswer.css'
 
 const marks = [['bold', 'strong'], ['italic', 'em'], ['underline', 'u']] as const
 const tools = [
@@ -100,10 +101,11 @@ interface AnswerEditorProps {
   maxLength?: number
   error?: string
   disabled?: boolean
+  required?: boolean
 }
 
 export function NominationAnswerEditor({
-  label, value, format, onChange, placeholder, minRows = 4, maxLength, error, disabled,
+  label, value, format, onChange, placeholder, minRows = 4, maxLength, error, disabled, required = true,
 }: AnswerEditorProps) {
   const id = useId()
   const editor = useRef<HTMLDivElement>(null)
@@ -213,7 +215,7 @@ export function NominationAnswerEditor({
   }
 
   return <Input.Wrapper label={label} labelProps={{ id: `${id}-label`, onClick: () => { if (!disabled) editor.current?.focus() } }}
-    required error={error} errorProps={{ id: `${id}-error` }} id={id}>
+    required={required} error={error} errorProps={{ id: `${id}-error` }} id={id}>
     <div onFocus={() => setFocused(true)} onBlur={(event) => {
       if (!event.currentTarget.contains(event.relatedTarget)) {
         setFocused(false)
@@ -240,7 +242,7 @@ export function NominationAnswerEditor({
       </Group>}
       {tableError && <Text size="sm" role="alert">{tableError}</Text>}
       <div ref={editor} id={id} role="textbox" aria-labelledby={`${id}-label`} aria-multiline="true"
-        aria-required="true" aria-invalid={Boolean(error)} aria-disabled={disabled}
+        aria-required={required} aria-invalid={Boolean(error)} aria-disabled={disabled}
         aria-describedby={error ? `${id}-error` : undefined} aria-placeholder={placeholder}
         contentEditable={!disabled} tabIndex={disabled ? -1 : 0}
         className="dp-answer-editor mantine-Input-input" data-empty={!value && !format} data-placeholder={placeholder}

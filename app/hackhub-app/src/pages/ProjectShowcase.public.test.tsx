@@ -17,13 +17,15 @@ vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect()
 Element.prototype.scrollIntoView = vi.fn()
 
 vi.mock('../store/authStore', () => ({ useAuthStore: () => ({ user: null }) }))
+const { getAwards } = vi.hoisted(() => ({ getAwards: vi.fn().mockResolvedValue({ content: [{ id: 'award-1', title: '2026 Award', status: 'running',
+  votingRules: { digitalPioneer: true, teamPerCategory: 5, individualScope: 'award', individualLimit: 5, departmentLimit: null } }] }) }))
 const { getNominations } = vi.hoisted(() => ({ getNominations: vi.fn().mockResolvedValue({ content: [{
   id: 'nominee-1', title: 'Public nomination', description: 'Published achievement', nominee_name: 'Associate',
   nominee_org_code: 'BD/DPA-SRE3', hackathon_id: 'award-1', category: 'Customer Values', technologies: [],
   images: [], votes: 2, status: 'submitted', created_at: '', submission_date: '',
 }] }) }))
 vi.mock('../services/publicAwardService', () => ({ PublicAwardService: {
-  getAwards: vi.fn().mockResolvedValue({ content: [{ id: 'award-1', title: '2026 Award', status: 'running' }] }),
+  getAwards,
   getNominations,
 } }))
 function LoginTarget() { return <p>Login destination: {useLocation().search}</p> }
@@ -54,6 +56,21 @@ describe('Public award browsing', () => {
     expect(english).toHaveTextContent('You may cast up to 5 votes in each Team category, for up to 15 Team votes in total.')
     expect(chinese).toHaveTextContent('团队奖项每个赛道最多可投 5 票，三个赛道合计最多 15 票。')
     expect(chinese).not.toHaveTextContent('本部门候选人')
+    expect(chinese).not.toHaveTextContent('两类名额分别计算。')
+  })
+
+  it('keeps an unbound BD entry empty and lets visitors explicitly choose another voting campaign', async () => {
+    const other = { id: 'other', title: 'Other award', status: 'running',
+      votingRules: { digitalPioneer: false, teamPerCategory: 3, individualScope: 'category', individualLimit: 4, departmentLimit: 2 } }
+    getAwards.mockResolvedValueOnce({ content: [other] }).mockResolvedValueOnce({ content: [other] })
+    getNominations.mockClear()
+    getNominations.mockResolvedValueOnce({ content: [] })
+    page()
+    expect(await screen.findByText('Digital Pioneer Award has no linked voting campaign.')).toBeInTheDocument()
+    expect(getNominations).not.toHaveBeenCalled()
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Voting award' }), 'other')
+    expect(await screen.findByRole('region', { name: 'Voting rules' })).toHaveTextContent('These two quotas are counted separately.')
+    expect(getNominations).toHaveBeenCalledExactlyOnceWith('other', 0)
   })
 
   it('shows one category badge per voting card for both nomination types', async () => {

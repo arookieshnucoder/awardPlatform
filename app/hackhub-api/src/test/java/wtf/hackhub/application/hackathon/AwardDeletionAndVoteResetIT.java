@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @WithMockUser(roles = "ADMIN")
 class AwardDeletionAndVoteResetIT extends PostgresIntegrationTest {
@@ -62,19 +63,22 @@ class AwardDeletionAndVoteResetIT extends PostgresIntegrationTest {
 	}
 
 	@Test
-	void resetting_all_votes_updates_counts_across_awards_and_preserves_other_users() {
+	void resetting_a_ballot_preserves_other_awards_and_other_users() {
 		UUID owner = UUID.fromString(insertProfile("admin@fixture.test", "Admin", "admin"));
 		UUID other = UUID.fromString(insertProfile("other@fixture.test", "Other", "participant"));
-		UUID first = idea(award(owner), owner), second = idea(award(owner), owner);
+		UUID firstAward = award(owner), secondAward = award(owner);
+		UUID first = idea(firstAward, owner), second = idea(secondAward, owner);
 		for (UUID id : List.of(first, second)) {
 			jdbc.update("INSERT INTO idea_votes(idea_id,user_id) VALUES (?,?),(?,?)", id, owner, id, other);
 		}
-		votes.clearAll(owner);
-		assertThat(jdbc.queryForObject("SELECT count(*) FROM idea_votes WHERE user_id=?", Integer.class, owner)).isZero();
+		assertThatThrownBy(() -> votes.clearAll(owner)).isInstanceOf(IllegalArgumentException.class);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM idea_votes WHERE user_id=?", Integer.class, owner)).isEqualTo(2);
+		votes.clearAll(firstAward, owner);
+		assertThat(jdbc.queryForObject("SELECT idea_id FROM idea_votes WHERE user_id=?", UUID.class, owner)).isEqualTo(second);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM idea_votes WHERE user_id=?", Integer.class, other)).isEqualTo(2);
-		for (UUID id : List.of(first, second)) {
-			assertThat(jdbc.queryForObject("SELECT votes FROM ideas WHERE id=?", Integer.class, id)).isOne();
-		}
+		assertThat(jdbc.queryForObject("SELECT votes FROM ideas WHERE id=?", Integer.class, first)).isOne();
+		assertThat(jdbc.queryForObject("SELECT votes FROM ideas WHERE id=?", Integer.class, second)).isEqualTo(2);
+		votes.clearAll(firstAward, owner);
 		votes.clearAll(owner);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM idea_votes", Integer.class)).isEqualTo(2);
 	}

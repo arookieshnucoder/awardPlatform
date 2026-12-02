@@ -1,4 +1,4 @@
-const nominationClosesAt = Date.parse('2026-11-28T23:59:00+08:00')
+export const nominationClosesAt = Date.parse('2026-11-28T23:59:00+08:00')
 export const nominationResubmissionClosesAt = Date.parse('2026-11-30T18:00:00+08:00')
 export const nominationResubmissionClosedMessage = 'Nomination resubmissions closed at 18:00 on November 30.'
 

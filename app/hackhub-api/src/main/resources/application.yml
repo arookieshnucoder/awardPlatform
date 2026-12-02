@@ -83,6 +83,7 @@ app:
     client-secret: ${APP_SSO_CLIENT_SECRET:}
     public-base-url: ${APP_SSO_PUBLIC_BASE_URL:}
   voting:
+    max-votes-per-track: 4
     max-individual-votes-per-award: 5
   auth:
     # Keep enabled for HTTPS deployments. HTTP-only local/internal Compose sets this to false.

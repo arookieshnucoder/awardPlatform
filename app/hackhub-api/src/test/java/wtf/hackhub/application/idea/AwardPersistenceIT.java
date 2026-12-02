@@ -70,6 +70,7 @@ class AwardPersistenceIT extends PostgresIntegrationTest {
 		outside = UUID.fromString(insertProfile("nickwang@bosch.com", "WANG Nick", "participant"));
 		award = awards.execute(new CreateHackathonUseCase.Command("Digital Pioneer", "Evidence", Instant.now(),
 				Instant.now().plusSeconds(86400), 4, 100, admin, null, List.of(), List.of())).getId();
+		bindDigitalPioneerCampaign(award);
 		team = UUID.fromString(
 				jdbc.queryForObject("INSERT INTO teams(name,hackathon_id,created_by) VALUES (?,?,?) RETURNING id::text",
 						String.class, "Nomination", award, admin));
