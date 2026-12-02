@@ -14,8 +14,8 @@ import java.util.zip.ZipInputStream;
 
 /** Parses the BD employee worksheet into identities belonging to a single event. */
 final class AwardRosterWorkbook {
-	record Person(String email, String name, String department, String head, boolean self, boolean employee, boolean hod) {}
-	private record Employee(int row, String email, String name, String department, String head) {}
+	record Person(String email, String name, String department, String head, boolean self, boolean employee, boolean hod, String personnelNumber) {}
+	private record Employee(int row, String email, String name, String department, String head, String personnelNumber) {}
 	private static final Pattern ADDRESS = Pattern.compile("[^\\s@]+@[^\\s@]+\\.[^\\s@]+");
 	private static final int MIB = 1024 * 1024;
 
@@ -60,12 +60,14 @@ final class AwardRosterWorkbook {
 		for (var cell : header) {
 			if (cell.getCellType() != CellType.STRING) continue;
 			String name = cell.getStringCellValue().strip();
-			if (required.contains(name) && columns.put(name, cell.getColumnIndex()) != null)
+			if ((required.contains(name) || name.equals("Pers.No.")) && columns.put(name, cell.getColumnIndex()) != null)
 				throw invalid("Duplicate worksheet column: " + name + ".");
 		}
 		if (!columns.keySet().containsAll(required)) throw invalid("Expected columns: Formatted Name, Org Unit, Nominating HoD, Email.");
 		Map<String,Employee> employees = new LinkedHashMap<>();
 		Map<String,List<String>> names = new HashMap<>();
+		var formatter = new DataFormatter(Locale.ROOT);
+		Integer numberColumn = columns.get("Pers.No.");
 		for (var row : sheet) {
 			if (row.getRowNum() == 0) continue;
 			int line = row.getRowNum() + 1;
@@ -74,13 +76,17 @@ final class AwardRosterWorkbook {
 			String head = value(row, columns.get("Nominating HoD"));
 			String email = value(row, columns.get("Email")).toLowerCase(Locale.ROOT);
 			if (name.isEmpty() && department.isEmpty() && head.isEmpty() && email.isEmpty()) continue;
+			var numberCell = numberColumn == null ? null : row.getCell(numberColumn);
+			String number = numberCell != null && (numberCell.getCellType() == CellType.NUMERIC || numberCell.getCellType() == CellType.STRING)
+					? formatter.formatCellValue(numberCell).strip() : "";
 			if (employees.size() >= 10000) throw invalid("The workbook supports at most 10000 employees.");
 			// Confirmed employee fallback from the BD directory.
 			if (email.isEmpty() && name.equals("Ms. 陈培艺/CHEN Peiyi")) email = "cpy8sgh@bosch.com";
 			if (name.isEmpty() || name.length() > 255 || department.length() > 255 || !validEmail(email))
 				throw invalid("Row " + line + ": check the employee name, email and department.");
 			email = NominationApprovalDirectory.verifiedAddressForRosterKey(email);
-			if (employees.putIfAbsent(email, new Employee(line, email, name, department, head)) != null)
+			if (employees.putIfAbsent(email, new Employee(line, email, name, department, head,
+					number.isEmpty() || number.length() > 64 ? null : number)) != null)
 				throw invalid("Row " + line + ": duplicate employee email.");
 			names.computeIfAbsent(nameKey(name), ignored -> new ArrayList<>()).add(email);
 		}
@@ -107,10 +113,10 @@ final class AwardRosterWorkbook {
 		for (var employee : employees.values()) {
 			String head = assignments.get(employee.email());
 			result.add(new Person(employee.email(), employee.name(), employee.department(), head,
-					employee.email().equals(head), true, heads.containsKey(employee.email())));
+					employee.email().equals(head), true, heads.containsKey(employee.email()), employee.personnelNumber()));
 		}
 		heads.forEach((address, name) -> {
-			if (!employees.containsKey(address)) result.add(new Person(address, name, "", null, false, false, true));
+			if (!employees.containsKey(address)) result.add(new Person(address, name, "", null, false, false, true, null));
 		});
 		return result;
 	}

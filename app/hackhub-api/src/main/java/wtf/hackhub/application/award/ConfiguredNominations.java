@@ -36,8 +36,9 @@ public class ConfiguredNominations {
 			FROM award_nominations n
 			""";
 	private static final Pattern WORD = Pattern.compile("(?U)\\S+");
+	private static final Pattern INVISIBLE_TEXT = Pattern.compile("(?U)[\\s\\p{Cf}]*");
 	private static final String FORMATS_KEY = "_formats";
-	private static final long MAX_FILE_BYTES = 10L * 1024 * 1024;
+	private static final long MIB = 1024L * 1024;
 	private static final Set<String> IMAGES = Set.of("image/jpeg", "image/png", "image/webp");
 	private static final Set<String> TEAM_DOCUMENTS = Set.of("application/pdf", "text/plain", "text/markdown", "application/zip");
 	private final AwardWorkflowAccess access;
@@ -296,6 +297,7 @@ public class ConfiguredNominations {
 	}
 
 	private Evidence validate(AwardDirectory.Event event, UUID user, Submission input) {
+		if (INVISIBLE_TEXT.matcher(input.title()).matches()) throw bad("Enter a nomination title.");
 		var fields = fields(event.definition(), input.nominationType());
 		if (event.definition().tracks().stream().noneMatch(t -> t.id().equals(input.trackId())))
 			throw bad("Choose a track from this event.");
@@ -306,7 +308,8 @@ public class ConfiguredNominations {
 		for (var field : fields) {
 			validKeys.add(field.key());
 			var value = answers.path(field.key());
-			if (value.isMissingNode() || value.isNull() || (value.isTextual() && value.asText().isBlank()) || (value.isArray() && value.isEmpty() && "members".equals(field.type()))) {
+			if (value.isMissingNode() || value.isNull() || (value.isTextual() && INVISIBLE_TEXT.matcher(value.textValue()).matches())
+					|| (value.isArray() && value.isEmpty() && "members".equals(field.type()))) {
 				if (field.required()) throw bad("Required: " + field.label());
 				continue;
 			}
@@ -374,11 +377,13 @@ public class ConfiguredNominations {
 		var field = fields(event.definition(), type).stream().filter(f -> f.key().equals(key))
 				.findFirst().orElseThrow(() -> bad("Unknown nomination field."));
 		if (!Set.of("image", "attachment").contains(field.type())) throw bad("This field does not accept files.");
-		if (upload.isEmpty() || upload.getSize() > MAX_FILE_BYTES) throw bad("Choose a file of up to 10 MiB.");
+		int maxMiB = field.type().equals("attachment") && field.maxFileMiB() != null ? field.maxFileMiB() : 10;
+		if (upload.isEmpty() || upload.getSize() > maxMiB * MIB) throw bad("Choose a file of up to " + maxMiB + " MiB.");
 		String mime;
 		try (var stream = upload.getInputStream()) { mime = detector.detect(stream); }
 		var allowed = field.type().equals("image") ? IMAGES : type.equals("team") ? TEAM_DOCUMENTS : Set.of("application/pdf");
-		if (!allowed.contains(mime)) throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported file format for this field.");
+		if (!allowed.contains(mime) || (Boolean.FALSE.equals(field.allowArchives()) && mime.equals("application/zip")))
+			throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported file format for this field.");
 		String name = Optional.ofNullable(upload.getOriginalFilename()).orElse("").replace('\\','/');
 		name = name.substring(name.lastIndexOf('/') + 1).strip();
 		if (name.isBlank() || name.length() > 255 || name.chars().anyMatch(Character::isISOControl)) throw bad("Choose a valid file name.");

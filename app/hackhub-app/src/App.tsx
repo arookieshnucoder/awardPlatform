@@ -40,7 +40,11 @@ const committeeLoaders = {
   leaderboard: () => import('./pages/Leaderboard').then((module) => ({ default: module.Leaderboard })),
 }
 const AcceptInvitation = lazy(() => import('./pages/AcceptInvitation').then((module) => ({ default: module.AcceptInvitation })))
-const ChinaAward = lazy(() => import('./pages/ChinaAward'))
+let chinaAwardImport: Promise<{ default: ComponentType }> | undefined
+const loadChinaAward = () => chinaAwardImport ??= import('./pages/ChinaAward').catch((error: unknown) => {
+  chinaAwardImport = undefined
+  throw error
+})
 
 function DeferredPage({ load }: { load: () => Promise<{ default: ComponentType }> }) {
   const [Page, setPage] = useState<ComponentType>()
@@ -100,6 +104,7 @@ function CampaignProjectsRedirect() {
 function App() {
   const location = useLocation()
   const { user, loading, initialized, initialize } = useAuthStore()
+  const chinaAwardRoute = (location.pathname === '/' && location.hash !== '#overview') || /^\/award-events(?:\/|$)/.test(location.pathname)
 
   // Initialize auth on app start
   useEffect(() => {
@@ -110,13 +115,14 @@ function App() {
 
   // Download route modules alongside session restoration and access checks.
   useEffect(() => {
+    if (chinaAwardRoute) void loadChinaAward().catch(() => { /* The route reports load failures when rendered. */ })
     if (/^\/(awards(?:\/[^/]+)?|committee|hackathons)$/.test(location.pathname)) {
       void loadAwardManagement().catch(() => { /* The lazy route handles import failures when rendered. */ })
     }
     if (/^\/(nominate|projects)\/?$/.test(location.pathname)) preloadProjectShowcase()
     const committee = /^\/hackathons\/[^/]+\/(judge|leaderboard)\/?$/.exec(location.pathname)?.[1] as keyof typeof committeeLoaders | undefined
     if (committee) void committeeLoaders[committee]().catch(() => { /* The route reports load failures. */ })
-  }, [location.pathname])
+  }, [location.pathname, chinaAwardRoute])
 
   // Keep the login form mounted while submitting so failed attempts retain their input.
   if (!initialized || (loading && location.pathname !== '/login')) {
@@ -143,8 +149,8 @@ function App() {
   if (location.pathname === '/' && location.hash === '#overview') {
     return <Navigate to="/DigitalPioneerAward#overview" replace />
   }
-  if (location.pathname === '/' || /^\/award-events(?:\/|$)/.test(location.pathname)) {
-    return <Suspense fallback={<LoadingOverlay visible />}><ChinaAward /></Suspense>
+  if (chinaAwardRoute) {
+    return <DeferredPage load={loadChinaAward} />
   }
 
   // Website sections share the original layout after authentication.

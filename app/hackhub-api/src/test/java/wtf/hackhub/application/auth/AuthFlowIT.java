@@ -76,6 +76,19 @@ class AuthFlowIT extends PostgresIntegrationTest {
 	}
 
 	@Test
+	void anotherAccountCanSignInAndRefreshIndependently() {
+		var first = registerUseCase.execute("first@example.test", "First", "TestPassword1!");
+		var second = registerUseCase.execute("second@example.test", "Second", "TestPassword2!");
+		var firstLogin = loginUseCase.execute(first.getEmail(), "TestPassword1!");
+		var secondLogin = loginUseCase.execute(second.getEmail(), "TestPassword2!");
+		var firstRefreshed = refreshTokenUseCase.execute(firstLogin.refreshToken());
+		assertThat(firstRefreshed.profile().getId()).isEqualTo(first.getId());
+		assertThat(firstRefreshed.refreshToken()).isNotEqualTo(secondLogin.refreshToken());
+		logoutUseCase.execute(first.getId());
+		assertThat(refreshTokenUseCase.execute(secondLogin.refreshToken()).profile().getId()).isEqualTo(second.getId());
+	}
+
+	@Test
 	void logout_invalidates_all_tokens_for_user() {
 		registerUseCase.execute("eve@test.com", "Eve", "Secret99!");
 		LoginUseCase.TokenPair tokens = loginUseCase.execute("eve@test.com", "Secret99!");

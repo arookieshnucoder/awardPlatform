@@ -9,7 +9,7 @@ import { formatDate } from './awardPresentation'
 
 const labels = {
   nominee: ['Nomination', '提名'], hod: ['HoD approval', 'HoD 审批'], voter: ['Voting', '投票'],
-  scorer: ['Scoring', '评分'], eventAdmin: ['Event administrator', '活动管理员'],
+  scorer: ['Committee judge', '委员会评委'], eventAdmin: ['Event administrator', '活动管理员'],
 } as const
 type Grants = Record<keyof typeof labels, boolean>
 type Person = {

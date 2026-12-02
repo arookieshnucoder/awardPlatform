@@ -54,7 +54,7 @@ it('assigns several permissions by profile, with a paginated HoD picker', async 
   const dialog = within(screen.getByRole('dialog'))
   expect(dialog.queryByLabelText('Account email')).not.toBeInTheDocument()
   fireEvent.click(dialog.getByRole('checkbox', { name: 'Nomination' }))
-  fireEvent.click(dialog.getByRole('checkbox', { name: 'Scoring' }))
+  fireEvent.click(dialog.getByRole('checkbox', { name: 'Committee judge' }))
   fireEvent.click(dialog.getByRole('checkbox', { name: 'Voting' }))
   expect(await dialog.findByRole('option', { name: /head@example.test/ })).toHaveValue('head')
   fireEvent.change(dialog.getByLabelText('Assigned HoD'), { target: { value: 'head' } })
@@ -73,11 +73,11 @@ it('gives admins all permissions by default while retaining explicit selections'
   const dialog = within(screen.getByRole('dialog'))
   fireEvent.click(dialog.getByRole('checkbox', { name: 'Voting' }))
   fireEvent.click(dialog.getByRole('checkbox', { name: 'Event administrator' }))
-  for (const role of ['Nomination', 'HoD approval', 'Voting', 'Scoring']) {
+  for (const role of ['Nomination', 'HoD approval', 'Voting', 'Committee judge']) {
     expect(dialog.getByRole('checkbox', { name: role })).toBeChecked()
     expect(dialog.getByRole('checkbox', { name: role })).toBeDisabled()
   }
   fireEvent.click(dialog.getByRole('checkbox', { name: 'Event administrator' }))
   expect(dialog.getByRole('checkbox', { name: 'Voting' })).toBeChecked()
-  expect(dialog.getByRole('checkbox', { name: 'Scoring' })).not.toBeChecked()
+  expect(dialog.getByRole('checkbox', { name: 'Committee judge' })).not.toBeChecked()
 })

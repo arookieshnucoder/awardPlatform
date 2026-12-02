@@ -46,7 +46,7 @@ function assertRequestAccount(userId: string | null) {
   if (active !== null && active !== userId) expireSession()
 }
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+async function request<T>(path: string, options: RequestOptions = {}, parse: (response: Response) => Promise<T> = response => response.json()): Promise<T> {
   const { body, skipAuth, ...rest } = options
   const userId = skipAuth ? null : tokenStore.getUserId()
   assertRequestAccount(userId)
@@ -102,7 +102,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 
   if (response.status === 204) return undefined as T
-  const payload = await response.json() as T
+  const payload = await parse(response)
   assertRequestAccount(userId)
   return payload
 }
@@ -139,6 +139,7 @@ async function refreshSession(userId: string | null): Promise<boolean> {
 export const api = {
   get: <T>(path: string, opts?: RequestOptions) =>
     request<T>(path, { ...opts, method: 'GET' }),
+  download: (path: string) => request(path, { method: 'GET', cache: 'no-store' }, response => response.blob()),
   post: <T>(path: string, body?: unknown, opts?: RequestOptions) =>
     request<T>(path, { ...opts, method: 'POST', body }),
   put: <T>(path: string, body?: unknown, opts?: RequestOptions) =>

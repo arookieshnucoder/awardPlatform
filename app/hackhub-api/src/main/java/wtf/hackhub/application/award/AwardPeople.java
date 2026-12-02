@@ -29,7 +29,7 @@ public class AwardPeople {
 			    coalesce(m.can_nominate,false) nominee, coalesce(m.can_vote,false) voter,
 			    coalesce(m.can_score,false) scorer, coalesce(m.is_hod,false) hod, coalesce(m.is_admin,false) admin,
 			    coalesce(i.can_nominate,false) roster_nominee, coalesce(i.can_vote,false) roster_voter,
-			    coalesce(i.can_score,false) roster_scorer, coalesce(i.is_hod,false) roster_hod
+			    coalesce(i.is_hod,false) roster_hod
 			  FROM profiles p JOIN award_events e ON e.id=?
 			  LEFT JOIN verified v ON v.profile_id=p.id
 			  LEFT JOIN members i ON i.roster_email=v.email
@@ -39,7 +39,7 @@ public class AwardPeople {
 			  UNION ALL
 			  SELECT i.member_key, null, i.roster_name, i.roster_email, null, btrim(i.department),
 			    false, true, null, '', CASE WHEN i.is_hod THEN i.member_key END,
-			    false, false, false, false, false, i.can_nominate, i.can_vote, i.can_score, i.is_hod
+			    false, false, false, false, false, i.can_nominate, i.can_vote, i.is_hod
 			  FROM members i
 			  WHERE i.roster_email IS NOT NULL AND NOT EXISTS (SELECT 1 FROM verified v WHERE v.email=i.roster_email)
 			)
@@ -50,7 +50,7 @@ public class AwardPeople {
 			  AND position(lower(?) in lower(department)) > 0
 			""";
 	private static final String ANY_GRANT = "(owner OR admin OR nominee OR voter OR scorer OR hod "
-			+ "OR roster_nominee OR roster_voter OR roster_scorer OR roster_hod)";
+			+ "OR roster_nominee OR roster_voter OR roster_hod)";
 
 	private final JdbcTemplate db;
 	private final AwardWorkflowAccess access;
@@ -80,7 +80,7 @@ public class AwardPeople {
 			case "admin" -> " AND (owner OR admin)";
 			case "nominee" -> " AND (owner OR admin OR nominee OR roster_nominee)";
 			case "voter" -> " AND (owner OR admin OR voter OR roster_voter)";
-			case "scorer" -> " AND (owner OR admin OR scorer OR roster_scorer)";
+			case "scorer" -> " AND (owner OR admin OR scorer)";
 			case "hod" -> " AND (owner OR admin OR hod OR roster_hod)";
 			case "assigned-hod" -> " AND hod_key IS NOT NULL";
 			default -> throw new ResponseStatusException(BAD_REQUEST, "Unknown permission filter.");
@@ -101,7 +101,7 @@ public class AwardPeople {
 				rs.getString("department"), rs.getBoolean("owner"),
 				rs.getBoolean("imported"), rs.getObject("hod_id", UUID.class), rs.getString("hod_name"), rs.getObject("hod_key", UUID.class),
 				new Grants(rs.getBoolean("nominee"), rs.getBoolean("voter"), rs.getBoolean("scorer"), rs.getBoolean("hod"), rs.getBoolean("admin")),
-				new Grants(rs.getBoolean("roster_nominee"), rs.getBoolean("roster_voter"), rs.getBoolean("roster_scorer"),
+				new Grants(rs.getBoolean("roster_nominee"), rs.getBoolean("roster_voter"), false,
 						rs.getBoolean("roster_hod"), false));
 	}
 }

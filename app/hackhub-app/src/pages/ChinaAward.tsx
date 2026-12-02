@@ -1,22 +1,25 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useDebouncedValue } from '@mantine/hooks'
-import { Link, matchPath, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom'
+import { Modal } from '@mantine/core'
+import { Link, matchPath, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { IconGlobe, IconMenu2, IconSearch, IconStar } from '@tabler/icons-react'
 import { useAuthStore } from '../store/authStore'
 import { awardDirectory, type AwardEvent, type AwardStatus, type AwardView, type Locale } from '../services/awardDirectoryService'
 import { AwardReel } from '../components/ChinaAward/AwardReel'
-import { AwardEditor } from '../components/ChinaAward/AwardEditor'
 import { AwardRulesPreview } from '../components/ChinaAward/AwardRulesPreview'
 import { AwardTimeline } from '../components/ChinaAward/AwardTimeline'
-import { EventRoster } from '../components/ChinaAward/EventRoster'
-import ConfiguredAwardWorkflow from '../components/ChinaAward/ConfiguredAwardWorkflow'
 import { canOpenWorkflow, sectionStage, stageNotice } from '../components/ChinaAward/workflowStage'
 import { showEntryNotice } from '../lib/entryNotice'
 import { awardWorkflow, workflowKey } from '../services/configuredAwardWorkflow'
 import { backdrop, directoryPath, editPath, eventPath, formatDate, legacyPath, milestones, overviewPath, statusOf, text, theme } from '../components/ChinaAward/awardPresentation'
 import boschLogo from '../components/ChinaAward/assets/bosch.svg'
+import '../components/ChinaAward/ConfiguredAwardWorkflow.css'
 import './ChinaAward.css'
+
+const AwardEditor = lazy(() => import('../components/ChinaAward/AwardEditor').then(module => ({ default: module.AwardEditor })))
+const EventRoster = lazy(() => import('../components/ChinaAward/EventRoster').then(module => ({ default: module.EventRoster })))
+const ConfiguredAwardWorkflow = lazy(() => import('../components/ChinaAward/ConfiguredAwardWorkflow'))
 
 const viewPaths = { all: directoryPath, following: directoryPath + '/following', organized: directoryPath + '/organized' }
 const views = {
@@ -184,12 +187,20 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
   const { slug = '', section } = useParams()
   const { hash } = useLocation()
   const cache = useQueryClient()
+  const navigate = useNavigate()
+  const [draftToDelete, setDraftToDelete] = useState<string>()
   const record = useEventRecord(userId, slug)
   const access = useEventPermissions(userId, slug, record.data)
   const permissions = access.isError ? undefined : access.data
   const ownNominations = useQuery({ queryKey: [...workflowKey(userId, slug), 'mine'],
     queryFn: () => awardWorkflow.mine(slug), enabled: !!permissions && !permissions.canNominate, staleTime: 0 })
   const publication = useMutation({ mutationFn: awardDirectory.publish, onSuccess: () => cache.invalidateQueries({ queryKey: ['award-directory', userId] }) })
+  const deletion = useMutation({ mutationFn: awardDirectory.deleteDraft, onSuccess: (_, event) => {
+    cache.removeQueries({ queryKey: ['award-directory', userId, 'event', event.slug], exact: true })
+    void cache.invalidateQueries({ queryKey: ['award-directory', userId, 'organized'] })
+    navigate(viewPaths.organized, { replace: true })
+  } })
+  const confirmingDelete = draftToDelete === slug
   const zh = locale === 'zh'
   useEffect(() => {
     if (hash === '#timeline' && record.data) document.getElementById('timeline')?.scrollIntoView?.()
@@ -204,6 +215,10 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
     if (!event.canManage) return <main className="wrap page"><p role="alert">{zh ? '需要本活动的管理员权限。' : 'Event administrator access is required.'}</p></main>
   }
   const definition = event.definition
+  const contacts = [
+    { label: zh ? '活动负责人' : 'Award Event Coordinator', email: definition.contacts?.coordinatorEmail },
+    { label: zh ? '部门邮箱' : 'Department Email', email: definition.contacts?.departmentEmail },
+  ]
   const needsSharedRubric = Object.keys(definition.criteriaByType ?? {}).length > 0
   const links = [
     ['nominate', zh ? '开始提名' : 'Start Your Nomination'],
@@ -232,23 +247,39 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
             <Link className="secondary" to={editPath(event) + (needsSharedRubric ? '#scoring' : '')}>{needsSharedRubric
               ? (zh ? '设置活动统一评分标准' : 'Set event-wide scoring criteria') : (zh ? '编辑草稿' : 'Edit draft')}</Link>
             {!needsSharedRubric && (definition.windows.nomination
-              ? <button type="button" className="secondary" disabled={publication.isPending} onClick={() => publication.mutate(event)}>{zh ? '发布活动概览' : 'Publish event overview'}</button>
+              ? <button type="button" className="secondary" disabled={publication.isPending || confirmingDelete} onClick={() => publication.mutate(event)}>{zh ? '发布活动概览' : 'Publish event overview'}</button>
               : <Link className="secondary" to={editPath(event) + '#timeline'}>{zh ? '设置提名时间以发布' : 'Set nomination dates to publish'}</Link>)}
+            <button type="button" className="secondary nomination-delete" disabled={publication.isPending || deletion.isPending}
+              onClick={() => { deletion.reset(); setDraftToDelete(slug) }}>{zh ? '删除草稿' : 'Delete draft'}</button>
           </>}
         </div>
         {publication.error && <p className="form-error" role="alert">{publication.error.message}</p>}
       </div>
     </section>
+    {confirmingDelete && !event.published && event.canManage && <Modal opened withinPortal={false} centered
+      title={zh ? '删除活动草稿？' : 'Delete event draft?'} closeOnEscape={!deletion.isPending}
+      closeOnClickOutside={!deletion.isPending} withCloseButton={!deletion.isPending}
+      onClose={() => { if (!deletion.isPending) setDraftToDelete(undefined) }}>
+      <p><strong>{text(definition.title, locale)}</strong></p>
+      <p>{zh ? '删除后，草稿将从「我组织的活动」移除，原始记录会保留。' : 'This draft will be removed from Organized Events. Its records will be retained.'}</p>
+      {deletion.error && <p className="form-error" role="alert">{deletion.error.message}</p>}
+      <div className="form-actions">
+        <button type="button" className="quiet" disabled={deletion.isPending} onClick={() => setDraftToDelete(undefined)}>{zh ? '取消' : 'Cancel'}</button>
+        <button type="button" className="secondary nomination-delete" disabled={deletion.isPending}
+          onClick={() => deletion.mutate(event)}>{zh ? '确认删除' : 'Confirm deletion'}</button>
+      </div>
+    </Modal>}
     <div className="event-worklinks" aria-label={zh ? '活动操作' : 'Event actions'}>
       {links.filter(([path]) => canShowLink(path)).map(([path, label]) => <Link key={path} aria-current={path === section ? 'page' : undefined}
         className="secondary" to={overviewPath(event) + '/' + path} onClick={e => showEntryNotice(e, stageNotice(event, sectionStage(path)))}>{label}</Link>)}
     </div>
     {access.isError && <p role="alert">{access.error.message} <button onClick={() => void access.refetch()}>{zh ? '重试' : 'Retry'}</button></p>}
-    {section ? <div key={userId + '/' + slug + '/' + section}>
+    {section ? <Suspense key={userId + '/' + slug + '/' + section}
+      fallback={<p className="event-content" role="status">{zh ? '正在加载活动…' : 'Loading event…'}</p>}>
       {section === 'people' ? <div className="event-content"><EventRoster {...{ slug, userId, locale }} /></div> : event.published
         ? <ConfiguredAwardWorkflow {...{ event, userId, locale, section }} />
         : <p className="event-content">{zh ? '发布后开放活动办理。' : 'Publish this event before opening its workflows.'}</p>}
-    </div> : <div className="event-content">
+    </Suspense> : <div className="event-content">
       {definition.description && <section className="chapter"><h2>{zh ? '活动介绍' : 'Introduction'}</h2><p>{text(definition.description, locale)}</p></section>}
       <section className="chapter"><h2>{zh ? '奖项赛道' : 'Award tracks'}</h2>
         <div className="track-grid">{definition.tracks.map((track) => <article key={track.id}><h3>{text(track.name, locale)}</h3>
@@ -258,11 +289,16 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
       {definition.rules && <section className="chapter"><h2>{zh ? '评选规则' : 'Award rules'}</h2><p>{text(definition.rules, locale)}</p></section>}
       <AwardRulesPreview definition={definition} locale={locale} />
       {definition.prizes && <section className="chapter"><h2>{zh ? '奖品' : 'Prize'}</h2><p>{text(definition.prizes, locale)}</p></section>}
+      {contacts.some(contact => contact.email) && <section className="chapter">
+        <h2>{zh ? '活动联系人' : 'Event Contacts'}</h2>
+        {contacts.map(({ label, email }) => email && <p key={label}><strong>{label}</strong>{' '}
+          <a className="textlink" href={'mailto:' + encodeURIComponent(email).replace('%40', '@')}>{email}</a></p>)}
+      </section>}
     </div>}
   </main>
 }
 
-function Manage({ locale, userId }: { locale: Locale; userId: string }) {
+function Manage({ locale, userId, creatorEmail }: { locale: Locale; userId: string; creatorEmail: string }) {
   const [search] = useSearchParams()
   const slug = search.get('edit')
   const event = useQuery({
@@ -274,7 +310,9 @@ function Manage({ locale, userId }: { locale: Locale; userId: string }) {
   if (slug && (!event.data?.canManage || event.data.published)) return <Navigate to={viewPaths.organized} replace />
   return <>
     <Directory view="organized" {...{ locale, userId }} />
-    <AwardEditor key={slug ?? 'new'} event={event.data} {...{ locale, userId }} />
+    <Suspense fallback={<p className="wrap" role="status">{locale === 'zh' ? '正在加载活动表单…' : 'Loading event form…'}</p>}>
+      <AwardEditor key={slug ?? 'new'} event={event.data} {...{ locale, userId, creatorEmail }} />
+    </Suspense>
   </>
 }
 
@@ -338,7 +376,7 @@ export default function ChinaAward() {
       <Route path={viewPaths.organized} element={<Directory key="organized" view="organized" {...common} />} />
       <Route path={directoryPath + '/help'} element={<Help locale={locale} />} />
       <Route path={directoryPath + '/e/:slug/:section?'} element={<Overview {...common} />} />
-      <Route path={directoryPath + '/manage'} element={<Manage {...common} />} />
+      <Route path={directoryPath + '/manage'} element={<Manage {...common} creatorEmail={user.email} />} />
       <Route path="*" element={<Navigate to={directoryPath} replace />} />
     </Routes>
     <footer><div className="wrap"><b>Bosch · China Award</b></div></footer>

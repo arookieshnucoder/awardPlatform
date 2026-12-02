@@ -17,6 +17,11 @@ export type AwardField = {
   required: boolean
   maxWords?: number
   options?: string[]
+  help?: string
+  helpZh?: string
+  maxFileMiB?: number
+  allowArchives?: boolean
+  useTrackDescription?: boolean
 }
 
 export type AwardDefinition = {
@@ -26,6 +31,7 @@ export type AwardDefinition = {
   description?: Localized | null
   rules?: Localized | null
   prizes?: Localized | null
+  contacts?: { coordinatorEmail?: string | null; departmentEmail?: string | null } | null
   nominationType: NominationType
   tracks: { id: string; name: Localized; description?: Localized }[]
   timezone: string
@@ -80,6 +86,7 @@ export const awardDirectory = {
   save: (slug: string, version: number, definition: AwardDefinition, roster?: File) =>
     api.put<AwardEvent>(`${eventEndpoint(slug)}/config/draft`, draftRequest({ version, definition }, roster)),
   publish: (event: AwardEvent) => api.post<AwardEvent>(`${eventEndpoint(event.slug)}/publish`, { version: event.version }),
+  deleteDraft: (event: AwardEvent) => api.delete(`${eventEndpoint(event.slug)}/config/draft?version=${event.version}`),
   follow: (event: AwardEvent) => event.followed
     ? api.delete(`${eventEndpoint(event.slug)}/follow`)
     : api.put(`${eventEndpoint(event.slug)}/follow`),

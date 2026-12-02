@@ -1,11 +1,15 @@
 package wtf.hackhub.presentation.award;
 
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import wtf.hackhub.application.award.AwardApprovalWorkbook;
 import wtf.hackhub.application.award.ConfiguredNominations;
 import wtf.hackhub.application.award.ConfiguredNominations.*;
 
@@ -18,9 +22,11 @@ import java.util.UUID;
 @RequestMapping("/api/v1/award-events/{slug}")
 public class ConfiguredNominationController {
 	private final ConfiguredNominations nominations;
+	private final AwardApprovalWorkbook workbook;
 
-	public ConfiguredNominationController(ConfiguredNominations nominations) {
+	public ConfiguredNominationController(ConfiguredNominations nominations, AwardApprovalWorkbook workbook) {
 		this.nominations = nominations;
+		this.workbook = workbook;
 	}
 
 	@GetMapping("/nominations/mine")
@@ -47,6 +53,13 @@ public class ConfiguredNominationController {
 	@GetMapping("/approvals")
 	public List<Nomination> approvals(@AuthenticationPrincipal UUID user, @PathVariable String slug) {
 		return nominations.approvals(user, slug);
+	}
+
+	@GetMapping(value = "/approvals/export", produces = AwardApprovalWorkbook.MIME)
+	public ResponseEntity<byte[]> exportApprovals(@AuthenticationPrincipal UUID user, @PathVariable String slug) throws IOException {
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"hod-approvals.xlsx\"")
+				.body(workbook.export(user, slug));
 	}
 
 	@GetMapping("/nominations/{id}")

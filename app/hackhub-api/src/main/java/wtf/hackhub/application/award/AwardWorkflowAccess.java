@@ -43,9 +43,10 @@ public class AwardWorkflowAccess {
 	public record Roles(@Email @Size(max = 320) String email, @Size(max = 120) String department,
 			UUID hodId, boolean nominee, boolean voter, boolean scorer, boolean eventAdmin, boolean hod) {}
 
+	// Older workbook imports copied is_hod into can_score. Committee grants belong to platform profiles.
 	private static final String MEMBERS = """
 			SELECT m.member_key, coalesce(m.roster_name,p.name) AS name, m.department, m.hod_id, m.can_nominate, m.can_vote,
-			       m.can_score, m.is_admin, m.is_hod, coalesce(m.roster_email,p.email) AS email,
+			       (m.can_score AND m.profile_id IS NOT NULL), m.is_admin, m.is_hod, coalesce(m.roster_email,p.email) AS email,
 			       m.roster_id IS NOT NULL AS imported, m.allow_self_approval
 			FROM award_event_members m LEFT JOIN profiles p ON p.id = m.profile_id WHERE m.event_id = ?
 			""";
@@ -113,10 +114,15 @@ public class AwardWorkflowAccess {
 	}
 
 	public Member member(UUID eventId, UUID user) {
-		var matches = db.query(VERIFIED + MEMBERS + """
-				 AND (m.profile_id=? OR m.roster_email=(SELECT v.email FROM verified v WHERE v.profile_id=?))
+		var matches = db.query("""
+				WITH claim AS (SELECT min(lower(verified_email)) email FROM sso_identities
+				    WHERE profile_id=? AND verified_email IS NOT NULL HAVING count(DISTINCT lower(verified_email))=1),
+				verified AS (SELECT c.email FROM claim c WHERE NOT EXISTS (
+				    SELECT 1 FROM sso_identities s WHERE s.profile_id<>? AND lower(s.verified_email)=c.email))
+				""" + MEMBERS + """
+				 AND (m.profile_id=? OR m.roster_email=(SELECT email FROM verified))
 				 ORDER BY imported DESC
-				""", MAP, eventId, user, user);
+				""", MAP, user, user, eventId, user);
 		if (matches.isEmpty()) return null;
 		var first = matches.getFirst();
 		if (matches.size() == 1) return first;

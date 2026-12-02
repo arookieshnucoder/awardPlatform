@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import type { AwardDefinition } from '../../services/awardDirectoryService'
 import { AwardRulesPreview } from './AwardRulesPreview'
 import { createBdRegistrationTemplate } from './bdRegistrationTemplate'
+import { createRbcnRegistrationTemplate } from './rbcnRegistrationTemplate'
 
 const legacyDraft: AwardDefinition = {
   title: { en: 'Existing award' }, organizer: 'Quality', nominationType: 'team', poolMode: 'separate',
@@ -27,6 +28,24 @@ function preview(name: string | RegExp) {
   return within(screen.getByRole('dialog'))
 }
 
+it('changes the RBCN bilingual writing guidance with the selected award category', () => {
+  render(<AwardRulesPreview definition={{ ...legacyDraft, ...createRbcnRegistrationTemplate() }} locale="en" />)
+  const form = preview(/team.*preview form/i)
+  expect(form.getByLabelText('Team Coordinator')).toHaveAttribute('readonly')
+  const background = form.getByRole('textbox', { name: /Background & Goals/ })
+  expect(background.getAttribute('placeholder')).toMatch(/Please briefly describe the project background.*\n请简要描述项目背景/)
+  expect(background).toHaveValue('')
+  expect(form.getByText('Up to 300 words')).toBeVisible()
+  const values = form.getByRole('textbox', { name: /Values in Action/ })
+  expect(values.getAttribute('placeholder')).toMatch(/团队主动倾听并识别/)
+  expect(values.getAttribute('placeholder')).toMatch(/identifying the deep pain points/)
+  fireEvent.change(form.getByLabelText('Award Category'), { target: { value: 'delivery' } })
+  expect(values.getAttribute('placeholder')).toMatch(/面对困难和高难度挑战/)
+  expect(values.getAttribute('placeholder')).toMatch(/Actual actions demonstrating entrepreneurial spirit/)
+  expect(values.getAttribute('placeholder')).not.toMatch(/团队主动倾听并识别/)
+  expect(form.getByLabelText('Supporting Attachment')).toHaveAttribute('accept', '.pdf,.md,.txt')
+})
+
 it('distinguishes the two BD voting pools and attaches required and optional materials to the right form', () => {
   render(<AwardRulesPreview definition={{ ...legacyDraft, ...createBdRegistrationTemplate() }} locale="zh" />)
   expect(screen.getByText('团队', { selector: 'b' }).parentElement).toHaveTextContent('团队 · 每条赛道最多 5 票 · 可撤票')
@@ -36,7 +55,7 @@ it('distinguishes the two BD voting pools and attaches required and optional mat
   expect(team.getByLabelText(/Achievement Summary/)).toHaveAttribute('readonly')
   expect(team.getByText('最多 200 词')).toBeVisible()
   expect(team.getByLabelText('Supporting Attachment')).toBeDisabled()
-  expect(team.getByPlaceholderText('输入 @ 搜索本届成员')).toBeDisabled()
+  expect(team.getByPlaceholderText('输入 @ 搜索本届成员，多位成员用分号分隔')).toBeDisabled()
   expect(team.queryByLabelText('提名名称')).not.toBeInTheDocument()
   expect(team.getAllByRole('button')).toHaveLength(1)
   fireEvent.click(team.getByRole('button', { name: '关闭预览' }))

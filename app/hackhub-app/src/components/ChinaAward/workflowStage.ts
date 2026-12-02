@@ -32,7 +32,7 @@ export function canOpenWorkflow(access: WorkflowAccess | undefined, section: str
     case 'records':
     case 'votes': return access.canVote
     case 'scoring': return access.canScore
-    case 'results': return access.canManage || (access.canViewResults ?? access.canScore)
+    case 'results': return access.canManage || access.canViewResults === true
     case 'people':
     case 'manage-nominations': return access.canManage
     default: return false

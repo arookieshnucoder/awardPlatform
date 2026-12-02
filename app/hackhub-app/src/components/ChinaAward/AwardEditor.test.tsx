@@ -48,7 +48,7 @@ function openEditor(event?: AwardEvent, hash = '') {
   render(<MantineProvider env="test"><QueryClientProvider client={cache}>
     <MemoryRouter initialEntries={['/award-events/manage' + hash]}>
       <Routes>
-        <Route path="/award-events/manage" element={<AwardEditor locale="en" userId="organizer-1" event={event} />} />
+        <Route path="/award-events/manage" element={<AwardEditor locale="en" userId="organizer-1" creatorEmail="creator@example.test" event={event} />} />
         <Route path="/award-events/e/:slug" element={<PreviewRoute />} />
       </Routes>
     </MemoryRouter>
@@ -72,6 +72,64 @@ function submit() {
 function openTracks() {
   fireEvent.click(screen.getByText(/^Award tracks ·/, { selector: 'summary' }))
 }
+
+it('creates an RBCN team-only draft with four bilingual tracks and the preset pictures', async () => {
+  const fetch = vi.fn(async () => new Response(new Blob(['preview'], { type: 'image/jpeg' })))
+  vi.stubGlobal('fetch', fetch)
+  vi.mocked(awardDirectory.image).mockImplementation(async (_slug, purpose) => ({ id: purpose + '-id' }))
+  try {
+    openEditor()
+    setValue(screen.getByLabelText('Registration template'), 'rbcn')
+    expect(screen.getByLabelText('Event name')).toHaveValue('2026 RBCN Excellent Team Award')
+    expect(screen.getByLabelText('Nomination type')).toHaveValue('team')
+    expect(screen.getByRole('img', { name: 'Event card cover preview' })).toBeVisible()
+    submit()
+    expect(await screen.findByLabelText('Preview path')).toBeVisible()
+    const [, definition, roster] = vi.mocked(awardDirectory.create).mock.calls[0]
+    expect(roster).toBeUndefined()
+    expect(definition.tracks.map(track => track.name.zh)).toEqual(['聚力共赢', '使命必达', '协同共进', '创变未来'])
+    expect(Object.keys(definition.forms)).toEqual(['team'])
+    expect(definition.forms.team).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'background', maxWords: 300, help: expect.stringContaining('Please briefly describe'),
+        helpZh: expect.stringContaining('请简要描述项目背景') }),
+      expect.objectContaining({ key: 'values', maxWords: 500, useTrackDescription: true }),
+      expect.objectContaining({ key: 'attachment', maxFileMiB: 20, allowArchives: false }),
+    ]))
+    expect(definition.prizes).toBeUndefined()
+    expect(awardDirectory.save).toHaveBeenCalledWith('2026-rbcn-excellent-team-award', 7,
+      expect.objectContaining({ coverImageId: 'cover-id', backgroundImageId: 'background-id' }))
+    expect(fetch).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('saves custom bilingual form prompts, prize text and contacts in the draft', async () => {
+  openEditor()
+  fillIdentity()
+  fireEvent.click(screen.getByText('Nomination forms', { selector: 'summary' }))
+  const summary = screen.getAllByText(/Achievement Summary.*Long text/, { selector: 'summary' })[0]
+  fireEvent.click(summary)
+  const row = within(summary.closest('details')!)
+  setValue(row.getByLabelText('Input prompt (Chinese)'), '  请描述成果。  ')
+  setValue(row.getByLabelText('Input prompt (English)'), '  Describe your outcome.  ')
+  fireEvent.click(screen.getByText('Prizes (Optional)', { selector: 'summary' }))
+  const prizes = screen.getByLabelText('Prize description (Chinese)').closest('details')!
+  expect(prizes).toHaveAttribute('data-registration-section', 'prizes')
+  setValue(within(prizes).getByLabelText('Prize description (Chinese)'), '团队奖杯')
+  setValue(within(prizes).getByLabelText('Prize description (English)'), 'Team trophy')
+  fireEvent.click(screen.getByText('Event Contacts', { selector: 'summary' }))
+  expect(screen.getByLabelText('Award Event Coordinator Email')).toHaveValue('creator@example.test')
+  const department = screen.getByLabelText('Department Email')
+  expect(department).toHaveValue('')
+  setValue(department, 'department@example.test')
+  submit()
+  expect(await screen.findByLabelText('Preview path')).toBeVisible()
+  const [, definition] = vi.mocked(awardDirectory.create).mock.calls[0]
+  expect(definition.forms.team).toContainEqual(expect.objectContaining({ help: 'Describe your outcome.', helpZh: '请描述成果。' }))
+  expect(definition.prizes).toEqual({ zh: '团队奖杯', en: 'Team trophy' })
+  expect(definition.contacts).toEqual({ coordinatorEmail: 'creator@example.test', departmentEmail: 'department@example.test' })
+})
 
 it('keeps unsaved event fields when the organiser dismisses the optional file picker', async () => {
   openEditor()
@@ -170,7 +228,9 @@ it('validates the optional roster and lets an organiser replace a rejected workb
   const template = screen.getByText('Download the employee and HoD roster template (.xlsx)')
   expect(template).toHaveAttribute('href', '/templates/award-employee-roster.xlsx')
   expect(template).toHaveAttribute('download')
-  expect(section.closest('details')).toBe(section.closest('fieldset')!.lastElementChild)
+  const contacts = screen.getByText('Event Contacts', { selector: 'summary' }).closest('details')
+  expect(section.closest('details')?.nextElementSibling).toBe(contacts)
+  expect(contacts).toBe(section.closest('fieldset')!.lastElementChild)
   fireEvent.click(section)
   const input = screen.getByLabelText(/^Employee roster \(/)
   fireEvent.change(input, { target: { files: [new File(['csv'], 'employees.csv')] } })

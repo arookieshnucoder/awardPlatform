@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MantineProvider } from '@mantine/core'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { notifications } from '@mantine/notifications'
@@ -9,7 +10,7 @@ import { useAuthStore } from '../store/authStore'
 import ChinaAward from './ChinaAward'
 
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }))
-vi.mock('../services/awardDirectoryService', () => ({ awardDirectory: { get: vi.fn(), list: vi.fn(), highlights: vi.fn(), follow: vi.fn() } }))
+vi.mock('../services/awardDirectoryService', () => ({ awardDirectory: { get: vi.fn(), list: vi.fn(), highlights: vi.fn(), follow: vi.fn(), deleteDraft: vi.fn() } }))
 vi.mock('../services/configuredAwardWorkflow', async (importOriginal) => ({
   ...await importOriginal<typeof import('../services/configuredAwardWorkflow')>(),
   awardWorkflow: { access: vi.fn(), mine: vi.fn() },
@@ -32,7 +33,8 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); useAuthStore.setState({ user
 
 function open(path: string) {
   const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={cache}><MemoryRouter initialEntries={[path]}><ChinaAward /></MemoryRouter></QueryClientProvider>)
+  render(<MantineProvider env="test"><QueryClientProvider client={cache}><MemoryRouter initialEntries={[path]}>
+    <ChinaAward /></MemoryRouter></QueryClientProvider></MantineProvider>)
 }
 
 function awardPage(content: AwardEvent[], page = 0, total = content.length) {
@@ -73,12 +75,42 @@ const event: AwardEvent = {
 
 const published: AwardEvent = { ...event, published: true }
 
+it('shows the saved contacts at the bottom of the activity overview as email links', async () => {
+  vi.mocked(awardDirectory.get).mockResolvedValue({ ...published, definition: { ...published.definition,
+    prizes: { en: 'Team trophy' },
+    contacts: { coordinatorEmail: 'coordinator+awards@example.test', departmentEmail: 'department@example.test' },
+  } })
+  open('/award-events/e/quality')
+  const heading = await screen.findByRole('heading', { name: 'Event Contacts' })
+  const contacts = within(heading.closest('section')!)
+  expect(heading.closest('section')).toBe(heading.closest('.event-content')?.lastElementChild)
+  expect(contacts.getByRole('link', { name: 'coordinator+awards@example.test' })).toHaveAttribute('href', 'mailto:coordinator%2Bawards@example.test')
+  expect(contacts.getByRole('link', { name: 'department@example.test' })).toHaveAttribute('href', 'mailto:department@example.test')
+})
+
+it('requires confirmation before deleting a draft, then returns to Organized Events', async () => {
+  const draft = { ...event, canManage: true, version: 2 }
+  vi.mocked(awardDirectory.get).mockResolvedValue(draft)
+  vi.mocked(awardDirectory.deleteDraft).mockResolvedValue(undefined)
+  open('/award-events/e/quality')
+  const remove = await screen.findByRole('button', { name: 'Delete draft' })
+  fireEvent.click(remove)
+  const confirmation = () => within(screen.getByRole('dialog', { name: 'Delete event draft?' }))
+  fireEvent.click(confirmation().getByRole('button', { name: 'Cancel' }))
+  expect(awardDirectory.deleteDraft).not.toHaveBeenCalled()
+  fireEvent.click(remove)
+  fireEvent.click(confirmation().getByRole('button', { name: 'Confirm deletion' }))
+  await screen.findByRole('heading', { name: 'Organized Events' })
+  expect(awardDirectory.deleteDraft).toHaveBeenCalledWith(draft)
+})
+
 it('keeps header and detail actions on the overview and shows a stage-specific bottom-right notice', async () => {
   vi.mocked(awardDirectory.get).mockResolvedValue(published)
   vi.mocked(awardWorkflow.access).mockResolvedValue({ canNominate: true, canApprove: true, canVote: true, canScore: true, canManage: false })
   open('/award-events/e/quality')
   const header = within(screen.getByRole('banner'))
   await screen.findByRole('link', { name: 'Start Your Nomination' })
+  expect(screen.queryByRole('button', { name: 'Delete draft' })).not.toBeInTheDocument()
   const checks = [
     [header.getByRole('link', { name: 'Nomination' }), 'Nomination'],
     [header.getByRole('link', { name: 'Browse & Vote' }), 'Voting'],

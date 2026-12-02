@@ -94,6 +94,13 @@ public class AwardDirectoryController {
 		return directory.save(user, slug, request.version(), request.definition());
 	}
 
+	@DeleteMapping("/{slug}/config/draft")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void deleteDraft(@AuthenticationPrincipal UUID user, @PathVariable String slug,
+			@RequestParam @Min(1) int version) {
+		directory.deleteDraft(user, slug, version);
+	}
+
 	@PostMapping("/{slug}/publish")
 	public AwardDirectory.Event publish(@AuthenticationPrincipal UUID user, @PathVariable String slug,
 			@RequestBody @Valid Publication request) {

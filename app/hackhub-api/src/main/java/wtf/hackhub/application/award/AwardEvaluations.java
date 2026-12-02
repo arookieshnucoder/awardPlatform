@@ -178,7 +178,7 @@ public class AwardEvaluations {
 			return new Evaluation(n, rubric(event.definition(), n),
 					scores == null ? null : List.of((Integer[]) scores.getArray()), rs.getString("comment"),
 					rs.getBigDecimal("weighted_total"));
-		}, user, user, event.id()).stream().filter(e -> !e.criteria().isEmpty()).toList();
+		}, user, user, event.id());
 	}
 
 	static BigDecimal total(List<AwardDefinition.Criterion> rubric, List<Integer> scores) {

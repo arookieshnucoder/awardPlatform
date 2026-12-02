@@ -91,23 +91,45 @@ class AwardEvaluationsIT extends PostgresIntegrationTest {
 	void hodCanScoreApprovedNominationsWithoutCommitteeOrVotingGrants() throws Exception {
 		var owner = person("admin");
 		var head = person("participant");
+		var otherHead = person("participant");
+		var eventAdmin = person("participant");
 		var event = event(owner, false, SCOPED);
 		var other = event(owner, false, SCOPED);
 		jdbc.update("INSERT INTO award_event_members(event_id,profile_id,department,is_hod) VALUES (?,?,'BD/CTG-X',true)",
 				event.id(), head);
+		jdbc.update("INSERT INTO award_event_members(event_id,profile_id,department,is_hod) VALUES (?,?,'BD/OTHER',true)",
+				event.id(), otherHead);
+		jdbc.update("INSERT INTO award_event_members(event_id,profile_id,is_admin) VALUES (?,?,true)", event.id(), eventAdmin);
 		var approved = nomination(event.id(), "team", "delivery", "approved", "");
 		var pending = nomination(event.id(), "team", "impact", "pending", "");
 
 		assertThat(judging.evaluations(head, event.slug())).extracting(e -> e.candidate().id()).containsExactly(approved);
+		assertThat(judging.evaluations(otherHead, event.slug())).extracting(e -> e.candidate().id()).containsExactly(approved);
+		assertThat(judging.evaluations(eventAdmin, event.slug())).extracting(e -> e.candidate().id()).containsExactly(approved);
 		assertThat(nominations.detail(head, event.slug(), approved).id()).isEqualTo(approved);
 		judging.score(head, event.slug(), approved, List.of(8), "HoD assessment");
 		judging.score(owner, event.slug(), approved, List.of(6), "Admin assessment");
-		assertThat(judging.resultDetails(owner, event.slug(), approved).evaluations()).hasSize(2);
+		judging.score(otherHead, event.slug(), approved, List.of(9), "Second HoD assessment");
+		judging.score(eventAdmin, event.slug(), approved, List.of(7), "Delegated admin assessment");
+		assertThat(judging.resultDetails(owner, event.slug(), approved).evaluations()).hasSize(4);
 		rejects(HttpStatus.NOT_FOUND, () -> judging.score(head, event.slug(), pending, List.of(8), ""));
 		rejects(HttpStatus.FORBIDDEN, () -> judging.evaluations(head, other.slug()));
 		rejects(HttpStatus.FORBIDDEN, () -> judging.candidates(head, event.slug(), false));
 		rejects(HttpStatus.FORBIDDEN, () -> judging.vote(head, event.slug(), approved, true));
 		rejects(HttpStatus.FORBIDDEN, () -> judging.results(head, event.slug()));
+	}
+
+	@Test
+	void showsApprovedNominationsWhenTheRubricIsMissingButRejectsRatings() throws Exception {
+		var owner = person("participant");
+		var event = event(owner, false, "\"poolMode\":\"separate\"");
+		var approved = nomination(event.id(), "team", "delivery", "approved", "");
+		nomination(event.id(), "team", "impact", "pending", "");
+		assertThat(judging.evaluations(owner, event.slug())).singleElement().satisfies(sheet -> {
+			assertThat(sheet.candidate().id()).isEqualTo(approved);
+			assertThat(sheet.criteria()).isEmpty();
+		});
+		rejects(HttpStatus.FORBIDDEN, () -> judging.score(owner, event.slug(), approved, List.of(8), ""));
 	}
 
 	@Test

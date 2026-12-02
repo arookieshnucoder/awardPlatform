@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useCallback, useState, type FormEvent } from 'react'
 import { Alert, Combobox, Text, TextInput, useCombobox } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
 import { Link } from 'react-router-dom'
@@ -13,6 +13,7 @@ import { NominationFields } from './NominationFields'
 import { Failure, Materials, UploadedNominationFile, WorkflowDialog } from './WorkflowCommon'
 import { type WorkflowProps, nominationTitleField, typeTrack, useStageWindow } from './workflowStage'
 import { overviewPath } from './awardPresentation'
+import { CoreTeamMembersInput } from '../DigitalPioneer/CoreTeamMembersInput'
 
 function memberMention(value: string) {
   const query = value.trim().match(/^[@＠](.*)$/u)?.[1].trim() ?? ''
@@ -89,11 +90,61 @@ function MemberPicker({ value, names, update, field, event, userId, locale }: Wo
   </fieldset>
 }
 
+interface MemberInput {
+  text: string
+  labels: Record<string, string>
+}
+
 interface FormState {
   title: string; trackId: string; answers: Answers; formats: NominationFormats
   memberNames: Record<string, string>; fileNames: Record<string, string>
+  memberInputs?: Record<string, MemberInput>
 }
 type Props = WorkflowProps & { original?: EventNomination; done: () => void }
+
+function uniqueLabel(name: string, used: string[], department?: string) {
+  if (!used.includes(name)) return name
+  const qualified = department ? `${name} (${department})` : name
+  let label = qualified
+  for (let suffix = 2; used.includes(label); suffix++) label = `${qualified} (${suffix})`
+  return label
+}
+
+function readMemberInput(form: FormState, key: string): MemberInput {
+  const edited = form.memberInputs?.[key]
+  if (edited) return edited
+  const members = form.answers[key]
+  const labels: Record<string, string> = {}
+  for (const id of Array.isArray(members) ? members : []) {
+    labels[id] = uniqueLabel(form.memberNames[id] || id, Object.values(labels))
+  }
+  return { text: Object.values(labels).join('; '), labels }
+}
+
+function splitMembers(text: string) {
+  return text.trim() ? text.split(';').map(name => name.trim()) : []
+}
+
+function TeamMemberPicker({ field, input, update, event, locale }: WorkflowProps & {
+  field: AwardField
+  input: MemberInput
+  update: (value: MemberInput, selected?: { id: string; name: string }) => void
+}) {
+  const { slug } = event
+  const search = useCallback(async (query: string, signal: AbortSignal) => {
+    const matches = await awardWorkflow.members(slug, query, signal)
+    return matches.map(person => ({ id: person.profileId, name: person.name, orgUnit: person.department ?? '' }))
+  }, [slug])
+  return <CoreTeamMembersInput value={input.text} onChange={text => update({ ...input, text })} scoped={{
+    label: field.label,
+    required: field.required,
+    placeholder: locale === 'zh' ? '输入 @ 加中文或英文姓名关键词搜索，从结果中选择，多位成员用分号分隔。'
+      : 'Type @ followed by a name keyword, choose a match, and separate members with semicolons.',
+    search,
+    memberLabel: person => input.labels[person.id] ?? uniqueLabel(person.name, Object.values(input.labels), person.orgUnit),
+    onSelect: (text, person, label) => update({ text, labels: { ...input.labels, [person.id]: label } }, person),
+  }} />
+}
 
 export function ConfiguredNominationForm(props: Props) {
   const kinds = entryKinds(props.event.definition.nominationType)
@@ -143,6 +194,19 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
   const projectName = nominationTitleField(fields)
   const title = (projectName ? String(form.answers[projectName.key] ?? '') : form.title).trim()
   const setAnswer = (key: string, value: string | string[]) => setForm(old => ({ ...old, answers: { ...old.answers, [key]: value } }))
+  const setTeamMembers = (key: string, input: MemberInput, selected?: { id: string; name: string }) => {
+    const idsByLabel = new Map(Object.entries(input.labels).map(([id, label]) => [label, id]))
+    const ids = splitMembers(input.text).flatMap(label => {
+      const id = idsByLabel.get(label)
+      return id ? [id] : []
+    })
+    setForm(old => ({
+      ...old,
+      memberInputs: { ...old.memberInputs, [key]: input },
+      answers: { ...old.answers, [key]: [...new Set(ids)] },
+      memberNames: selected ? { ...old.memberNames, [selected.id]: selected.name } : old.memberNames,
+    }))
+  }
   const setRichAnswer = (key: string, value: string, format?: NominationAnswer) => setForm(old => {
     const formats = { ...old.formats }
     if (format) formats[key] = format
@@ -150,7 +214,8 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
     return { ...old, answers: { ...old.answers, [key]: value }, formats }
   })
   const upload = useMutation({ mutationFn: async ({ field, selected }: { field: AwardField; selected: File }) => {
-    if (!selected.size || selected.size > 10 * 1024 * 1024) throw new Error(zh ? '文件须非空且不超过 10 MiB。' : 'Choose a nonempty file up to 10 MiB.')
+    const maxMiB = field.type === 'attachment' ? field.maxFileMiB ?? 10 : 10
+    if (!selected.size || selected.size > maxMiB * 1024 * 1024) throw new Error(zh ? `文件须非空且不超过 ${maxMiB} MiB。` : `Choose a nonempty file up to ${maxMiB} MiB.`)
     if (field.type === 'image') { const error = validatePersonalPhoto(selected); if (error) throw new Error(error) }
     return awardWorkflow.file(event.slug, kind, field.key, selected, original?.id)
   }, onSuccess: (file, { field }) => setForm(old => ({ ...old, answers: { ...old.answers, [field.key]: file.id }, fileNames: { ...old.fileNames, [file.id]: file.name } })) })
@@ -176,14 +241,20 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
     if (blocked || review) return
     for (const field of fields) {
       const value = form.answers[field.key]
-      if (field.required && !(Array.isArray(value) ? value.length : value?.trim())) {
+      if (kind === 'team' && field.type === 'members' && field.key === 'core_members' &&
+          splitMembers(readMemberInput(form, field.key).text).length !== (Array.isArray(value) ? value.length : 0)) {
+        setProblem(zh ? '请用 @ 搜索并选择每位核心成员，每人只添加一次，姓名之间用分号分隔。'
+          : 'Choose each core team member from the @ search, list each person once, and separate names with semicolons.')
+        return
+      }
+      if (field.required && !(Array.isArray(value) ? value.length : /[^\p{White_Space}\p{Cf}]/u.test(value ?? ''))) {
         setProblem(field.label + (zh ? '为必填项。' : ' is required.')); return
       }
-      if (field.maxWords && typeof value === 'string' && value.trim().split(/\s+/u).length > field.maxWords) {
+      if (field.maxWords && typeof value === 'string' && (value.match(/[^\p{White_Space}]+/gu)?.length ?? 0) > field.maxWords) {
         setProblem(field.label + (zh ? '超过字数上限。' : ' exceeds its word limit.')); return
       }
     }
-    if (!title || !form.trackId) { setProblem(zh ? '请填写提名名称并选择赛道。' : 'Enter a nomination title and choose a track.'); return }
+    if (!/[^\p{White_Space}\p{Cf}]/u.test(title) || !form.trackId) { setProblem(zh ? '请填写提名名称并选择赛道。' : 'Enter a nomination title and choose a track.'); return }
     setProblem('')
     setReview(true)
   }
@@ -202,7 +273,9 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
         const stored: FormState = JSON.parse(raw)
         if (typeof stored.title !== 'string' || !event.definition.tracks.some(t => t.id === stored.trackId) || !stored.answers || !stored.fileNames || !stored.memberNames ||
             !Object.values(stored.answers).every(v => typeof v === 'string' || Array.isArray(v) && v.every(s => typeof s === 'string')) ||
-            !Object.values(stored.formats ?? {}).every(Array.isArray)) throw new Error()
+            !Object.values(stored.formats ?? {}).every(Array.isArray) ||
+            !Object.values(stored.memberInputs ?? {}).every(input => typeof input?.text === 'string' &&
+              input.labels && Object.values(input.labels).every(label => typeof label === 'string'))) throw new Error()
         setForm({ ...stored, formats: stored.formats ?? {} })
       }
       setMessage(save ? (zh ? '草稿已保存在此浏览器。' : 'Draft saved in this browser.') : (zh ? '已恢复草稿。' : 'Draft restored.'))
@@ -216,12 +289,15 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
         <button type="button" className="secondary" onClick={() => draft(false)}>{zh ? '恢复草稿' : 'Restore draft'}</button>
       </div>}
       <NominationFields definition={event.definition} kind={kind} locale={locale} editor={{
+        coordinator: employeeName,
         disabled: blocked || review,
         ...form, changeTitle: title => setForm({ ...form, title }), changeTrack: trackId => setForm({ ...form, trackId }),
         changeAnswer: setAnswer, changeRichAnswer: setRichAnswer, upload: (field, selected) => upload.mutate({ field, selected }),
         filePreview: (field, id) => <UploadedNominationFile key={id} {...props} id={id} name={form.fileNames[id] ?? field.label} autoPreview
           image={field.type === 'image'} />,
         memberPicker: field => {
+          if (kind === 'team' && field.key === 'core_members') return <TeamMemberPicker {...props} field={field}
+            input={readMemberInput(form, field.key)} update={(value, selected) => setTeamMembers(field.key, value, selected)} />
           const ids = form.answers[field.key]
           return <MemberPicker {...props} field={field} value={Array.isArray(ids) ? ids : []} names={form.memberNames}
             update={(members, names) => setForm({ ...form, answers: { ...form.answers, [field.key]: members }, memberNames: names })} />

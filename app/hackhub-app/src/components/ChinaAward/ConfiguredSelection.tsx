@@ -72,6 +72,8 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
     (!searchTerm || row.title.toLowerCase().includes(searchTerm) || row.department?.toLowerCase().includes(searchTerm))).map(row => row.id))
   const query = scoring ? sheets : results ? totals : candidates
   const ratings = sheets.data?.filter(sheet => shown.has(sheet.candidate.id)) ?? []
+  const rubricMissing = scoring && sheets.isSuccess && !event.definition.criteria?.length &&
+    !Object.keys(event.definition.criteriaByType ?? {}).length
   const selectedSheet = ratings.find(sheet => sheet.candidate.id === selectedRating)
   const submitted = candidates.data?.filter(candidate => candidate.voted) ?? []
   const locateVote = (candidate: Candidate) => {
@@ -124,7 +126,11 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
         {shared.sameDepartmentLimit != null && (zh ? ' 同部门最多 ' + shared.sameDepartmentLimit + ' 票。' : ' Same-department limit: ' + shared.sameDepartmentLimit + '.')}</p>)}
     {!cartOpened && <Failure error={vote.error} locale={locale} />}
     {query.isPending && <p role="status">…</p>}{notice && <p role="status">{notice}</p>}
-    {entries && !shown.size && <p>{zh ? '当前筛选条件下暂无记录。' : 'No entries match these filters.'}</p>}
+    {rubricMissing && <p role="status">{zh ? '本活动尚未配置评分标准。已通过的提名可查看，配置评分标准后可提交评分。'
+      : 'Scoring criteria are not configured. You can view approved nominations now and submit ratings once the criteria are set.'}</p>}
+    {entries && !shown.size && <p>{scoring && !entries.length
+      ? (zh ? '暂无已通过审批的提名。' : 'No approved nominations yet.')
+      : (zh ? '当前筛选条件下暂无记录。' : 'No entries match these filters.')}</p>}
     {browse && <div className="candidate-grid">{candidates.data?.filter(row => shown.has(row.id)).map(candidate => {
       const limit = quota?.limit ?? shared?.votesPerPool
       const used = usage.get(poolKey(candidate)) ?? 0
@@ -158,12 +164,13 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
     {scoring && <>
       {!!ratings.length && <div className="workflow-table"><table className="workflow-review-list">
         <thead><tr><th scope="col">{zh ? '提名' : 'Nomination'}</th><th scope="col">{zh ? '我的评分' : 'My rating'}</th></tr></thead>
-        <tbody>{ratings.map(sheet => <tr key={sheet.candidate.id}>
+        <tbody>{ratings.map(sheet => <tr key={sheet.candidate.id} className="workflow-review-row">
           <td><button className="textlink workflow-record" type="button" aria-haspopup="dialog"
             onClick={() => setSelectedRating(sheet.candidate.id)}>{sheet.candidate.title}</button>
             <div className="nomination-meta">{typeTrack(event, sheet.candidate.nominationType, sheet.candidate.trackId, locale)}</div>
           </td>
-          <td>{sheet.weightedTotal == null ? (zh ? '待评分' : 'Not rated') : sheet.weightedTotal.toFixed(2) + ' / 10'}</td>
+          <td>{sheet.weightedTotal != null ? sheet.weightedTotal.toFixed(2) + ' / 10'
+            : sheet.criteria.length ? (zh ? '待评分' : 'Not rated') : (zh ? '缺少评分标准' : 'No scoring criteria')}</td>
         </tr>)}</tbody>
       </table></div>}
       <WorkflowDialog title={selectedSheet?.candidate.title} locale={locale} size="min(70rem, calc(100vw - 2rem))"
@@ -188,13 +195,15 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
           <td>{typeTrack(event, row.nominationType, row.trackId, locale)}</td>
           <td>{row.averageScore?.toFixed(2) ?? '—'}</td><td>{row.scoreCount}</td><td>{row.voteCount}</td>
         </tr>
-        {expanded && <tr className="workflow-result-details"><td colSpan={6} id={detailsId}><RankingBreakdown {...props} id={row.id} /></td></tr>}
+        {expanded && <tr className="workflow-result-details"><td colSpan={6} id={detailsId}>
+          <RankingBreakdown {...props} id={row.id} showComments={!access.canManage} />
+        </td></tr>}
       </Fragment>
     })}</tbody></table></div>}
   </>
 }
 
-function RankingBreakdown({ event, locale, userId, id }: WorkflowProps & { id: string }) {
+function RankingBreakdown({ event, locale, userId, id, showComments }: WorkflowProps & { id: string; showComments: boolean }) {
   const zh = locale === 'zh'
   const details = useQuery({ queryKey: [...workflowKey(userId, event.slug), 'result-details', id],
     queryFn: () => awardWorkflow.resultDetails(event.slug, id) })
@@ -207,12 +216,14 @@ function RankingBreakdown({ event, locale, userId, id }: WorkflowProps & { id: s
       {criteria.map((criterion, index) => <th scope="col" key={index}>
         {(zh ? criterion.labelZh || criterion.label : criterion.label)} · {criterion.weight}%
       </th>)}
-      <th scope="col">{zh ? '加权总分' : 'Weighted total'}</th><th scope="col">{zh ? '评语' : 'Comments'}</th>
+      <th scope="col">{zh ? '加权总分' : 'Weighted total'}</th>
+      {showComments && <th scope="col">{zh ? '评语' : 'Comments'}</th>}
     </tr></thead>
     <tbody>{evaluations.map(row => <tr key={row.scorerId}>
       <th scope="row">{row.scorerName}</th>
       {criteria.map((_, index) => <td key={index}>{row.scores[index] ?? '—'}</td>)}
-      <td>{row.weightedTotal.toFixed(2)}</td><td>{row.comment || '—'}</td>
+      <td>{row.weightedTotal.toFixed(2)}</td>
+      {showComments && <td>{row.comment || '—'}</td>}
     </tr>)}</tbody>
   </table></div>
 }
@@ -261,16 +272,19 @@ function ScoreSheet({ sheet, open, onSaved, ...props }: Props & { sheet: Evaluat
                 </Popover>}
               </div>
               {description && <VisuallyHidden id={helpId}>{description}</VisuallyHidden>}
-              <input id={inputId} type="number" required min={1} max={10} step={1} value={values[index]}
-                aria-describedby={description ? helpId : undefined}
-                onChange={e => {
-                  const value = e.currentTarget.value
-                  setValues(current => current.map((old, i) => i === index ? value : old))
-                }}/>
+              <div className="workflow-score-input">
+                <input id={inputId} type="number" required min={1} max={10} step={1} value={values[index]}
+                  aria-describedby={description ? helpId : undefined}
+                  onChange={e => {
+                    const value = e.currentTarget.value
+                    setValues(current => current.map((old, i) => i === index ? value : old))
+                  }}/>
+                <span aria-hidden="true">/ 10</span>
+              </div>
             </div>
           })}
           <label className="field">{zh ? '评语' : 'Comments'}<textarea rows={2} value={comment} maxLength={3000} onChange={e => setComment(e.target.value)} /></label>
-          <p>{zh ? '加权总分' : 'Weighted total'} · {weighted}</p>
+          <p>{zh ? '加权总分' : 'Weighted total'} · {weighted} / 10</p>
           <button className="secondary" disabled={!complete}>{sheet.scores ? (zh ? '更新评分' : 'Update rating') : (zh ? '提交评分' : 'Submit rating')}</button>
         </fieldset>
         <Failure error={save.error} locale={locale}/>

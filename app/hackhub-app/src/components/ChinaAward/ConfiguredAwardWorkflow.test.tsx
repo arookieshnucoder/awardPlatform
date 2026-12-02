@@ -100,6 +100,34 @@ it('previews member and uploaded file names, then submits the scoped track and I
   })
 })
 
+it('reuses the team member textarea for a returned nomination while submitting only selected event member IDs', async () => {
+  const teamEvent = { ...event, definition: { ...event.definition, forms: { team: [
+    event.definition.forms.team![0],
+    { key: 'core_members', type: 'members' as const, label: 'Core Team Member', required: true },
+  ] } } }
+  api.detail.mockResolvedValue({ ...nomination, status: 'rejected',
+    answers: { ...nomination.answers, core_members: ['p-1'] }, memberNames: { 'p-1': 'First Member' } })
+  api.members.mockResolvedValue([{ profileId: 'p-2', name: 'Second Member', department: 'Quality' }])
+  api.resubmit.mockResolvedValue(nomination)
+  open('nominate', teamEvent, 'user-1', '/award-events/e/quality-award/nominate?edit=nom-2')
+  const members = await screen.findByRole('textbox', { name: /Core Team Member/ })
+  expect(members).toHaveValue('First Member')
+  fireEvent.change(members, { target: { value: 'First Member；＠Sec' } })
+  fireEvent.click(await screen.findByRole('option', { name: /Second Member/ }))
+  expect(members).toHaveValue('First Member;Second Member')
+  expect(api.members).toHaveBeenCalledWith(event.slug, 'Sec', expect.any(AbortSignal))
+  fireEvent.change(members, { target: { value: 'First Member;Second Member; Unknown' } })
+  click('Review nomination')
+  expect(screen.getByRole('alert')).toHaveTextContent('Choose each core team member from the @ search')
+  fireEvent.change(members, { target: { value: 'Second Member;First Member' } })
+  click('Review nomination')
+  const preview = within(await screen.findByRole('dialog', { name: 'Nomination preview' }))
+  expect(preview.getByText('Second Member; First Member')).toBeVisible()
+  fireEvent.click(preview.getByRole('button', { name: 'Confirm and submit' }))
+  await waitFor(() => expect(api.resubmit).toHaveBeenCalledWith(event.slug, nomination.id, 2,
+    expect.objectContaining({ answers: { project_name: 'Prototype', core_members: ['p-2', 'p-1'] } })))
+})
+
 it('preserves long-text formatting when saving a draft, previewing, returning to edit, and submitting', async () => {
   const richEvent = { ...event, definition: { ...event.definition, forms: { team: [...event.definition.forms.team!,
     { key: 'summary', type: 'richText' as const, label: 'Achievement summary', required: true }] } } }
@@ -522,21 +550,57 @@ it('shows the authoritative deadline when the server clock crosses it first', as
   await waitFor(() => expect(notifications.show).toHaveBeenCalledWith(expect.objectContaining({ message: closedNotice, position: 'bottom-right' })))
 })
 
-it('enables and closes a stage on a page that stays open across both Beijing-time boundaries', () => {
+it.each([
+  ['nomination', 'Nomination'], ['resubmission', 'Resubmission'], ['approval', 'HoD Approval'],
+  ['voting', 'Voting'], ['scoring', 'Committee Scoring'],
+] as const)('enables and closes %s on a page kept open across both Beijing-time boundaries', (stage, label) => {
   vi.useFakeTimers()
   const opensAt = '2027-04-01T09:00:00+08:00'
   const closesAt = '2027-04-01T09:00:05+08:00'
   vi.setSystemTime(Date.parse(opensAt) - 1000)
   try {
-    const timed = { ...event, canManage: false, definition: { ...event.definition, windows: { voting: { opensAt, closesAt } } } }
-    const hook = renderHook(() => useStageWindow(timed, 'voting'))
-    expect(hook.result.current).toEqual({ open: false, reason: 'Voting is coming soon.' })
+    const timed = { ...event, canManage: false, definition: { ...event.definition, windows: { [stage]: { opensAt, closesAt } } } }
+    const hook = renderHook(() => useStageWindow(timed, stage))
+    expect(hook.result.current).toEqual({ open: false, reason: label + ' is coming soon.' })
     act(() => { vi.advanceTimersByTime(1000) })
     expect(hook.result.current.open).toBe(true)
     act(() => { vi.advanceTimersByTime(5000) })
-    expect(hook.result.current).toEqual({ open: false, reason: 'Voting Section is closed at 1 Apr 2027, 09:00:05 (Asia/Shanghai).' })
+    expect(hook.result.current).toEqual({ open: false, reason: label + ' Section is closed at 1 Apr 2027, 09:00:05 (Asia/Shanghai).' })
     hook.unmount()
   } finally { vi.useRealTimers() }
+})
+
+it('blocks a direct ranking page when approval and scoring are the only available permissions', async () => {
+  api.access.mockResolvedValue({ ...fullAccess, canManage: false })
+  open('results')
+  expect(await screen.findByText('Your account does not have this permission for this event.')).toBeVisible()
+  expect(api.results).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['nominate', 'Nomination', 'submissionSlots', '/start'],
+  ['nominate', 'Resubmission', 'detail', '/award-events/e/quality-award/nominate?edit=nom-2'],
+  ['approvals', 'HoD Approval', 'approvals', '/start'],
+  ['browse', 'Voting', 'candidates', '/start'],
+  ['scoring', 'Committee Scoring', 'evaluations', '/start'],
+] as const)('blocks a closed %s URL before loading %s data', async (section, title, request, path) => {
+  api.access.mockResolvedValue({ ...fullAccess, canManage: false })
+  const closed = { ...event, canManage: false, definition: { ...event.definition, windows: {} } }
+  open(section, closed, 'user-1', path)
+  expect(await screen.findByText(title + ' is coming soon.', { selector: '[role="status"]' })).toBeVisible()
+  expect(api[request]).not.toHaveBeenCalled()
+})
+
+it('lists approved nominations and explains why they cannot be rated when no rubric is configured', async () => {
+  api.evaluations.mockResolvedValue([{ candidate, criteria: [], scores: null, comment: null, weightedTotal: null }])
+  api.detail.mockResolvedValue({ ...nomination, status: 'approved' })
+  open('scoring')
+  expect(await screen.findByText(/Scoring criteria are not configured/)).toBeVisible()
+  expect(screen.getByText('No scoring criteria')).toBeVisible()
+  click(candidate.title)
+  const dialog = await screen.findByRole('dialog', { name: candidate.title })
+  expect(within(dialog).getByText(/No scoring criteria are available/)).toBeVisible()
+  expect(within(dialog).queryByRole('button', { name: 'Submit rating' })).not.toBeInTheDocument()
 })
 
 it('scores against the event rubric and shows committee rank and votes as separate results', async () => {
@@ -547,7 +611,9 @@ it('scores against the event rubric and shows committee rank and votes as separa
   ], scores: null, comment: null, weightedTotal: null }
   api.evaluations.mockResolvedValue([sheet])
   api.detail.mockResolvedValue(nomination)
-  api.evaluate.mockResolvedValue(undefined)
+  api.evaluate.mockImplementation(async () => {
+    api.evaluations.mockResolvedValue([{ ...sheet, scores: [8, 9], weightedTotal: 8.4 }])
+  })
   api.results.mockResolvedValue([{ ...candidate, rank: 1, averageScore: 8.4, scoreCount: 2, voteCount: 4 }])
   api.resultDetails.mockResolvedValue({ criteria: sheet.criteria, evaluations: [
     { scorerId: 'judge-1', scorerName: 'Reviewer A', scores: [8, 9], weightedTotal: 8.4, comment: 'Verified' },
@@ -562,6 +628,8 @@ it('scores against the event rubric and shows committee rank and votes as separa
   const criteria = within(dialog.getByRole('region', { name: 'Scoring criteria' }))
   const impact = criteria.getByRole('spinbutton', { name: 'Impact · 60%' })
   expect(impact).toHaveAccessibleDescription(description)
+  expect(impact).toHaveAttribute('max', '10')
+  expect(impact.parentElement).toHaveTextContent('/ 10')
   expect(criteria.queryByText(description, { selector: '.workflow-score-description' })).not.toBeInTheDocument()
   fireEvent.click(criteria.getByRole('button', { name: 'About Impact' }))
   expect(await criteria.findByText(description, { selector: '.workflow-score-description' })).toBeVisible()
@@ -569,12 +637,13 @@ it('scores against the event rubric and shows committee rank and votes as separa
   expect(api.evaluate).not.toHaveBeenCalled()
   fireEvent.change(impact, { target: { value: '8' } })
   fireEvent.change(screen.getByLabelText('Quality · 40%'), { target: { value: '9' } })
-  expect(screen.getByText('Weighted total · 8.40')).toBeVisible()
+  expect(screen.getByText('Weighted total · 8.40 / 10')).toBeVisible()
   fireEvent.change(screen.getByLabelText('Comments'), { target: { value: 'Verified' } })
   click('Submit rating')
   await waitFor(() => expect(api.evaluate).toHaveBeenCalledWith(event.slug, candidate.id, [8, 9], 'Verified'))
+  expect(await screen.findByRole('cell', { name: '8.40 / 10' })).toBeVisible()
   view.unmount()
-  open('results')
+  const rankings = open('results')
   const table = await screen.findByRole('table')
   expect(within(table).getByRole('columnheader', { name: 'Rank' })).toBeVisible()
   const result = within(table).getByRole('row', { name: /Prototype/ })
@@ -583,6 +652,16 @@ it('scores against the event rubric and shows committee rank and votes as separa
   click('Prototype')
   const breakdown = within(await screen.findByRole('table', { name: 'Score details' }))
   expect(breakdown.getByRole('columnheader', { name: 'Quality · 40%' })).toBeVisible()
-  expect(breakdown.getByRole('row', { name: /Reviewer A 8 9 8.40 Verified/ })).toBeVisible()
+  expect(breakdown.getByRole('row', { name: /Reviewer A 8 9 8.40/ })).toBeVisible()
+  expect(breakdown.queryByRole('columnheader', { name: 'Comments' })).not.toBeInTheDocument()
+  expect(breakdown.queryByText('Verified')).not.toBeInTheDocument()
   expect(api.resultDetails).toHaveBeenCalledWith(event.slug, candidate.id)
+
+  rankings.unmount()
+  api.access.mockResolvedValue({ ...fullAccess, canManage: false, canViewResults: true })
+  open('results')
+  fireEvent.click(await screen.findByRole('button', { name: 'Prototype' }))
+  const committee = within(await screen.findByRole('table', { name: 'Score details' }))
+  expect(committee.getByRole('columnheader', { name: 'Comments' })).toBeVisible()
+  expect(committee.getByText('Verified')).toBeVisible()
 })

@@ -37,7 +37,7 @@ export const workflowKey = (userId: string, slug: string) => ['award-workflow', 
 
 export const awardWorkflow = {
   access: (slug: string) => api.get<WorkflowAccess>(base(slug) + '/workflow/access'),
-  members: (slug: string, q: string) => api.get<EventMember[]>(base(slug) + '/workflow/members?q=' + encodeURIComponent(q)),
+  members: (slug: string, q: string, signal?: AbortSignal) => api.get<EventMember[]>(base(slug) + '/workflow/members?q=' + encodeURIComponent(q), { signal }),
   submit: (slug: string, data: NominationInput) => api.post<EventNomination>(base(slug) + '/nominations', data),
   resubmit: (slug: string, id: string, revision: number, data: NominationInput) =>
     api.put<EventNomination>(nomination(slug, id) + '/resubmit', { ...data, revision }),
@@ -46,6 +46,7 @@ export const awardWorkflow = {
   manageNominations: (slug: string) => api.get<ManagedNomination[]>(base(slug) + '/nominations/manage'),
   deleteNomination: (slug: string, id: string) => api.delete(nomination(slug, id)),
   approvals: (slug: string) => api.get<EventNomination[]>(base(slug) + '/approvals'),
+  exportApprovals: (slug: string) => api.download(base(slug) + '/approvals/export'),
   detail: (slug: string, id: string) => api.get<EventNomination>(nomination(slug, id)),
   decide: (slug: string, id: string, revision: number, decision: 'approved' | 'rejected', comment: string) =>
     api.post(nomination(slug, id) + '/decision', { revision, decision, comment }),

@@ -24,7 +24,12 @@ public record AwardDefinition(
 		@Valid Voting voting, @Size(max = 20) List<@NotNull @Valid Criterion> criteria,
 		UUID coverImageId, UUID backgroundImageId,
 		@Size(max = 2) Map<String, @NotNull @Valid VoteQuota> votingByType,
-		@Size(max = 2) Map<String, @NotNull @Size(max = 24) Map<String, @NotEmpty @Size(max = 20) List<@NotNull @Valid Criterion>>> criteriaByType) {
+		@Size(max = 2) Map<String, @NotNull @Size(max = 24) Map<String, @NotEmpty @Size(max = 20) List<@NotNull @Valid Criterion>>> criteriaByType,
+		@Valid Contacts contacts) {
+
+	public record Contacts(@Email @Size(max = 320) String coordinatorEmail,
+			@Email @Size(max = 320) String departmentEmail) {
+	}
 
 	public record Localized(@NotBlank @Size(max = 5000) String en, @Size(max = 5000) String zh) {
 	}
@@ -46,7 +51,9 @@ public record AwardDefinition(
 	public record Field(@NotNull @Pattern(regexp = "[a-z][a-z0-9_]{0,63}") String key,
 			@NotBlank @Size(max = 150) String label,
 			@NotNull @Pattern(regexp = "text|richText|members|select|image|attachment") String type, boolean required,
-			@Min(1) @Max(5000) Integer maxWords, @Size(max = 30) List<@NotBlank @Size(max = 120) String> options) {
+			@Min(1) @Max(5000) Integer maxWords, @Size(max = 30) List<@NotBlank @Size(max = 120) String> options,
+			@Size(max = 1000) String help, @Min(1) @Max(20) Integer maxFileMiB, Boolean allowArchives,
+			Boolean useTrackDescription, @Size(max = 1000) String helpZh) {
 	}
 
 	public record Voting(@Min(1) @Max(200) int votesPerPool, boolean allowWithdrawal,

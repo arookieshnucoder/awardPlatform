@@ -92,11 +92,34 @@ class AwardRosterImportIT extends PostgresIntegrationTest {
 		evaluations.score(head,event.slug(),submitted.id(),List.of(8),"");
 		assertThat(evaluations.candidates(employee,event.slug(),true)).extracting("id").containsExactly(submitted.id());
 		assertThat(evaluations.evaluations(head,event.slug()).getFirst().scores()).containsExactly(8);
+		assertThat(access.access(head,event.slug()).canViewResults()).isFalse();
+		assertThatThrownBy(() -> evaluations.results(head,event.slug()))
+				.isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+		assertThatThrownBy(() -> evaluations.resultDetails(head,event.slug(),submitted.id()))
+				.isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
 		var self = nominations.submit(head,event.slug(),entry("individual"));
 		assertThat(nominations.decide(head,event.slug(),self.id(),APPROVE).status()).isEqualTo("approved");
 		verified(outsider,"head@example.test");
 		assertThat(access.member(event.id(),head)).isNull();
 		assertThat(nominations.approvals(outsider,event.slug())).isEmpty();
+	}
+
+	@Test
+	void historicalWorkbookScoringFlagDoesNotGrantRankingsButExplicitCommitteeRoleDoes() throws Exception {
+		var event = importer.create(owner,"ranking-permissions",definition,roster);
+		directory.publish(owner,event.slug(),1);
+		var head = profile("head");
+		verified(head,"head@example.test");
+		jdbc.update("UPDATE award_event_members SET can_score=true WHERE event_id=? AND roster_email=?", event.id(), "head@example.test");
+		var old = access.access(head,event.slug());
+		assertThat(old.canApprove() && old.canScore()).isTrue();
+		assertThat(old.canViewResults()).isFalse();
+		assertThatThrownBy(() -> evaluations.results(head,event.slug()))
+				.isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+		access.saveMember(owner,event.slug(),null,new AwardWorkflowAccess.Roles("head@example.test","D2",null,false,false,true,false,false));
+		assertThat(access.access(head,event.slug()).canViewResults()).isTrue();
+		assertThat(evaluations.results(head,event.slug())).isEmpty();
+		assertThat(evaluations.results(owner,event.slug())).isEmpty();
 	}
 
 	@Test

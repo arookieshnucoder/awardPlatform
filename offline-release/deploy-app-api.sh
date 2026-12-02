@@ -102,6 +102,35 @@ verify_bd_campaign() {
   printf 'BD voting campaign link verified.\n'
 }
 
+check_bd_campaign_before_switch() {
+  local applied=$1 ready
+  if ! grep -Fq 'V036__link_digital_pioneer_voting_campaign.sql|' "$package/api-migrations.txt"; then return 0; fi
+  if grep -Fq 'V036__link_digital_pioneer_voting_campaign.sql|' "$applied"; then
+    verify_bd_campaign
+    return
+  fi
+
+  # Mirror V036's exact match. A renamed or duplicated campaign needs a separately confirmed UUID.
+  local original="SELECT id FROM public.hackathons
+    WHERE title = '2026 Digital Pioneer Award'
+      AND description = 'Recognizing contributions in Customer Values, Innovation Breakthrough, and Collaboration to Win.'"
+  if grep -Fq 'V031__china_award_directory.sql|' "$applied"; then
+    ready=$(read_database "WITH original AS ($original)
+      SELECT EXISTS (
+        SELECT 1 FROM public.award_events e
+        WHERE e.slug = 'bdcn-digital-pioneer-2026' AND e.entry_type = 'legacy'
+          AND (e.legacy_hackathon_id IS NOT NULL OR (
+            (SELECT count(*) FROM original) = 1 AND NOT EXISTS (
+              SELECT 1 FROM public.award_events other JOIN original ON other.legacy_hackathon_id = original.id
+            )
+          ))
+      )") || return 1
+  else
+    ready=$(read_database "SELECT count(*) = 1 FROM ($original) original") || return 1
+  fi
+  [[ "$ready" == t ]]
+}
+
 check_production_data() (
   local temporary
   temporary=$(mktemp -d)
@@ -140,6 +169,8 @@ for key in ("SPRING_APPLICATION_JSON", "SPRING_CONFIG_LOCATION", "SPRING_CONFIG_
   if [[ -n "$pending" ]]; then
     printf 'Pending migrations to be applied by the new API:\n%s\n' "$pending"
   fi
+  check_bd_campaign_before_switch "$temporary/migrations" ||
+    die 'The BD voting campaign could not be verified or linked automatically. Confirm the existing campaign UUID before deploying. Images unchanged.'
   docker cp hackhub-api:/app/hackhub-api.jar "$temporary/api.jar" ||
     die 'Could not read the running API JAR. Images unchanged.'
   python3 "$package/roster-checksums.py" "$temporary/api.jar" >"$temporary/rosters" &&

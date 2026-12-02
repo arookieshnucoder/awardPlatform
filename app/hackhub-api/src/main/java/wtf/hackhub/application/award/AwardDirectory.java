@@ -112,7 +112,7 @@ public class AwardDirectory {
 		var query = search.strip();
 		if (!query.isEmpty()) args.add(query);
 		String selection = "WITH visible_events AS (" + DIRECTORY_COLUMNS + ", e.created_at, " + ACTIVITY_STATUS
-				+ " AS activity_status " + DIRECTORY_FROM + SCHEDULE + " WHERE " + visibility
+				+ " AS activity_status " + DIRECTORY_FROM + SCHEDULE + " WHERE NOT e.deleted AND " + visibility
 				+ (query.isEmpty() ? "" : SEARCH) + ") ";
 		String matches = " FROM visible_events e";
 		if (!status.equals("all")) {
@@ -205,6 +205,14 @@ public class AwardDirectory {
 	}
 
 	@Transactional
+	public void deleteDraft(UUID user, String slug, int expected) {
+		var row = editable(user, slug);
+		checkVersion(row, expected);
+		db.update("UPDATE award_events SET deleted = true, deleteby = (SELECT email FROM profiles WHERE id = ?) WHERE id = ?",
+				user, row.id());
+	}
+
+	@Transactional
 	public void follow(UUID user, String slug, boolean follow) {
 		caller(user);
 		var row = find(user, slug);
@@ -259,7 +267,7 @@ public class AwardDirectory {
 	}
 
 	private Row find(UUID user, String slug) {
-		return db.query(DIRECTORY + " WHERE e.slug = ?", this::map, user, user, slug)
+		return db.query(DIRECTORY + " WHERE e.slug = ? AND NOT e.deleted", this::map, user, user, slug)
 				.stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
 	}
 

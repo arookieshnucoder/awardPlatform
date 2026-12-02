@@ -58,6 +58,7 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 				 "windows":{"nomination":{"opensAt":"2020-01-01T00:00:00Z","closesAt":"2100-01-01T00:00:00Z"},
 				   "approval":{"opensAt":"2020-01-01T00:00:00Z","closesAt":"2100-01-01T00:00:00Z"},
 				   "voting":{"opensAt":"2020-01-01T00:00:00Z","closesAt":"2100-01-01T00:00:00Z"},
+				   "scoring":{"opensAt":"2020-01-01T00:00:00Z","closesAt":"2100-01-01T00:00:00Z"},
 				   "resubmission":{"opensAt":"2020-01-01T00:00:00Z","closesAt":"2100-01-01T00:00:00Z"}},
 				 "forms":{"team":[
 				   {"key":"summary","label":"Summary","type":"richText","required":true,"maxWords":2},
@@ -113,7 +114,7 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 		assertThat(nominations.approvals(hod, slug)).isEmpty();
 		assertThat(nominations.submissionSlots(author, slug)).isEmpty();
 		error(HttpStatus.NOT_FOUND, () -> nominations.detail(author, slug, submitted.id()));
-		var newInput = team(answers().put("summary", "A different nomination"), null);
+		var newInput = team(answers().put("summary", "Replacement nomination"), null);
 		var replacement = nominations.submit(author, slug, newInput);
 		assertThat(replacement.id()).isNotEqualTo(submitted.id());
 		assertThat(replacement.revision()).isEqualTo(1);
@@ -179,7 +180,7 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 		var event = access.event(author, slug);
 		jdbc.update("UPDATE award_event_members SET can_vote=false,can_score=true WHERE event_id=? AND profile_id=?", event.id(), voter);
 		assertThat(nominations.detail(voter, slug, id).history()).isEmpty();
-		jdbc.update("UPDATE award_event_versions SET definition=definition #- '{windows,voting}' WHERE event_id=?", event.id());
+		jdbc.update("UPDATE award_event_versions SET definition=definition #- '{windows,scoring}' WHERE event_id=?", event.id());
 		error(HttpStatus.CONFLICT, () -> nominations.detail(voter, slug, id));
 	}
 
@@ -255,6 +256,22 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 		jdbc.update("UPDATE award_event_versions SET definition=definition #- '{windows,nomination}' WHERE event_id=?", event.id());
 		error(HttpStatus.CONFLICT, () -> nominations.submit(author, slug, team(answers(), null)));
 		assertThat(nominations.mine(author, slug)).isEmpty();
+	}
+
+	@Test
+	void attachmentSizeAcceptsTheExactLimitAndRejectsEmptyOrOneByteOver() throws Exception {
+		int maximum = 10 * 1024 * 1024;
+		byte[] pdfHeader = "%PDF-1.7\n".getBytes(StandardCharsets.US_ASCII);
+		byte[] exact = java.util.Arrays.copyOf(pdfHeader, maximum);
+		byte[] oversized = java.util.Arrays.copyOf(pdfHeader, maximum + 1);
+		var empty = new MockMultipartFile("file", "empty.pdf", "application/pdf", new byte[0]);
+		var tooLarge = new MockMultipartFile("file", "oversized.pdf", "application/pdf", oversized);
+		error(HttpStatus.BAD_REQUEST, () -> nominations.upload(author,slug,"team","file",null,empty));
+		error(HttpStatus.BAD_REQUEST, () -> nominations.upload(author,slug,"team","file",null,tooLarge));
+		verifyNoInteractions(storage);
+		var maximumFile = new MockMultipartFile("file", "maximum.pdf", "application/pdf", exact);
+		assertThat(nominations.upload(author,slug,"team","file",null,maximumFile).name()).isEqualTo("maximum.pdf");
+		verify(storage).upload(eq("hackhub-award-nominations"),anyString(),any(),eq((long) maximum),eq("application/pdf"));
 	}
 
 	@Test

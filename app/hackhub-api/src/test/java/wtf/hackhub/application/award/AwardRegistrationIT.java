@@ -74,6 +74,62 @@ class AwardRegistrationIT extends PostgresIntegrationTest {
 	}
 
 	@Test
+	void softDeletesOnlyTheManagedDraftAtTheCurrentVersionAndRetainsItsConfiguration() throws Exception {
+		var owner = participant("draft-owner");
+		var other = participant("another-organizer");
+		var config = definition();
+		config.putObject("forms").putArray("team").addObject().put("key", "background").put("label", "Background & Goals")
+				.put("type", "richText").put("required", true).put("maxWords", 300)
+				.put("help", "Describe the project background.").put("helpZh", "请描述项目背景。");
+		mvc.perform(create("to-delete", config).with(asParticipant(owner))).andExpect(status().isCreated());
+		mvc.perform(save("to-delete", 1, config).with(asParticipant(owner))).andExpect(status().isOk());
+		mvc.perform(get(AWARDS + "/to-delete").with(asParticipant(owner)))
+				.andExpect(jsonPath("$.definition.forms.team[0].help").value("Describe the project background."))
+				.andExpect(jsonPath("$.definition.forms.team[0].helpZh").value("请描述项目背景。"));
+		String remove = AWARDS + "/to-delete/config/draft";
+		mvc.perform(delete(remove).param("version", "2")).andExpect(status().isUnauthorized());
+		mvc.perform(delete(remove).param("version", "2").with(asParticipant(other))).andExpect(status().isNotFound());
+		mvc.perform(delete(remove).param("version", "1").with(asParticipant(owner))).andExpect(status().isConflict());
+		mvc.perform(delete(remove).param("version", "2").with(asParticipant(owner))).andExpect(status().isNoContent());
+		assertThat(jdbc.queryForObject("SELECT deleteby FROM award_events WHERE slug='to-delete' AND deleted", String.class))
+				.isEqualTo("draft-owner@example.test");
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM award_event_versions v JOIN award_events e ON e.id=v.event_id WHERE e.slug='to-delete'", Integer.class))
+				.isEqualTo(2);
+		mvc.perform(get(AWARDS + "/to-delete").with(asParticipant(owner))).andExpect(status().isNotFound());
+		mvc.perform(save("to-delete", 2, config).with(asParticipant(owner))).andExpect(status().isNotFound());
+		mvc.perform(post(AWARDS + "/to-delete/publish").with(asParticipant(owner)).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"version\":2}")).andExpect(status().isNotFound());
+		mvc.perform(get(AWARDS).param("view", "organized").param("page", "0").with(asParticipant(owner)))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+		mvc.perform(create("published-award", config).with(asParticipant(owner))).andExpect(status().isCreated());
+		mvc.perform(post(AWARDS + "/published-award/publish").with(asParticipant(owner)).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"version\":1}")).andExpect(status().isOk());
+		mvc.perform(delete(AWARDS + "/published-award/config/draft").param("version", "1").with(asParticipant(owner)))
+				.andExpect(status().isConflict());
+		mvc.perform(get(AWARDS + "/published-award").with(asParticipant(other))).andExpect(jsonPath("$.published").value(true));
+		mvc.perform(delete(AWARDS + "/bdcn-digital-pioneer-2026/config/draft").param("version", "1").with(asParticipant(owner)))
+				.andExpect(status().isNotFound());
+	}
+
+	@Test
+	void validatesAndPreservesTheOptionalActivityContactsThroughPublication() throws Exception {
+		var creator = participant("creator");
+		var reader = participant("reader");
+		var config = definition();
+		var contacts = config.putObject("contacts").put("coordinatorEmail", "creator@example.test").put("departmentEmail", "invalid");
+		mvc.perform(create("contact-award", config).with(asParticipant(creator))).andExpect(status().isBadRequest());
+		contacts.remove("departmentEmail");
+		mvc.perform(create("contact-award", config).with(asParticipant(creator))).andExpect(status().isCreated());
+		contacts.put("departmentEmail", "department@example.test");
+		mvc.perform(save("contact-award", 1, config).with(asParticipant(creator))).andExpect(status().isOk());
+		mvc.perform(post(AWARDS + "/contact-award/publish").with(asParticipant(creator)).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"version\":2}")).andExpect(status().isOk());
+		mvc.perform(get(AWARDS + "/contact-award").with(asParticipant(reader))).andExpect(status().isOk())
+				.andExpect(jsonPath("$.definition.contacts.coordinatorEmail").value("creator@example.test"))
+				.andExpect(jsonPath("$.definition.contacts.departmentEmail").value("department@example.test"));
+	}
+
+	@Test
 	void anonymousAndMissingProfilesCannotCreate() throws Exception {
 		mvc.perform(create("anonymous", definition())).andExpect(status().isUnauthorized());
 		mvc.perform(create("orphan", definition()).with(asParticipant(UUID.randomUUID()))).andExpect(status().isForbidden());

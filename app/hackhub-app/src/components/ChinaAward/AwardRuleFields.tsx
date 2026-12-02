@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Checkbox, NativeSelect, Textarea, TextInput, UnstyledButton } from '@mantine/core'
 import type { AwardDefinition, AwardField, Locale, NominationType } from '../../services/awardDirectoryService'
+import { savedRbcnPromptTranslation } from './rbcnRegistrationTemplate'
 
 type Tracks = AwardDefinition['tracks']
 type Forms = AwardDefinition['forms']
@@ -61,6 +62,15 @@ function NominationFieldRow({ field, locale, onChange, remove }: {
         type="number" min={1} max={5000} value={field.maxWords ?? ''}
         onChange={(e) => onChange({ ...field, maxWords: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} />}
     </div>
+    {field.type === 'richText' && <div className="form-grid">
+      <Textarea className="field" label={zh ? '输入框提示（中文）' : 'Input prompt (Chinese)'} rows={2} maxLength={1000}
+        value={field.helpZh ?? savedRbcnPromptTranslation(field.help) ?? ''}
+        onChange={e => onChange({ ...field, helpZh: e.currentTarget.value })} />
+      <Textarea className="field" label={zh ? '输入框提示（英文）' : 'Input prompt (English)'} rows={2} maxLength={1000}
+        value={field.help ?? ''}
+        onChange={e => onChange({ ...field, help: e.currentTarget.value,
+          helpZh: field.helpZh ?? savedRbcnPromptTranslation(field.help) })} />
+    </div>}
     {field.type === 'select' && <fieldset>
       <legend>{zh ? '选项' : 'Choices'}</legend>
       {options.map((value, i) => <div key={i} className="award-rule-actions">

@@ -78,7 +78,8 @@ export function prepareRules(input: RegistrationRules, locale: Locale, previousT
         error('forms', kindLabel(kind, 'en') + ': label each field and supply choices for selection fields.', kindLabel(kind, 'zh') + '表单：请填写字段名称，并为下拉字段添加选项。')
       }
     }
-    if (fields.length) forms[kind] = fields.map(field => ({ ...field, label: field.label.trim(), options: field.options?.map(option => option.trim()) }))
+    if (fields.length) forms[kind] = fields.map(field => ({ ...field, label: field.label.trim(), options: field.options?.map(option => option.trim()),
+      help: field.help?.trim() || undefined, helpZh: field.helpZh?.trim() }))
     const quota = input.votingByType?.[kind]
     if (quota) votingByType[kind] = quota
   }

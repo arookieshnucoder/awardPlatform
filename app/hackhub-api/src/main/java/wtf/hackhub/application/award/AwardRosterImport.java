@@ -51,16 +51,17 @@ public class AwardRosterImport {
 			throw new InvalidRoster(HttpStatus.CONFLICT, "The workbook removes a manually assigned HoD. Reassign their employees first.");
 		db.batchUpdate("""
 				INSERT INTO award_event_members(event_id,roster_id,roster_email,roster_name,department,
-					can_nominate,can_vote,can_score,is_hod,allow_self_approval)
-				VALUES(?,?,?,?,?,?,?,?,?,?)
+					can_nominate,can_vote,can_score,is_hod,allow_self_approval,personnel_number)
+				VALUES(?,?,?,?,?,?,?,false,?,?,?)
 				ON CONFLICT(event_id,roster_email) DO UPDATE SET roster_name=excluded.roster_name,
 					department=excluded.department,can_nominate=excluded.can_nominate,can_vote=excluded.can_vote,
-					can_score=excluded.can_score,is_hod=excluded.is_hod,allow_self_approval=excluded.allow_self_approval,hod_id=NULL
+					can_score=excluded.can_score,is_hod=excluded.is_hod,allow_self_approval=excluded.allow_self_approval,
+					personnel_number=coalesce(excluded.personnel_number,award_event_members.personnel_number),hod_id=NULL
 				""", people, 500, (p, member) -> {
 			p.setObject(1,event); p.setObject(2, UUID.randomUUID()); p.setString(3,member.email());
 			p.setString(4,member.name()); p.setString(5,member.department()); p.setBoolean(6,member.employee());
-			p.setBoolean(7,member.employee()); p.setBoolean(8,member.hod()); p.setBoolean(9,member.hod());
-			p.setBoolean(10,member.self());
+			p.setBoolean(7,member.employee()); p.setBoolean(8,member.hod());
+			p.setBoolean(9,member.self()); p.setString(10,member.personnelNumber());
 		});
 		db.batchUpdate("""
 				UPDATE award_event_members m SET hod_id=head.member_key FROM award_event_members head

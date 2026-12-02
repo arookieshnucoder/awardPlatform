@@ -61,13 +61,14 @@ export function Materials({ row, autoPreview, showEmpty, ...props }: WorkflowPro
     const format = row.formats?.[field.key]
     if (!value || !value.length) return showEmpty ? <div key={field.key}><dt>{field.label}</dt><dd>—</dd></div> : null
     return <div key={field.key}><dt>{field.label}</dt><dd>{Array.isArray(value)
-      ? value.map(id => row.memberNames?.[id] ?? id).join(', ')
+      ? value.map(id => row.memberNames?.[id] ?? id).join(row.nominationType === 'team' && field.key === 'core_members' ? '; ' : ', ')
       : field.type === 'attachment' || field.type === 'image'
         ? <UploadedNominationFile key={value} {...props} id={value} name={row.fileNames?.[value] ?? field.label}
           image={field.type === 'image'} autoPreview={autoPreview} />
         : field.type === 'richText' && Array.isArray(format)
           ? <NominationAnswerBody text={value} format={format} />
-          : value}</dd></div>
+          : field.key === 'recommendation' && fields.some(entry => entry.useTrackDescription)
+            ? <span className="workflow-recommendation">{value}</span> : value}</dd></div>
   })}</dl>
 }
 
