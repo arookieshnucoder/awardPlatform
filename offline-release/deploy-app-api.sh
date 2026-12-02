@@ -13,6 +13,13 @@ scope=$(cat "$package/release.scope")
 release=website-$scope-${sha:0:12}
 new_api="hackhub-offline/api:api-$sha"
 new_app="hackhub-offline/app:app-$sha"
+confirmed_bd_campaign=${HACKHUB_BD_CAMPAIGN_ID:-}
+confirmed_bd_sql=NULL
+if [[ -n "$confirmed_bd_campaign" ]]; then
+  [[ "$confirmed_bd_campaign" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] ||
+    die 'HACKHUB_BD_CAMPAIGN_ID must be a campaign UUID.'
+  confirmed_bd_sql="'$confirmed_bd_campaign'::uuid"
+fi
 unset API_IMAGE APP_IMAGE
 compose() { bash "$runtime/compose.sh" "$@"; }
 image_id() { docker image inspect --format '{{.Id}}' "$1"; }
@@ -94,7 +101,8 @@ verify_bd_campaign() {
   local linked
   linked=$(read_database \
     "SELECT EXISTS (SELECT 1 FROM public.award_events
-     WHERE slug = 'bdcn-digital-pioneer-2026' AND entry_type = 'legacy' AND legacy_hackathon_id IS NOT NULL)") || return 1
+     WHERE slug = 'bdcn-digital-pioneer-2026' AND entry_type = 'legacy' AND legacy_hackathon_id IS NOT NULL
+       AND ($confirmed_bd_sql IS NULL OR legacy_hackathon_id = $confirmed_bd_sql))") || return 1
   if [[ "$linked" != t ]]; then
     printf 'BD voting campaign is not linked. Verify the existing campaign UUID before deploying.\n' >&2
     return 1
@@ -105,29 +113,34 @@ verify_bd_campaign() {
 check_bd_campaign_before_switch() {
   local applied=$1 ready
   if ! grep -Fq 'V036__link_digital_pioneer_voting_campaign.sql|' "$package/api-migrations.txt"; then return 0; fi
-  if grep -Fq 'V036__link_digital_pioneer_voting_campaign.sql|' "$applied"; then
-    verify_bd_campaign
-    return
+  local exact=true fallback=false current='SELECT NULL::uuid AS id' available=true
+  local fallback_migration='V041__link_bd_campaign_with_edited_description.sql|'
+  if grep -Fq 'V036__link_digital_pioneer_voting_campaign.sql|' "$applied"; then exact=false; fi
+  if [[ -n "$confirmed_bd_campaign" ]] && grep -Fq "$fallback_migration" "$package/api-migrations.txt" &&
+    ! grep -Fq "$fallback_migration" "$applied"; then fallback=true; fi
+  if grep -Fq 'V031__china_award_directory.sql|' "$applied"; then
+    current="SELECT legacy_hackathon_id AS id FROM public.award_events
+      WHERE slug = 'bdcn-digital-pioneer-2026' AND entry_type = 'legacy'"
+    available='NOT EXISTS (SELECT 1 FROM public.award_events other WHERE other.legacy_hackathon_id = candidate.id)'
   fi
 
-  # Mirror V036's exact match. A renamed or duplicated campaign needs a separately confirmed UUID.
-  local original="SELECT id FROM public.hackathons
-    WHERE title = '2026 Digital Pioneer Award'
-      AND description = 'Recognizing contributions in Customer Values, Innovation Breakthrough, and Collaboration to Win.'"
-  if grep -Fq 'V031__china_award_directory.sql|' "$applied"; then
-    ready=$(read_database "WITH original AS ($original)
-      SELECT EXISTS (
-        SELECT 1 FROM public.award_events e
-        WHERE e.slug = 'bdcn-digital-pioneer-2026' AND e.entry_type = 'legacy'
-          AND (e.legacy_hackathon_id IS NOT NULL OR (
-            (SELECT count(*) FROM original) = 1 AND NOT EXISTS (
-              SELECT 1 FROM public.award_events other JOIN original ON other.legacy_hackathon_id = original.id
-            )
-          ))
-      )") || return 1
-  else
-    ready=$(read_database "SELECT count(*) = 1 FROM ($original) original") || return 1
-  fi
+  # Follow the order of the pending Flyway migrations. The title-only fallback
+  # requires an independently confirmed UUID before production images change.
+  ready=$(read_database "WITH bd AS (
+      SELECT id, description FROM public.hackathons WHERE title = '2026 Digital Pioneer Award'
+    ), candidate AS (
+      SELECT COALESCE(
+        (SELECT (array_agg(id))[1] FROM bd WHERE $exact
+          AND description = 'Recognizing contributions in Customer Values, Innovation Breakthrough, and Collaboration to Win.'
+          HAVING count(*) = 1),
+        (SELECT (array_agg(id))[1] FROM bd WHERE $fallback HAVING count(*) = 1)
+      ) AS id
+    ), current_binding AS ($current), target AS (
+      SELECT COALESCE(current_binding.id, (SELECT candidate.id WHERE $available)) AS id
+      FROM current_binding CROSS JOIN candidate
+    )
+    SELECT EXISTS (SELECT 1 FROM target WHERE id IS NOT NULL
+      AND ($confirmed_bd_sql IS NULL OR id = $confirmed_bd_sql))") || return 1
   [[ "$ready" == t ]]
 }
 

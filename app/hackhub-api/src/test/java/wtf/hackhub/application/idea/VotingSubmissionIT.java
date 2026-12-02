@@ -176,6 +176,34 @@ class VotingSubmissionIT extends PostgresIntegrationTest {
 	}
 
 	@Test
+	void edited_description_can_be_linked_without_touching_the_legacy_award() throws Exception {
+		UUID voter = participant("BD/DPA-SRE3"), bd = award(voter), duplicate = award(voter);
+		bindDigitalPioneerCampaign(null);
+		UUID existing = idea(bd, voter);
+		jdbc.update("INSERT INTO idea_votes(idea_id,user_id) VALUES (?,?)", existing, voter);
+		jdbc.update("UPDATE hackathons SET title='2026 Digital Pioneer Award' WHERE id IN (?,?)", bd, duplicate);
+		jdbc.update("UPDATE hackathons SET description='Description edited for production',status='open' WHERE id=?", bd);
+		String binding = "SELECT legacy_hackathon_id FROM award_events WHERE slug='bdcn-digital-pioneer-2026'";
+		String fallback = new ClassPathResource("db/migration/V041__link_bd_campaign_with_edited_description.sql")
+				.getContentAsString(StandardCharsets.UTF_8);
+
+		jdbc.execute(fallback);
+		assertThat(jdbc.queryForObject(binding, UUID.class)).isNull();
+		jdbc.update("UPDATE hackathons SET title='Another award' WHERE id=?", duplicate);
+		jdbc.execute(fallback);
+		jdbc.execute(fallback);
+		assertThat(jdbc.queryForObject(binding, UUID.class)).isEqualTo(bd);
+		assertThat(jdbc.queryForObject("SELECT description FROM hackathons WHERE id=?", String.class, bd))
+				.isEqualTo("Description edited for production");
+		assertThat(jdbc.queryForObject("SELECT status FROM hackathons WHERE id=?", String.class, bd)).isEqualTo("open");
+		assertBallotSizeAndCounters(voter, bd, 1);
+
+		bindDigitalPioneerCampaign(duplicate);
+		jdbc.execute(fallback);
+		assertThat(jdbc.queryForObject(binding, UUID.class)).isEqualTo(duplicate);
+	}
+
+	@Test
 	void individual_limit_blocks_the_sixth_vote_across_categories_and_retries_are_safe() {
 		UUID voter = participant("BD/DPA-SRE3"), award = award(voter);
 		bindDigitalPioneerCampaign(award);
