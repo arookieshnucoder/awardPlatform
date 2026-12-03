@@ -83,7 +83,7 @@ class SsoLoginUseCaseTest {
 		});
 		service.execute(tenant, object, "Employee@example.invalid", "Employee");
 		verify(profiles).saveAndFlush(any());
-		verify(jdbc).update(anyString(), eq(tenant), eq(object), isNull(), eq("employee@example.invalid"));
+		verify(jdbc).update(anyString(), eq(tenant), eq(object), isNull(), eq("employee@example.invalid"), isNull(), isNull());
 		verify(login).issueForAuthenticatedProfile(any());
 	}
 
@@ -117,6 +117,17 @@ class SsoLoginUseCaseTest {
 			service.execute(tenant, object, null, null, missing);
 			assertEquals("HRL-CN C/HRR-JMPCN", profile.getOrgCode());
 		}
+	}
+
+	@Test
+	void storesNtAndNameDepartmentWithoutChangingTheLegacyProfileDepartment() {
+		bindings(List.of(profileId));
+		var profile = new Profile("employee@example.invalid", "Employee", "unused");
+		profile.syncSsoDepartment("LEGACY");
+		when(profiles.findById(profileId)).thenReturn(Optional.of(profile));
+		service.execute(tenant, object, "Employee@example.invalid", "Employee (HRL-CN)", null, "LEAD42@example.invalid");
+		verify(jdbc).update(anyString(), eq("employee@example.invalid"), eq("lead42"), eq("HRL-CN"), eq(tenant), eq(object));
+		assertEquals("LEGACY", profile.getOrgCode());
 	}
 
 }

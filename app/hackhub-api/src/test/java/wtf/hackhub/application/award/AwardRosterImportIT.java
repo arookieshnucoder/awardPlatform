@@ -11,12 +11,16 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.server.ResponseStatusException;
 import wtf.hackhub.support.PostgresIntegrationTest;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static wtf.hackhub.application.award.AwardRosterWorkbookTest.disciplinaryWorkbook;
 import static wtf.hackhub.application.award.AwardRosterWorkbookTest.workbook;
 import static wtf.hackhub.support.MockAuthHelper.asParticipant;
 
@@ -25,6 +29,7 @@ class AwardRosterImportIT extends PostgresIntegrationTest {
 	@Autowired AwardDirectory directory;
 	@Autowired AwardRosterImport importer;
 	@Autowired AwardWorkflowAccess access;
+	@Autowired AwardPeople people;
 	@Autowired ConfiguredNominations nominations;
 	@Autowired AwardEvaluations evaluations;
 	@Autowired ObjectMapper json;
@@ -55,8 +60,12 @@ class AwardRosterImportIT extends PostgresIntegrationTest {
 	}
 
 	private void verified(UUID account, String email) {
-		jdbc.update("INSERT INTO sso_identities(tenant_id,object_id,profile_id,verified_email) VALUES (?,?,?,?)",
-				UUID.randomUUID(),UUID.randomUUID(),account,email);
+		verified(account, email, null);
+	}
+
+	private void verified(UUID account, String email, String nt) {
+		jdbc.update("INSERT INTO sso_identities(tenant_id,object_id,profile_id,verified_email,nt) VALUES (?,?,?,?,?)",
+				UUID.randomUUID(),UUID.randomUUID(),account,email,nt);
 	}
 
 	private ConfiguredNominations.Submission entry(String type) {
@@ -64,6 +73,81 @@ class AwardRosterImportIT extends PostgresIntegrationTest {
 	}
 
 	private static final ConfiguredNominations.Decision APPROVE = new ConfiguredNominations.Decision(1, "approved", "");
+
+	@Test
+	void disciplinaryWorkbookUnitesEmployeeAndNtRolesAndKeepsAssignmentsBeforeManagerLogin() throws Exception {
+		var xlsx = disciplinaryWorkbook(
+				new String[]{"00000001", "Employee", "D1", "employee@example.test", "LEAD01", "Manager Employee"},
+				new String[]{"00000002", "Manager Employee", "D2", "lead@example.test", "NEXT02", "External Manager"},
+				new String[]{"00000003", "Missing Email", "D1", "", "LEAD01", "Manager Employee"});
+		var event = importer.create(owner, "disciplinary", definition, xlsx);
+		UUID managerKey = jdbc.queryForObject("SELECT member_key FROM award_event_members WHERE event_id=? AND nt='lead01'", UUID.class, event.id());
+		importer.save(owner, event.slug(), 1, definition, xlsx);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM award_event_members WHERE event_id=?", Integer.class, event.id())).isEqualTo(5);
+		directory.publish(owner, event.slug(), 2);
+
+		var employee = profile("employee");
+		verified(employee, "EMPLOYEE@example.test", "employee01");
+		var submitted = nominations.submit(employee, event.slug(), entry("team"));
+		assertThat(submitted.hodId()).isEqualTo(managerKey);
+
+		var manager = profile("lead");
+		verified(manager, "lead@example.test", "lead01");
+		var grants = access.access(manager, event.slug());
+		assertThat(grants.canNominate() && grants.canVote() && grants.canApprove() && grants.canScore()).isTrue();
+		assertThat(grants.canViewResults()).isFalse();
+		assertThat(nominations.approvals(manager, event.slug())).extracting("id").containsExactly(submitted.id());
+		assertThat(nominations.decide(manager, event.slug(), submitted.id(), APPROVE).status()).isEqualTo("approved");
+		var managersOwn = nominations.submit(manager, event.slug(), entry("individual"));
+
+		var external = profile("external");
+		verified(external, "external@example.test", "next02");
+		var externalGrants = access.access(external, event.slug());
+		assertThat(externalGrants.canApprove() && externalGrants.canScore()).isTrue();
+		assertThat(externalGrants.canNominate() || externalGrants.canVote()).isFalse();
+		assertThat(nominations.approvals(external, event.slug())).extracting("id").containsExactly(managersOwn.id());
+		assertThat(people.page(owner, event.slug(), 0, "external@example.test", "", "hod").content())
+				.singleElement().satisfies(p -> assertThat(p.workbook().hod()).isTrue());
+		var impostor = profile("duplicate-nt");
+		verified(impostor, "duplicate-nt@example.test", "lead01");
+		assertThat(access.access(impostor, event.slug()).canApprove()).isFalse();
+		assertThat(access.access(manager, event.slug()).canApprove()).isFalse();
+		assertThat(access.access(manager, event.slug()).canNominate()).isTrue();
+	}
+
+	@Test
+	void importsTheSuppliedRbcnWorkbookAndRunsTheAssignedWorkflowWhenAvailable() throws Exception {
+		String sample = System.getProperty("award.test.rbcnWorkbook");
+		assumeTrue(sample != null, "The internal roster is supplied only for local acceptance tests.");
+		MockMultipartFile file;
+		try (var input = Files.newInputStream(Path.of(sample))) {
+			file = new MockMultipartFile("roster", input);
+		}
+		var roster = AwardRosterWorkbook.read(file);
+		var employee = roster.stream().filter(p -> p.employee() && p.email() != null).findFirst().orElseThrow();
+		var assignedHead = roster.stream().filter(p -> p.hod() && p.key().equals(employee.head())).findFirst().orElseThrow();
+		var otherHead = roster.stream().filter(p -> p.hod() && !p.key().equals(employee.head())).findFirst().orElseThrow();
+		var event = importer.create(owner, "rbcn-sample", definition, file);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM award_event_members WHERE event_id=?", Integer.class, event.id())).isEqualTo(3261);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM award_event_members WHERE event_id=? AND nt IS NOT NULL", Integer.class, event.id())).isEqualTo(356);
+		directory.publish(owner, event.slug(), 1);
+		var staff = profile("sample-employee");
+		verified(staff, employee.email());
+		var submitted = nominations.submit(staff, event.slug(), entry("team"));
+		var manager = profile("sample-manager");
+		verified(manager, "sample-manager@example.test", assignedHead.nt());
+		var unrelatedManager = profile("other-manager");
+		verified(unrelatedManager, "other-manager@example.test", otherHead.nt());
+		assertThat(nominations.approvals(unrelatedManager, event.slug())).isEmpty();
+		assertThat(nominations.approvals(manager, event.slug())).extracting("id").containsExactly(submitted.id());
+		assertThat(nominations.decide(manager, event.slug(), submitted.id(), APPROVE).status()).isEqualTo("approved");
+		evaluations.score(manager, event.slug(), submitted.id(), List.of(8), "");
+		assertThat(evaluations.evaluations(manager, event.slug())).extracting("scores").containsExactly(List.of(8));
+		evaluations.vote(staff, event.slug(), submitted.id(), true);
+		assertThat(evaluations.candidates(staff, event.slug(), true)).extracting("id").containsExactly(submitted.id());
+		evaluations.vote(staff, event.slug(), submitted.id(), false);
+		assertThat(evaluations.candidates(staff, event.slug(), true)).isEmpty();
+	}
 
 	@Test
 	void importedEmployeeSubmitsBeforeHodFirstLoginThenHodApprovesAndScores() throws Exception {

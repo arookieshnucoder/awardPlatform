@@ -60,7 +60,8 @@ public class SsoAuthenticationHandler {
 			}
 			Object department = user.getIdToken().getClaims().get("department");
 			var tokens = login.execute(UUID.fromString(tenant), objectId, user.getIdToken().getClaimAsString("email"),
-					user.getIdToken().getClaimAsString("name"), department instanceof String value ? value : null);
+					user.getIdToken().getClaimAsString("name"), department instanceof String value ? value : null,
+					user.getIdToken().getClaimAsString("preferred_username"));
 			var session = request.getSession(false);
 			String destination = session == null
 					? null

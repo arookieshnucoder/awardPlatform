@@ -22,26 +22,27 @@ public class AwardPeople {
 			, members AS (SELECT * FROM award_event_members WHERE event_id=?),
 			people AS (
 			  SELECT p.id AS row_id, p.id AS profile_id, p.name, p.email, p.created_at,
-			    coalesce(nullif(btrim(i.department), ''), nullif(btrim(m.department), ''), btrim(p.org_code), '') AS department,
-			    coalesce(p.id=e.owner_profile_id, false) AS owner, i.member_key IS NOT NULL AS imported,
+			    coalesce(nullif(btrim(i.department), ''), nullif(btrim(m.department), ''), v.department, btrim(p.org_code), '') AS department,
+			    coalesce(p.id=e.owner_profile_id, false) AS owner, (i.member_key IS NOT NULL OR nt_head.member_key IS NOT NULL) AS imported,
 			    m.hod_id, coalesce(h.roster_name,hp.name,'') AS hod_name,
-			    CASE WHEN i.is_hod THEN i.member_key WHEN m.is_hod THEN m.member_key END AS hod_key,
+			    CASE WHEN i.is_hod THEN i.member_key WHEN nt_head.is_hod THEN nt_head.member_key WHEN m.is_hod THEN m.member_key END AS hod_key,
 			    coalesce(m.can_nominate,false) nominee, coalesce(m.can_vote,false) voter,
 			    coalesce(m.can_score,false) scorer, coalesce(m.is_hod,false) hod, coalesce(m.is_admin,false) admin,
 			    coalesce(i.can_nominate,false) roster_nominee, coalesce(i.can_vote,false) roster_voter,
-			    coalesce(i.is_hod,false) roster_hod
+			    (coalesce(i.is_hod,false) OR coalesce(nt_head.is_hod,false)) roster_hod
 			  FROM profiles p JOIN award_events e ON e.id=?
 			  LEFT JOIN verified v ON v.profile_id=p.id
 			  LEFT JOIN members i ON i.roster_email=v.email
+			  LEFT JOIN members nt_head ON nt_head.nt=v.nt
 			  LEFT JOIN members m ON m.profile_id=p.id
 			  LEFT JOIN members h ON h.member_key=m.hod_id
 			  LEFT JOIN profiles hp ON hp.id=h.profile_id
 			  UNION ALL
-			  SELECT i.member_key, null, i.roster_name, i.roster_email, null, btrim(i.department),
+			  SELECT i.member_key, null, i.roster_name, coalesce(i.roster_email, i.nt, ''), null, btrim(i.department),
 			    false, true, null, '', CASE WHEN i.is_hod THEN i.member_key END,
 			    false, false, false, false, false, i.can_nominate, i.can_vote, i.is_hod
 			  FROM members i
-			  WHERE i.roster_email IS NOT NULL AND NOT EXISTS (SELECT 1 FROM verified v WHERE v.email=i.roster_email)
+			  WHERE i.roster_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM verified v WHERE v.email=i.roster_email OR v.nt=i.nt)
 			)
 			""";
 

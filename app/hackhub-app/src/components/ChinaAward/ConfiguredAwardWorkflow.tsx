@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Badge, Button } from '@mantine/core'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { awardWorkflow, workflowKey, type EventNomination, type NominationStatus } from '../../services/configuredAwardWorkflow'
+import { awardWorkflow, workflowKey, type EventNomination, type NominationStatus, type WorkflowAccess } from '../../services/configuredAwardWorkflow'
 import { ConfiguredNominationForm } from './ConfiguredNominationForm'
 import { ConfiguredSelection } from './ConfiguredSelection'
 import { ManageEventNominations } from './ManageEventNominations'
@@ -53,7 +53,9 @@ function StageGate({ event, stage, children }: { event: AwardEvent; stage?: Stag
   return reason ? <p role="status">{reason}</p> : children
 }
 
-export default function ConfiguredAwardWorkflow({ section, ...props }: WorkflowProps & { section: string }) {
+export default function ConfiguredAwardWorkflow({ section, eventAccess, ...props }: WorkflowProps & {
+  section: string; eventAccess?: UseQueryResult<WorkflowAccess>
+}) {
   const { event, locale, userId } = props
   const navigate = useNavigate()
   const [search] = useSearchParams()
@@ -67,7 +69,9 @@ export default function ConfiguredAwardWorkflow({ section, ...props }: WorkflowP
   }, [showNomination, editId])
   const minePath = overviewPath(event) + '/mine'
   const zh = locale === 'zh'
-  const access = useQuery({ queryKey: [...workflowKey(userId, event.slug), 'access'], queryFn: () => awardWorkflow.access(event.slug) })
+  const workflowAccess = useQuery({ queryKey: [...workflowKey(userId, event.slug), 'access'],
+    queryFn: () => awardWorkflow.access(event.slug), enabled: !eventAccess })
+  const access = eventAccess ?? workflowAccess
   const a = access.data
   const allowed = canOpenWorkflow(a, section)
   return <section className="event-content configured-workflow" key={JSON.stringify([event.id, userId, section])}>

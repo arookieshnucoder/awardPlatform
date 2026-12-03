@@ -111,15 +111,16 @@ public class AwardDirectory {
 		if (view.equals("organized")) args.add(caller);
 		var query = search.strip();
 		if (!query.isEmpty()) args.add(query);
+		String filters = " WHERE NOT e.deleted AND " + visibility + (query.isEmpty() ? "" : SEARCH);
 		String selection = "WITH visible_events AS (" + DIRECTORY_COLUMNS + ", e.created_at, " + ACTIVITY_STATUS
-				+ " AS activity_status " + DIRECTORY_FROM + SCHEDULE + " WHERE NOT e.deleted AND " + visibility
-				+ (query.isEmpty() ? "" : SEARCH) + ") ";
+				+ " AS activity_status " + DIRECTORY_FROM + SCHEDULE + filters + ") ";
 		String matches = " FROM visible_events e";
 		if (!status.equals("all")) {
 			matches += " WHERE activity_status = ?";
 			args.add(status);
 		}
-		long total = db.queryForObject(selection + "SELECT count(*)" + matches, Long.class, args.toArray());
+		String count = status.equals("all") ? "SELECT count(*) " + DIRECTORY_FROM + filters : selection + "SELECT count(*)" + matches;
+		long total = db.queryForObject(count, Long.class, args.toArray());
 		String order = view.equals("all") ? "(activity_status = 'open') DESC, " + FEATURED_ORDER : "created_at DESC, id";
 		args.add(PAGE_SIZE);
 		args.add((long) page * PAGE_SIZE);

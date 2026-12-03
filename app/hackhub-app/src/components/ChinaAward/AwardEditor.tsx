@@ -283,8 +283,8 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
         <details name="award-registration-section" data-registration-section="roster" className="registration-section">
           <summary>{zh ? '员工与 HoD 名单' : 'Employee and HoD roster'}</summary>
           <p id="roster-hint">{zh
-            ? '下载模板，按首个工作表中的列填写员工姓名、部门、登录邮箱和审批 HoD，再上传。'
-            : 'Download the template and fill in the employee name, department, sign-in email and approving HoD on the first sheet before uploading.'}</p>
+            ? '下载模板，在第一个工作表填写员工工号、姓名、部门、SSO 邮箱，以及审批经理的 NT 和姓名。'
+            : 'On the first sheet, enter each employee’s personnel number, name, department and SSO email, plus their disciplinary manager’s NT account and name.'}</p>
           <a className="textlink" href="/templates/award-employee-roster.xlsx" download>
             {zh ? '下载员工与 HoD 名单模板（.xlsx）' : 'Download the employee and HoD roster template (.xlsx)'}
           </a>

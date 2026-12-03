@@ -19,7 +19,7 @@ import './ChinaAward.css'
 
 const AwardEditor = lazy(() => import('../components/ChinaAward/AwardEditor').then(module => ({ default: module.AwardEditor })))
 const EventRoster = lazy(() => import('../components/ChinaAward/EventRoster').then(module => ({ default: module.EventRoster })))
-const ConfiguredAwardWorkflow = lazy(() => import('../components/ChinaAward/ConfiguredAwardWorkflow'))
+const workflowSections = ['nominate', 'mine', 'approvals', 'browse', 'votes', 'records', 'scoring', 'results', 'manage-nominations']
 
 const viewPaths = { all: directoryPath, following: directoryPath + '/following', organized: directoryPath + '/organized' }
 const views = {
@@ -160,7 +160,7 @@ function useEventRecord(userId: string, slug: string) {
 
 function useEventPermissions(userId: string, slug: string, event?: AwardEvent) {
   return useQuery({ queryKey: [...workflowKey(userId, slug), 'access'], queryFn: () => awardWorkflow.access(slug),
-    enabled: event?.entryType === 'configured' && event.published, staleTime: 0 })
+    enabled: !!slug && (!event || (event.entryType === 'configured' && event.published)), retry: false })
 }
 
 function EventNavigation({ userId, locale, slug, section }: {
@@ -168,7 +168,7 @@ function EventNavigation({ userId, locale, slug, section }: {
 }) {
   const { data: event } = useEventRecord(userId, slug)
   const access = useEventPermissions(userId, slug, event)
-  const permissions = access.isError ? undefined : access.data
+  const permissions = event?.published && !access.isError ? access.data : undefined
   const zh = locale === 'zh'
   const root = directoryPath + '/e/' + encodeURIComponent(slug)
   const guard = (e: React.MouseEvent<HTMLAnchorElement>, path: string) => {
@@ -191,7 +191,13 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
   const [draftToDelete, setDraftToDelete] = useState<string>()
   const record = useEventRecord(userId, slug)
   const access = useEventPermissions(userId, slug, record.data)
-  const permissions = access.isError ? undefined : access.data
+  const permissions = record.data?.published && !access.isError ? access.data : undefined
+  const isWorkflow = !!section && workflowSections.includes(section)
+  const workflow = useQuery({ queryKey: ['award-configured-workflow-module'],
+    queryFn: async () => (await import('../components/ChinaAward/ConfiguredAwardWorkflow')).default,
+    enabled: isWorkflow && (!record.data || (record.data.entryType === 'configured' && record.data.published)),
+    staleTime: Infinity, retry: false })
+  const Workflow = workflow.data
   const ownNominations = useQuery({ queryKey: [...workflowKey(userId, slug), 'mine'],
     queryFn: () => awardWorkflow.mine(slug), enabled: !!permissions && !permissions.canNominate, staleTime: 0 })
   const publication = useMutation({ mutationFn: awardDirectory.publish, onSuccess: () => cache.invalidateQueries({ queryKey: ['award-directory', userId] }) })
@@ -209,7 +215,7 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
   if (!record.data) return <main className="wrap directory"><p role="alert">{zh ? '活动无法访问。' : 'This event is unavailable.'}</p><Link to={directoryPath}>{text(views.all, locale)}</Link></main>
   const event = { ...record.data, canManage: record.data.published ? permissions?.canManage === true : record.data.canManage }
   if (event.entryType === 'legacy') return <Navigate to={legacyPath} replace />
-  if (section && !['nominate', 'mine', 'approvals', 'browse', 'votes', 'records', 'scoring', 'results', 'people', 'manage-nominations'].includes(section)) return <Navigate to={overviewPath(event)} replace />
+  if (section && section !== 'people' && !isWorkflow) return <Navigate to={overviewPath(event)} replace />
   if (section === 'people' || section === 'manage-nominations') {
     if (event.published && access.isPending) return <main className="wrap page"><p role="status">{zh ? '正在加载活动权限…' : 'Loading event permissions…'}</p></main>
     if (!event.canManage) return <main className="wrap page"><p role="alert">{zh ? '需要本活动的管理员权限。' : 'Event administrator access is required.'}</p></main>
@@ -273,11 +279,13 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
       {links.filter(([path]) => canShowLink(path)).map(([path, label]) => <Link key={path} aria-current={path === section ? 'page' : undefined}
         className="secondary" to={overviewPath(event) + '/' + path} onClick={e => showEntryNotice(e, stageNotice(event, sectionStage(path)))}>{label}</Link>)}
     </div>
-    {access.isError && <p role="alert">{access.error.message} <button onClick={() => void access.refetch()}>{zh ? '重试' : 'Retry'}</button></p>}
+    {event.published && access.isError && <p role="alert">{access.error.message} <button onClick={() => void access.refetch()}>{zh ? '重试' : 'Retry'}</button></p>}
     {section ? <Suspense key={userId + '/' + slug + '/' + section}
       fallback={<p className="event-content" role="status">{zh ? '正在加载活动…' : 'Loading event…'}</p>}>
       {section === 'people' ? <div className="event-content"><EventRoster {...{ slug, userId, locale }} /></div> : event.published
-        ? <ConfiguredAwardWorkflow {...{ event, userId, locale, section }} />
+        ? Workflow ? <Workflow {...{ event, userId, locale, section }} eventAccess={access} />
+          : workflow.isError ? <p className="event-content" role="alert">{zh ? '无法加载活动页面，请刷新后重试。' : 'Unable to load this page. Refresh and try again.'}</p>
+            : <p className="event-content" role="status">{zh ? '正在加载活动…' : 'Loading event…'}</p>
         : <p className="event-content">{zh ? '发布后开放活动办理。' : 'Publish this event before opening its workflows.'}</p>}
     </Suspense> : <div className="event-content">
       {definition.description && <section className="chapter"><h2>{zh ? '活动介绍' : 'Introduction'}</h2><p>{text(definition.description, locale)}</p></section>}

@@ -11,6 +11,7 @@ import wtf.hackhub.infrastructure.persistence.auth.ProfileRepository;
 
 import java.util.UUID;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * 通过企业 SSO 的租户及对象 ID 绑定平台账号，为 BD 审批目录保留已验证邮箱。
@@ -18,6 +19,7 @@ import java.util.Locale;
 @Service
 @ConditionalOnProperty(name = "app.sso.enabled", havingValue = "true")
 public class SsoLoginUseCase {
+	private static final Pattern NAME_DEPARTMENT = Pattern.compile("\\(([^()]+)\\)\\s*$");
 
 	private final JdbcTemplate jdbc;
 	private final ProfileRepository profiles;
@@ -56,13 +58,21 @@ public class SsoLoginUseCase {
 	 */
 	@Transactional
 	public LoginUseCase.TokenPair execute(UUID tenantId, UUID objectId, String email, String name, String department) {
+		return execute(tenantId, objectId, email, name, department, null);
+	}
+
+	@Transactional
+	public LoginUseCase.TokenPair execute(UUID tenantId, UUID objectId, String email, String name, String department,
+			String preferredUsername) {
+		String nt = verifiedNt(preferredUsername);
+		String awardDepartment = awardDepartment(name, department);
 		var matches = jdbc.query("SELECT profile_id FROM sso_identities WHERE tenant_id = ? AND object_id = ?",
 				(rs, row) -> rs.getObject("profile_id", UUID.class), tenantId, objectId);
 		if (matches.size() == 1) {
 			var profile = profiles.findById(matches.get(0)).orElseThrow(SsoLoginUseCase::notLinked);
 			profile.syncSsoDepartment(department);
-			jdbc.update("UPDATE sso_identities SET verified_email = ? WHERE tenant_id = ? AND object_id = ?",
-					verifiedEmail(email), tenantId, objectId);
+			jdbc.update("UPDATE sso_identities SET verified_email = ?, nt = ?, award_department = ? WHERE tenant_id = ? AND object_id = ?",
+					verifiedEmail(email), nt, awardDepartment, tenantId, objectId);
 			return login.issueForAuthenticatedProfile(profile);
 		}
 		if (email == null || email.length() > 255 || !email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+") || name == null
@@ -78,8 +88,10 @@ public class SsoLoginUseCase {
 		var newProfile = new Profile(normalizedEmail, name, null);
 		newProfile.syncSsoDepartment(department);
 		var profile = profiles.saveAndFlush(newProfile);
-		jdbc.update("INSERT INTO sso_identities (tenant_id, object_id, profile_id, verified_email) VALUES (?, ?, ?, ?)", tenantId,
-				objectId, profile.getId(), verifiedEmail(email));
+		jdbc.update("""
+				INSERT INTO sso_identities (tenant_id, object_id, profile_id, verified_email, nt, award_department)
+				VALUES (?, ?, ?, ?, ?, ?)
+				""", tenantId, objectId, profile.getId(), verifiedEmail(email), nt, awardDepartment);
 		return login.issueForAuthenticatedProfile(profile);
 	}
 
@@ -92,6 +104,23 @@ public class SsoLoginUseCase {
 	private static String verifiedEmail(String email) {
 		return email != null && email.length() <= 255 && email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
 				? email.toLowerCase(Locale.ROOT) : null;
+	}
+
+	private static String verifiedNt(String preferredUsername) {
+		if (verifiedEmail(preferredUsername) == null) return null;
+		String localPart = preferredUsername.substring(0, preferredUsername.indexOf('@')).toLowerCase(Locale.ROOT);
+		return localPart.matches("[a-z0-9._-]{1,64}") ? localPart : null;
+	}
+
+	private static String awardDepartment(String name, String department) {
+		if (name != null) {
+			var matcher = NAME_DEPARTMENT.matcher(name);
+			if (matcher.find()) {
+				String org = matcher.group(1).strip();
+				if (!org.isEmpty() && org.length() <= 255) return org;
+			}
+		}
+		return department != null && !department.isBlank() && department.strip().length() <= 255 ? department.strip() : null;
 	}
 
 	private static OAuth2AuthenticationException notLinked() {

@@ -139,7 +139,7 @@ public class ConfiguredNominations {
 		var rows = event.canManage()
 				? db.query(activeRows + order, this::row, event.id())
 				: db.query(activeRows + " AND (n.hod_id=? OR n.roster_hod_id=?)" + order,
-						this::row, event.id(), user, head.profileId());
+						this::row, event.id(), user, head.rosterHodKey());
 		return rows.stream().map(n -> n.withDecisionPermission(
 				"pending".equals(n.status()) && mayDecide(event, user, head, n))).toList();
 	}
@@ -154,7 +154,7 @@ public class ConfiguredNominations {
 		var member = access.member(event.id(), user);
 		if (member != null) {
 			if (member.eventAdmin()) return n;
-			if (member.hod() && (user.equals(n.hodId()) || member.profileId().equals(n.hodId()))) {
+			if (member.hod() && (user.equals(n.hodId()) || member.isRosterHead(n.hodId()))) {
 				if (n.status().equals("pending")) access.requireOpen(event, "approval");
 				return n;
 			}
@@ -272,7 +272,7 @@ public class ConfiguredNominations {
 		if (member == null || !member.nominee()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Nomination access is required.");
 		var hod = member.hodId() == null ? null : access.byKey(event.id(), member.hodId());
 		if (hod == null && event.canManage()) return new Assignment(member, null);
-		if (hod == null || !hod.hod() || ((user.equals(member.hodId()) || member.profileId().equals(member.hodId()))
+		if (hod == null || !hod.hod() || ((user.equals(member.hodId()) || member.isRosterHead(member.hodId()))
 				&& !(member.allowSelfApproval() && hod.imported() && member.profileId().equals(member.hodId()))))
 			throw bad("Ask the organiser to assign an eligible HoD before submitting.");
 		return new Assignment(member, hod);
@@ -285,7 +285,7 @@ public class ConfiguredNominations {
 	}
 
 	private static boolean mayDecide(AwardDirectory.Event event, UUID user, AwardWorkflowAccess.Member head, Nomination n) {
-		boolean assignedHead = head.profileId().equals(n.hodId());
+		boolean assignedHead = head.isRosterHead(n.hodId());
 		if (!event.canManage() && !user.equals(n.hodId()) && !assignedHead) return false;
 		return !user.equals(n.submitterId()) || (head.allowSelfApproval() && assignedHead);
 	}

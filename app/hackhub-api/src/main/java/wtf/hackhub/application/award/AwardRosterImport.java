@@ -8,7 +8,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 
 @Service
 public class AwardRosterImport {
@@ -40,36 +44,46 @@ public class AwardRosterImport {
 	/** Caller holds the draft's directory row lock. Stable keys let manual assignments survive a re-import. */
 	private void replace(UUID event, MultipartFile file) {
 		var people = AwardRosterWorkbook.read(file);
-		Object[] emails = people.stream().map(AwardRosterWorkbook.Person::email).toArray();
-		Object[] heads = people.stream().filter(AwardRosterWorkbook.Person::hod).map(AwardRosterWorkbook.Person::email).toArray();
+		Map<String, UUID> ids = new HashMap<>();
+		db.query("""
+				SELECT roster_id, coalesce('nt:' || nt, roster_email, 'person:' || personnel_number) AS identity_key
+				FROM award_event_members WHERE event_id=? AND roster_id IS NOT NULL
+				""", rs -> { ids.put(rs.getString("identity_key"), rs.getObject("roster_id", UUID.class)); }, event);
+		for (var person : people) ids.computeIfAbsent(person.key(), ignored -> UUID.randomUUID());
+		Object[] heads = people.stream().filter(AwardRosterWorkbook.Person::hod).map(p -> ids.get(p.key())).toArray();
 		if (Boolean.TRUE.equals(db.queryForObject("""
 				SELECT EXISTS(SELECT 1 FROM award_event_members m JOIN award_event_members head
 				    ON head.event_id=m.event_id AND head.member_key=m.hod_id
-				    WHERE m.event_id=? AND m.profile_id IS NOT NULL AND head.roster_email IS NOT NULL
-				      AND NOT (head.roster_email=ANY(?)))
-				""", Boolean.class, event, new SqlArrayValue("text", heads))))
+				    WHERE m.event_id=? AND m.profile_id IS NOT NULL AND head.roster_id IS NOT NULL
+				      AND NOT (head.roster_id=ANY(?)))
+				""", Boolean.class, event, new SqlArrayValue("uuid", heads))))
 			throw new InvalidRoster(HttpStatus.CONFLICT, "The workbook removes a manually assigned HoD. Reassign their employees first.");
-		db.batchUpdate("""
-				INSERT INTO award_event_members(event_id,roster_id,roster_email,roster_name,department,
-					can_nominate,can_vote,can_score,is_hod,allow_self_approval,personnel_number)
-				VALUES(?,?,?,?,?,?,?,false,?,?,?)
-				ON CONFLICT(event_id,roster_email) DO UPDATE SET roster_name=excluded.roster_name,
+		// One statement makes the employee-to-HoD foreign keys visible together and avoids per-row updates.
+		db.update("""
+				INSERT INTO award_event_members AS existing (event_id,roster_id,roster_email,roster_name,department,nt,
+					can_nominate,can_vote,can_score,is_hod,allow_self_approval,personnel_number,hod_id)
+				SELECT ?,roster_id,email,name,department,nt,employee,employee,false,hod,self,personnel_number,hod_id
+				FROM unnest(?::uuid[],?::text[],?::text[],?::text[],?::text[],?::boolean[],?::boolean[],?::boolean[],?::text[],?::uuid[])
+				    AS imported(roster_id,email,name,department,nt,employee,hod,self,personnel_number,hod_id)
+				ON CONFLICT(event_id,member_key) DO UPDATE SET roster_name=excluded.roster_name,
 					department=excluded.department,can_nominate=excluded.can_nominate,can_vote=excluded.can_vote,
 					can_score=excluded.can_score,is_hod=excluded.is_hod,allow_self_approval=excluded.allow_self_approval,
-					personnel_number=coalesce(excluded.personnel_number,award_event_members.personnel_number),hod_id=NULL
-				""", people, 500, (p, member) -> {
-			p.setObject(1,event); p.setObject(2, UUID.randomUUID()); p.setString(3,member.email());
-			p.setString(4,member.name()); p.setString(5,member.department()); p.setBoolean(6,member.employee());
-			p.setBoolean(7,member.employee()); p.setBoolean(8,member.hod());
-			p.setBoolean(9,member.self()); p.setString(10,member.personnelNumber());
-		});
-		db.batchUpdate("""
-				UPDATE award_event_members m SET hod_id=head.member_key FROM award_event_members head
-				WHERE m.event_id=? AND m.roster_email=? AND head.event_id=m.event_id AND head.roster_email=?
-				""", people.stream().filter(p -> p.head() != null).toList(), 500, (p, member) -> {
-			p.setObject(1,event); p.setString(2,member.email()); p.setString(3,member.head());
-		});
-		db.update("DELETE FROM award_event_members WHERE event_id=? AND roster_email IS NOT NULL AND NOT (roster_email=ANY(?))",
-				event, new SqlArrayValue("text", emails));
+					personnel_number=coalesce(excluded.personnel_number,existing.personnel_number),hod_id=excluded.hod_id
+				WHERE (existing.roster_name,existing.department,existing.can_nominate,existing.can_vote,existing.can_score,
+				       existing.is_hod,existing.allow_self_approval,existing.personnel_number,existing.hod_id)
+				  IS DISTINCT FROM (excluded.roster_name,excluded.department,excluded.can_nominate,excluded.can_vote,excluded.can_score,
+				       excluded.is_hod,excluded.allow_self_approval,coalesce(excluded.personnel_number,existing.personnel_number),excluded.hod_id)
+				""", event, column("uuid", people, p -> ids.get(p.key())), column("text", people, AwardRosterWorkbook.Person::email),
+				column("text", people, AwardRosterWorkbook.Person::name), column("text", people, AwardRosterWorkbook.Person::department),
+				column("text", people, AwardRosterWorkbook.Person::nt), column("bool", people, AwardRosterWorkbook.Person::employee),
+				column("bool", people, AwardRosterWorkbook.Person::hod), column("bool", people, AwardRosterWorkbook.Person::self),
+				column("text", people, AwardRosterWorkbook.Person::personnelNumber), column("uuid", people, p -> ids.get(p.head())));
+		db.update("DELETE FROM award_event_members WHERE event_id=? AND roster_id IS NOT NULL AND NOT (roster_id=ANY(?))",
+				event, column("uuid", people, p -> ids.get(p.key())));
+	}
+
+	private static SqlArrayValue column(String type, List<AwardRosterWorkbook.Person> people,
+			Function<AwardRosterWorkbook.Person, ?> read) {
+		return new SqlArrayValue(type, people.stream().map(read).toArray());
 	}
 }

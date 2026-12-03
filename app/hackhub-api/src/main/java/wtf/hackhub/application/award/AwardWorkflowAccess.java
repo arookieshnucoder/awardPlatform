@@ -1,5 +1,6 @@
 package wtf.hackhub.application.award;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Size;
@@ -32,9 +33,10 @@ public class AwardWorkflowAccess {
 
 	public record Member(UUID profileId, String name, String department, UUID hodId,
 			boolean nominee, boolean voter, boolean scorer, boolean eventAdmin, boolean hod,
-			boolean imported, boolean allowSelfApproval) {
+			boolean imported, boolean allowSelfApproval, @JsonIgnore UUID rosterHodKey) {
 		boolean canScore() { return hod || scorer; }
 		boolean canViewResults() { return scorer || eventAdmin; }
+		boolean isRosterHead(UUID key) { return key != null && key.equals(rosterHodKey); }
 	}
 	public record Person(UUID profileId, String name, String department) {}
 	public record RosterRow(@JsonUnwrapped Member member, String email) {}
@@ -50,15 +52,27 @@ public class AwardWorkflowAccess {
 			       m.roster_id IS NOT NULL AS imported, m.allow_self_approval
 			FROM award_event_members m LEFT JOIN profiles p ON p.id = m.profile_id WHERE m.event_id = ?
 			""";
-	private static final RowMapper<Member> MAP = (r, i) -> new Member(r.getObject(1, UUID.class), r.getString(2), r.getString(3),
-			r.getObject(4, UUID.class), r.getBoolean(5), r.getBoolean(6), r.getBoolean(7), r.getBoolean(8), r.getBoolean(9),
-			r.getBoolean("imported"), r.getBoolean("allow_self_approval"));
-	// An imported address belongs to at most one platform user and must be the user's sole verified address.
+	private static final RowMapper<Member> MAP = (r, i) -> {
+		var key = r.getObject(1, UUID.class);
+		boolean imported = r.getBoolean("imported");
+		boolean hod = r.getBoolean(9);
+		return new Member(key, r.getString(2), r.getString(3), r.getObject(4, UUID.class),
+				r.getBoolean(5), r.getBoolean(6), r.getBoolean(7), r.getBoolean(8), hod,
+				imported, r.getBoolean("allow_self_approval"), imported && hod ? key : null);
+	};
+	// An ambiguous email or NT grants no workbook permissions for that identity.
 	static final String VERIFIED = """
-			WITH claims AS (SELECT profile_id,min(lower(verified_email)) email FROM sso_identities
-			    WHERE verified_email IS NOT NULL GROUP BY profile_id HAVING count(DISTINCT lower(verified_email))=1),
-			verified AS (SELECT c.profile_id,c.email FROM claims c WHERE NOT EXISTS (
-			    SELECT 1 FROM sso_identities s WHERE s.profile_id<>c.profile_id AND lower(s.verified_email)=c.email))
+			WITH claims AS (SELECT profile_id,
+			    CASE WHEN count(DISTINCT lower(verified_email))=1 THEN min(lower(verified_email)) END AS email,
+			    CASE WHEN count(DISTINCT nt)=1 THEN min(nt) END AS nt,
+			    CASE WHEN count(DISTINCT award_department)=1 THEN min(award_department) END AS department
+			    FROM sso_identities GROUP BY profile_id),
+			verified AS (SELECT c.profile_id,c.department,
+			    CASE WHEN NOT EXISTS (SELECT 1 FROM sso_identities s WHERE s.profile_id<>c.profile_id
+			        AND lower(s.verified_email)=c.email) THEN c.email END AS email,
+			    CASE WHEN NOT EXISTS (SELECT 1 FROM sso_identities s WHERE s.profile_id<>c.profile_id
+			        AND s.nt=c.nt) THEN c.nt END AS nt
+			    FROM claims c)
 			""";
 
 	/** Resolve the slug and caller together. Legacy BD keeps its own controllers and roster. */
@@ -114,38 +128,40 @@ public class AwardWorkflowAccess {
 	}
 
 	public Member member(UUID eventId, UUID user) {
-		var matches = db.query("""
-				WITH claim AS (SELECT min(lower(verified_email)) email FROM sso_identities
-				    WHERE profile_id=? AND verified_email IS NOT NULL HAVING count(DISTINCT lower(verified_email))=1),
-				verified AS (SELECT c.email FROM claim c WHERE NOT EXISTS (
-				    SELECT 1 FROM sso_identities s WHERE s.profile_id<>? AND lower(s.verified_email)=c.email))
-				""" + MEMBERS + """
-				 AND (m.profile_id=? OR m.roster_email=(SELECT email FROM verified))
-				 ORDER BY imported DESC
-				""", MAP, user, user, eventId, user);
+		var matches = db.query(VERIFIED + ", caller_identity AS (SELECT email,nt FROM verified WHERE profile_id=?) "
+				+ MEMBERS + """
+				 AND (m.profile_id=? OR m.roster_email=(SELECT email FROM caller_identity)
+				     OR m.nt=(SELECT nt FROM caller_identity))
+				 ORDER BY (m.roster_email IS NOT NULL) DESC, imported DESC
+				""", MAP, user, eventId, user);
 		if (matches.isEmpty()) return null;
 		var first = matches.getFirst();
-		if (matches.size() == 1) return first;
-		var manual = matches.get(1);
-		return new Member(first.profileId(),first.name(),first.department().isBlank() ? manual.department() : first.department(),
-				first.nominee() ? first.hodId() : manual.hodId(),
-				first.nominee() || manual.nominee(),first.voter() || manual.voter(),first.scorer() || manual.scorer(),
-				manual.eventAdmin(),first.hod() || manual.hod(),true,first.allowSelfApproval());
+		var employee = matches.stream().filter(Member::nominee).findFirst().orElse(null);
+		String department = matches.stream().map(Member::department).filter(d -> !d.isBlank()).findFirst()
+				.orElseGet(() -> profileDepartment(user));
+		UUID headKey = matches.stream().filter(m -> m.rosterHodKey() != null).map(Member::rosterHodKey).findFirst().orElse(null);
+		return new Member(first.profileId(), first.name(), department, employee == null ? null : employee.hodId(),
+				employee != null, matches.stream().anyMatch(Member::voter), matches.stream().anyMatch(Member::scorer),
+				matches.stream().anyMatch(Member::eventAdmin), matches.stream().anyMatch(Member::hod),
+				first.imported(), first.allowSelfApproval(), headKey);
+	}
+
+	private String profileDepartment(UUID user) {
+		return db.queryForObject(VERIFIED + """
+				SELECT coalesce(v.department, btrim(p.org_code), '') FROM profiles p
+				LEFT JOIN verified v ON v.profile_id=p.id WHERE p.id=?
+				""", String.class, user);
 	}
 
 	Member member(AwardDirectory.Event event, UUID user) {
 		var member = member(event.id(), user);
 		if (!event.canManage()) return member;
 		if (member != null) {
-			String department = member.department().isBlank()
-					? db.queryForObject("SELECT coalesce(btrim(org_code), '') FROM profiles WHERE id=?", String.class, user)
-					: member.department();
-			return new Member(member.profileId(), member.name(), department, member.hodId(),
-					true, true, true, true, true, member.imported(), member.allowSelfApproval());
+			return new Member(member.profileId(), member.name(), member.department(), member.hodId(),
+					true, true, true, true, true, member.imported(), member.allowSelfApproval(), member.rosterHodKey());
 		}
-		return db.queryForObject("SELECT name, coalesce(org_code, '') department FROM profiles WHERE id=?",
-				(r, i) -> new Member(user, r.getString("name"), r.getString("department"), null,
-						true, true, true, true, true, false, false), user);
+		var name = db.queryForObject("SELECT name FROM profiles WHERE id=?", String.class, user);
+		return new Member(user, name, profileDepartment(user), null, true, true, true, true, true, false, false, null);
 	}
 
 	/** Resolve a directory selection, including a workbook employee who has never signed in. */
@@ -170,6 +186,7 @@ public class AwardWorkflowAccess {
 		var m = member(event.id(), user);
 		if (!event.canManage() && (m == null || !m.nominee())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
 		return db.query(VERIFIED + MEMBERS + """
+				 AND m.nt IS NULL
 				 AND NOT EXISTS (SELECT 1 FROM verified v JOIN award_event_members i
 				    ON i.event_id=m.event_id AND i.roster_email=v.email WHERE v.profile_id=m.profile_id)
 				 AND position(lower(?) in lower(coalesce(m.roster_name,p.name) || ' ' || m.department)) > 0
@@ -225,7 +242,7 @@ public class AwardWorkflowAccess {
 			var head = byKey(eventId, roles.hodId());
 			var effective = member(eventId, profileId);
 			if (head == null || !head.hod() || profileId.equals(roles.hodId()) ||
-					(effective != null && effective.profileId().equals(roles.hodId())))
+					(effective != null && (effective.profileId().equals(roles.hodId()) || effective.isRosterHead(roles.hodId()))))
 				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a different HoD registered for this event.");
 		}
 		if (!insert && !roles.hod() && Boolean.TRUE.equals(db.queryForObject("""
@@ -235,7 +252,7 @@ public class AwardWorkflowAccess {
 			throw new ResponseStatusException(HttpStatus.CONFLICT, "This HoD still has assigned employees or pending approvals.");
 		String department = roles.department() == null ? "" : roles.department().strip();
 		if (department.isBlank() && upsert)
-			department = db.queryForObject("SELECT coalesce(btrim(org_code), '') FROM profiles WHERE id=?", String.class, profileId);
+			department = profileDepartment(profileId);
 		if (insert) {
 			try {
 				db.update("""

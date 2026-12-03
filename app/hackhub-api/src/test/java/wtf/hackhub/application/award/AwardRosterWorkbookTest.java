@@ -18,10 +18,17 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class AwardRosterWorkbookTest {
 	static MockMultipartFile workbook(String[]... rows) throws IOException {
+		return workbookWithColumns(new String[]{"Formatted Name", "Org Unit", "Nominating HoD", "Email"}, rows);
+	}
+
+	static MockMultipartFile disciplinaryWorkbook(String[]... rows) throws IOException {
+		return workbookWithColumns(new String[]{"Pers.No.", "Formatted Name", "Org Unit", "Email", "Disp Manager NT", "Disc Manager Name"}, rows);
+	}
+
+	private static MockMultipartFile workbookWithColumns(String[] columns, String[][] rows) throws IOException {
 		try (var book = new XSSFWorkbook(); var bytes = new ByteArrayOutputStream()) {
 			var sheet = book.createSheet("Employees");
 			var header = sheet.createRow(0);
-			var columns = new String[]{"Formatted Name", "Org Unit", "Nominating HoD", "Email"};
 			for (int i = 0; i < columns.length; i++) header.createCell(i).setCellValue(columns[i]);
 			for (int i = 0; i < rows.length; i++) {
 				var row = sheet.createRow(i + 1);
@@ -31,6 +38,21 @@ class AwardRosterWorkbookTest {
 			return new MockMultipartFile("roster", "employees.xlsx",
 					"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes.toByteArray());
 		}
+	}
+
+	@Test
+	void importsDisciplinaryManagersByNtAndRetainsEmployeesWithoutEmail() throws Exception {
+		var people = AwardRosterWorkbook.read(disciplinaryWorkbook(
+				new String[]{"00001234", "Employee", "D1", "STAFF@example.test", " Lead01 ", "Manager"},
+				new String[]{"00001235", "Second", "D1", "", "LEAD01", "Manager"}));
+		assertThat(people).hasSize(3);
+		assertThat(people.getFirst().email()).isEqualTo("staff@example.test");
+		assertThat(people.getFirst().personnelNumber()).isEqualTo("00001234");
+		assertThat(people.get(1).email()).isNull();
+		assertThat(people.get(1).head()).isEqualTo(people.getFirst().head());
+		assertThat(people.getLast().nt()).isEqualTo("lead01");
+		assertThat(people.getLast().key()).isEqualTo(people.getFirst().head());
+		assertThat(people.getLast().employee()).isFalse();
 	}
 
 	@Test
