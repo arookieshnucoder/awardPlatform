@@ -28,22 +28,36 @@ function preview(name: string | RegExp) {
   return within(screen.getByRole('dialog'))
 }
 
-it('changes the RBCN bilingual writing guidance with the selected award category', () => {
-  render(<AwardRulesPreview definition={{ ...legacyDraft, ...createRbcnRegistrationTemplate() }} locale="en" />)
+it('shows RBCN writing guidance only in the selected language and updates it with the award category', () => {
+  const definition = { ...legacyDraft, ...createRbcnRegistrationTemplate() }
+  const fields = definition.forms.team!
+  const backgroundField = fields.find(field => field.key === 'background')!
+  const achievementsField = fields.find(field => field.key === 'achievements')!
+  const customer = definition.tracks[0].description!
+  const delivery = definition.tracks[1].description!
+  const view = render(<AwardRulesPreview definition={definition} locale="en" />)
   const form = preview(/team.*preview form/i)
   expect(form.getByLabelText('Team Coordinator')).toHaveAttribute('readonly')
   const background = form.getByRole('textbox', { name: /Background & Goals/ })
-  expect(background.getAttribute('placeholder')).toMatch(/Please briefly describe the project background.*\n请简要描述项目背景/)
+  const achievements = form.getByRole('textbox', { name: /Key Achievements/ })
+  expect(background).toHaveAttribute('placeholder', backgroundField.help)
+  expect(achievements).toHaveAttribute('placeholder', achievementsField.help)
   expect(background).toHaveValue('')
   expect(form.getByText('Up to 300 words')).toBeVisible()
   const values = form.getByRole('textbox', { name: /Values in Action/ })
-  expect(values.getAttribute('placeholder')).toMatch(/团队主动倾听并识别/)
-  expect(values.getAttribute('placeholder')).toMatch(/identifying the deep pain points/)
+  expect(values).toHaveAttribute('placeholder', customer.en)
   fireEvent.change(form.getByLabelText('Award Category'), { target: { value: 'delivery' } })
-  expect(values.getAttribute('placeholder')).toMatch(/面对困难和高难度挑战/)
-  expect(values.getAttribute('placeholder')).toMatch(/Actual actions demonstrating entrepreneurial spirit/)
-  expect(values.getAttribute('placeholder')).not.toMatch(/团队主动倾听并识别/)
+  expect(values).toHaveAttribute('placeholder', delivery.en)
   expect(form.getByLabelText('Supporting Attachment')).toHaveAttribute('accept', '.pdf,.md,.txt')
+
+  // Previously saved forms can lack the Chinese translation for a built-in prompt.
+  const savedDefinition = { ...definition, forms: { team: fields.map(field =>
+    field.key === 'background' ? { ...field, helpZh: undefined } : field) } }
+  view.rerender(<AwardRulesPreview definition={savedDefinition} locale="zh" />)
+  expect(form.getByLabelText('提名赛道')).toHaveValue('delivery')
+  expect(background).toHaveAttribute('placeholder', backgroundField.helpZh)
+  expect(achievements).toHaveAttribute('placeholder', achievementsField.helpZh)
+  expect(values).toHaveAttribute('placeholder', delivery.zh)
 })
 
 it('distinguishes the two BD voting pools and attaches required and optional materials to the right form', () => {

@@ -57,19 +57,18 @@ export function NominationFields({ definition, kind, locale, editor }: {
       const format = editor?.formats[field.key]
       const maxWords = field.maxWords && <small>{zh ? '最多 ' + field.maxWords + ' 词' : 'Up to ' + field.maxWords + ' words'}</small>
       const fieldHelp = field.type === 'richText' ? undefined : field.help
-      const hint = (fieldHelp || (field.useTrackDescription && guidance)) && <div className="workflow-field-guidance">
+      const trackPrompt = field.useTrackDescription ? guidance : undefined
+      const trackHelp = text(trackPrompt, locale) || trackPrompt?.zh
+      const hint = (fieldHelp || trackHelp) && <div className="workflow-field-guidance">
         {fieldHelp && <p>{fieldHelp}</p>}
-        {field.useTrackDescription && guidance && <>
-          {guidance.zh && <p lang="zh">{guidance.zh}</p>}
-          {guidance.en && <p lang="en">{guidance.en}</p>}
-        </>}
+        {trackHelp && <p>{trackHelp}</p>}
       </div>
       if (field.type === 'richText') {
         const translated = field.helpZh ?? savedRbcnPromptTranslation(field.help)
-        const trackPrompt = field.useTrackDescription ? guidance : undefined
-        const prompts = { zh: translated || trackPrompt?.zh, en: field.help || trackPrompt?.en }
-        const placeholder = [prompts[locale], prompts[zh ? 'en' : 'zh']].filter(Boolean).join('\n') ||
-          (zh ? '输入文本，点击上方按钮设置格式' : 'Enter text and use the toolbar to format it')
+        const prompts = { zh: translated || trackPrompt?.zh, en: field.help || trackPrompt?.en || '' }
+        const writingHelp = teamAward ? text(prompts, locale) || prompts.zh
+          : [prompts[locale], prompts[zh ? 'en' : 'zh']].filter(Boolean).join('\n')
+        const placeholder = writingHelp || (zh ? '输入文本，点击上方按钮设置格式' : 'Enter text and use the toolbar to format it')
         return <div key={field.key} className="field workflow-rich-field">
           {editor ? <NominationAnswerEditor label={field.label} value={value} format={Array.isArray(format) ? format : undefined}
             required={field.required} disabled={editor.disabled} placeholder={placeholder}

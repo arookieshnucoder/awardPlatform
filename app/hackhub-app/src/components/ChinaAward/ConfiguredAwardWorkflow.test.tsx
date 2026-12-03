@@ -5,9 +5,10 @@ import { notifications } from '@mantine/notifications'
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
-import type { AwardEvent } from '../../services/awardDirectoryService'
+import type { AwardEvent, Locale } from '../../services/awardDirectoryService'
 import { awardWorkflow, type Candidate, type Evaluation, type EventNomination } from '../../services/configuredAwardWorkflow'
 import ConfiguredAwardWorkflow from './ConfiguredAwardWorkflow'
+import { createRbcnRegistrationTemplate } from './rbcnRegistrationTemplate'
 import { useStageWindow } from './workflowStage'
 import { ApiError } from '../../lib/apiClient'
 
@@ -158,6 +159,38 @@ it('preserves long-text formatting when saving a draft, previewing, returning to
     formats: { summary: [{ runs: [{ text: 'Measured', bold: true }, { text: ' impact' }] }] },
   }))
   view.unmount()
+})
+
+it('localizes guidance in the live RBCN form without changing the selected track or draft', async () => {
+  const definition = { ...event.definition, ...createRbcnRegistrationTemplate() }
+  const rbcnEvent = { ...event, definition }
+  const guidance = definition.tracks[1].description!
+  const form = (client: QueryClient, locale: Locale) => <QueryClientProvider client={client}><MemoryRouter>
+    <ConfiguredAwardWorkflow section="nominate" event={rbcnEvent} userId="user-1" locale={locale} />
+  </MemoryRouter></QueryClientProvider>
+  const client = new QueryClient()
+  const view = render(form(client, 'en'), { wrapper: WorkflowTestProvider })
+  fireEvent.change(await screen.findByLabelText('Award Category'), { target: { value: 'delivery' } })
+  const answer = screen.getByRole('textbox', { name: /Values in Action/ })
+  expect(answer).toHaveAttribute('data-placeholder', guidance.en)
+  answer.innerHTML = '<strong>Delivered</strong> on schedule'
+  fireEvent.input(answer)
+  const field = within(answer.closest('.workflow-rich-field') as HTMLElement)
+  expect(field.getByText(/Actual actions demonstrating entrepreneurial spirit/)).toBeVisible()
+  click('Save draft')
+
+  view.rerender(form(client, 'zh'))
+  expect(screen.getByLabelText('提名赛道')).toHaveValue('delivery')
+  expect(answer).toHaveAttribute('data-placeholder', guidance.zh)
+  expect(answer.querySelector('strong')).toHaveTextContent('Delivered')
+  expect(field.getByText(/面对困难和高难度挑战/)).toBeVisible()
+  expect(field.queryByText(/Actual actions demonstrating entrepreneurial spirit/)).not.toBeInTheDocument()
+
+  view.unmount()
+  render(form(new QueryClient(), 'zh'), { wrapper: WorkflowTestProvider })
+  fireEvent.click(await screen.findByRole('button', { name: '恢复草稿' }))
+  expect(screen.getByLabelText('提名赛道')).toHaveValue('delivery')
+  expect(screen.getByRole('textbox', { name: /Values in Action/ })).toHaveTextContent('Delivered on schedule')
 })
 
 it('waits for Chinese input composition before searching an event roster with a full-width @', async () => {
