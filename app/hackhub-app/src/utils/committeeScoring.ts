@@ -27,12 +27,18 @@ export async function loadAllNominations(hackathonId: string) {
   return getAllPages((page) => IdeaService.getIdeas(hackathonId, page, 100))
 }
 
-export function rankCommitteeScores(scores: ScoreSummary[]) {
-  const sorted = scores.map((score) => ({ ...score, panelScore: score.judgeCount === 0 ? null : score.panelScore })).sort((a, b) => (b.panelScore ?? -1) - (a.panelScore ?? -1) || a.ideaTitle.localeCompare(b.ideaTitle))
+export function rankCommitteeScores(scores: ScoreSummary[], useVoteFallback = false) {
+  const sorted = scores.map((score) => ({ ...score, panelScore: score.judgeCount === 0 ? null : score.panelScore }))
+  const rankByVotes = useVoteFallback && sorted.every((score) => score.panelScore === null)
+  const rankValue = (score: ScoreSummary) => rankByVotes ? score.voteCount : score.panelScore
+  sorted.sort((a, b) => (rankValue(b) ?? -1) - (rankValue(a) ?? -1)
+    || (useVoteFallback && a.panelScore === null && b.panelScore === null ? b.voteCount - a.voteCount : 0)
+    || a.ideaTitle.localeCompare(b.ideaTitle))
   let rank = 0
   return sorted.map((score, index) => {
-    if (index === 0 || score.panelScore !== sorted[index - 1].panelScore) rank = index + 1
-    return { ...score, displayRank: score.panelScore === null ? null : rank }
+    const value = rankValue(score)
+    if (index === 0 || value !== rankValue(sorted[index - 1])) rank = index + 1
+    return { ...score, displayRank: value === null ? null : rank }
   })
 }
 

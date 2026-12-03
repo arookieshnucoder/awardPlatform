@@ -453,6 +453,8 @@ const uiTranslations: Record<string, string> = {
   "Submitted cases will appear here automatically.": "案例提交后将自动显示在这里。",
   "Committee ranking": "组委会评分排名",
   "Committee view · Live totals": "组委会评审 · 总分排名",
+  "Team nominations rank within each category. Individual nominations share one ranking across all categories. Each ranking uses associate votes until it has a completed evaluation, then ranks scored nominations by average weighted score.": "团队奖按赛道分别排名，个人奖三个赛道合并排名。每张榜在有完整评分前按员工票数排名，有完整评分后按已评分提名的加权平均分排名。",
+  "No matching nominations.": "暂无符合条件的提名。",
   "Average of completed committee evaluations: Behavior Demonstration 70% + Business Impact 30%. Equal totals share a rank; associate votes do not affect committee totals.": "总分取已完成评审的评委加权分平均值：行为示范 70% + 业务影响 30%。同分并列，员工投票不计入组委会总分。",
   "Export CSV": "导出评分排名",
   "Award category": "奖项赛道",

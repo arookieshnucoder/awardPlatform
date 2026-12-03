@@ -614,13 +614,14 @@ describe('ProjectShowcase', () => {
     }
   })
 
-  it('shows legacy team answers under title-case headings and opens its PDF only on request', async () => {
+  it('lists other core team members below the nominee and preserves legacy answers and PDF preview', async () => {
     getIdeas.mockResolvedValueOnce({ content: [{
       id: 'team-detail', title: 'Original Team Name', teamId: null, createdBy: 'user-1',
       description: '**Achievement Summary**\nTeam summary in original case.\n\nDetails of Your Team Achievement in 2026 and Business Impact\nSaved RMB 300,000.\n\nHow you demonstrate BD China culture (especially on you applied category) ?\nWorked with other teams.',
       category: 'Customer Values', tags: ['Hidden team tag'], attachments: [],
       projectAttachments: [
-        { type: 'nomination', nominationType: 'team', name: 'Original Team Name' },
+        { type: 'nomination', nominationType: 'team', name: 'Original Team Name',
+          nominatorName: 'Ms. 周一蕾/ZHOU Yilei', coreTeamMembers: 'Alex Wang; Yilei Zhou； Sam Li; alex wang; ' },
         { type: 'document', name: 'Team evidence.pdf', storageKey: 'team/evidence.pdf', url: '/expired.pdf' },
       ],
       votes: 0, userHasVoted: false, status: 'submitted', createdAt: '', updatedAt: '',
@@ -630,6 +631,10 @@ describe('ProjectShowcase', () => {
     await screen.findByText('Original Team Name')
     await userEvent.click(screen.getByRole('button', { name: 'View details' }))
     const dialog = within(screen.getByRole('dialog'))
+    const members = dialog.getByRole('list', { name: 'Core Team Members' })
+    expect(within(members).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Alex Wang', 'Sam Li'])
+    const nominee = dialog.getByRole('heading', { name: 'Nominee', exact: true })
+    expect(nominee.compareDocumentPosition(members) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     for (const heading of ['Achievement Summary', 'Details of Your Team Achievement in 2026 and Business Impact', 'How You Demonstrate BD China Culture']) {
       expect(dialog.getByRole('heading', { name: heading, exact: true })).toBeInTheDocument()
     }

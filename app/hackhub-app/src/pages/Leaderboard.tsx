@@ -5,7 +5,8 @@ import { ActionIcon, Alert, Badge, Button, Card, Center, Container, Group, Loade
 import { IconArrowLeft, IconChevronDown, IconChevronUp, IconDownload } from '@tabler/icons-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRealtime } from '../hooks/useRealtime'
-import { JudgingService } from '../services/judgingService'
+import { JudgingService, type ScoreSummary } from '../services/judgingService'
+import { HackathonService } from '../services/hackathonService'
 import { ProfileService } from '../services/profileService'
 import { VotingService } from '../services/votingService'
 import { useAuthStore } from '../store/authStore'
@@ -53,8 +54,10 @@ export function Leaderboard({ hackathonId: propHackathonId }: LeaderboardProps =
   const canManage = user !== null && PermissionService.isManagerOrAbove(user)
   const queryClient = useQueryClient()
   const { isConnected, subscribeToHackathonUpdates } = useRealtime()
+  const award = useQuery({ queryKey: ['ranking-award', hackathonId], queryFn: () => HackathonService.getHackathon(hackathonId!), enabled: Boolean(hackathonId && canManage), staleTime: 30000 })
+  const isDigitalPioneer = award.data?.votingRules?.digitalPioneer === true
   useEffect(() => {
-    if (!hackathonId || !canManage || !isConnected) return
+    if (!hackathonId || !canManage || !isConnected || award.isLoading) return
     const refreshScores = () => {
       void Promise.all(['score-summary', 'all-judge-scores', 'hackathon-judges'].map((key) =>
         queryClient.invalidateQueries({ queryKey: [key, hackathonId] }),
@@ -62,13 +65,20 @@ export function Leaderboard({ hackathonId: propHackathonId }: LeaderboardProps =
     }
     let timer: ReturnType<typeof setTimeout> | undefined
     const unsubscribe = subscribeToHackathonUpdates(hackathonId, (event) => {
+      if (isDigitalPioneer && event.event === 'VOTE_UPDATED' && typeof event.ideaId === 'string'
+        && typeof event.voteCount === 'number' && event.voteCount >= 0) {
+        const { ideaId, voteCount } = event
+        queryClient.setQueriesData<ScoreSummary[]>({ queryKey: ['score-summary', hackathonId] }, (rows) =>
+          rows?.map((row) => row.ideaId === ideaId ? { ...row, voteCount } : row))
+        return
+      }
       if (event.event !== 'JUDGE_SCORES_UPDATED' || timer !== undefined) return
       timer = setTimeout(() => { timer = undefined; refreshScores() }, 150)
     })
     // Recover any updates missed while connecting or reconnecting.
     refreshScores()
     return () => { clearTimeout(timer); unsubscribe?.() }
-  }, [hackathonId, canManage, isConnected, subscribeToHackathonUpdates, queryClient])
+  }, [hackathonId, canManage, isConnected, award.isLoading, isDigitalPioneer, subscribeToHackathonUpdates, queryClient])
   const [type, setType] = useState<NominationType>('individual')
   const [filters, setFilters] = useState<NominationFilterValues>({ category: '', department: '', search: '' })
   const [expandedIdeas, setExpandedIdeas] = useState<Set<string>>(() => new Set())
@@ -90,9 +100,15 @@ export function Leaderboard({ hackathonId: propHackathonId }: LeaderboardProps =
   const nominations = new Map(typeNominations.map((idea) => [idea.id, idea]))
   const departments = [...new Set(typeNominations.map(nominationDepartment).filter(Boolean))].sort()
   const matchedIds = new Set(typeNominations.filter((idea) => matchesNominationFilters(idea, filters)).map((idea) => idea.id))
-  const tracks = DIGITAL_PIONEER_TRACKS.filter((track) => !filters.category || track.value === filters.category).map((track) => ({
+  const rankingGroups = isDigitalPioneer && type === 'individual'
+    ? [{ value: '', label: 'Individual overall ranking', labelZh: '个人奖总榜', shorthand: undefined }]
+    : DIGITAL_PIONEER_TRACKS.filter((track) => !filters.category || track.value === filters.category)
+  const tracks = rankingGroups.map((track) => ({
     ...track,
-    rows: rankCommitteeScores((summary.data ?? []).filter((score) => nominations.get(score.ideaId)?.category === track.value))
+    rows: rankCommitteeScores((summary.data ?? []).filter((score) => {
+      const nomination = nominations.get(score.ideaId)
+      return nomination && (!track.value || nomination.category === track.value)
+    }), isDigitalPioneer)
       .filter((score) => matchedIds.has(score.ideaId)),
   }))
   const rows = tracks.flatMap((track) => track.rows)
@@ -105,7 +121,9 @@ export function Leaderboard({ hackathonId: propHackathonId }: LeaderboardProps =
   return <Container size={1320} w="100%" miw={0} style={{ maxWidth: 1320 }} py={{ base: 'md', md: 'xl' }} className="dp-page dp-committee-page"><Stack gap="xl" miw={0}>
     <Group justify="space-between" align="flex-end">
       <div><Group gap="xs" mb="md"><ActionIcon variant="subtle" aria-label="Back to award event" onClick={() => navigate(`/awards/${hackathonId}`)}><IconArrowLeft size={18} /></ActionIcon><Text className="dp-section-label" mb={0} c="white">Committee view · Live totals</Text></Group>
-        <h1 className="dp-section-title">Committee Ranking</h1><Text className="dp-section-copy" mt="md" c="white">Rankings use the average weighted score from completed evaluations for each award category. Equal totals share a rank. Associate votes do not affect committee totals.</Text></div>
+        <h1 className="dp-section-title">Committee Ranking</h1><Text className="dp-section-copy" mt="md" c="white">{isDigitalPioneer
+          ? 'Team nominations rank within each category. Individual nominations share one ranking across all categories. Each ranking uses associate votes until it has a completed evaluation, then ranks scored nominations by average weighted score.'
+          : 'Rankings use the average weighted score from completed evaluations for each award category. Equal totals share a rank. Associate votes do not affect committee totals.'}</Text></div>
       <Button variant="light" color="grape" leftSection={<IconDownload size={17} />} disabled={!rows.length || Boolean(error)} onClick={() => downloadCsv(exportRows)}>Export CSV</Button>
     </Group>
     <Button.Group className="dp-type-switch" aria-label="Ranking nomination type">
@@ -118,10 +136,10 @@ export function Leaderboard({ hackathonId: propHackathonId }: LeaderboardProps =
         }}>{option === 'team' ? 'Team' : 'Individual'}</Button>)}
     </Button.Group>
     <NominationFilters filters={filters} onChange={setFilters} nominations={typeNominations} departments={departments} />
-    {summary.isLoading || ideas.isLoading ? <Center py={60}><Loader /></Center> : error ? <Alert color="red">{error instanceof Error ? error.message : 'Unable to load ranking.'}</Alert> : tracks.map((track) => (
+    {award.isLoading || summary.isLoading || ideas.isLoading ? <Center py={60}><Loader /></Center> : error ? <Alert color="red">{error instanceof Error ? error.message : 'Unable to load ranking.'}</Alert> : tracks.map((track) => (
       <Stack key={track.value} gap="md" component="section" aria-label={track.label}>
         <Text component="h2" size="xl" fw={800} m={0} c="white">{track.label} · {track.labelZh}</Text>
-        {!track.rows.length ? <Text c="dimmed">No nominations in this category yet.</Text> : (
+        {!track.rows.length ? <Text c="dimmed">{track.value ? 'No nominations in this category yet.' : 'No matching nominations.'}</Text> : (
           <Card className="dp-ranking-shell" data-track={track.shorthand} p={0} miw={0} maw="100%" style={{ overflow: 'hidden', backdropFilter: 'none', WebkitBackdropFilter: 'none' }}>
             <Table.ScrollContainer type="native" minWidth={850}>
               <Table verticalSpacing="md" horizontalSpacing="lg" highlightOnHover highlightOnHoverColor="transparent" c="white">
@@ -138,7 +156,7 @@ export function Leaderboard({ hackathonId: propHackathonId }: LeaderboardProps =
                       <Table.Tr>
                         <Table.Td>{score.displayRank === null ? '—' : `#${score.displayRank}`}</Table.Td>
                         <Table.Td><Text fw={700} c="white">{score.ideaTitle}</Text><Text size="sm" c="white">{nominations.get(score.ideaId)?.projectAttachments?.find((attachment) => attachment.type === 'nomination')?.name}</Text></Table.Td>
-                        <Table.Td><Badge variant="light" bg="transparent" c="white">{track.label}</Badge></Table.Td>
+                        <Table.Td><Badge variant="light" bg="transparent" c="white">{nomination.category}</Badge></Table.Td>
                         <Table.Td>
                           <Button variant="subtle" size="compact-sm" bg="transparent" c="white" fw={800} aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined} rightSection={expanded ? <IconChevronUp size={14} /> : <IconChevronDown size={14} />} onClick={() => toggleRatings(score.ideaId)}>
                             {score.panelScore?.toFixed(2) ?? 'Not scored'}

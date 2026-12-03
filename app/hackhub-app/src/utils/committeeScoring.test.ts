@@ -16,6 +16,14 @@ describe('committee scoring', () => {
     const ranked = rankCommitteeScores([{ ...summary('Unscored', 0, 99), judgeCount: 0 }, summary('C', 7), summary('B', 9, 5), summary('A', 9)])
     expect(ranked.map((row) => [row.ideaId, row.displayRank])).toEqual([['A', 1], ['B', 1], ['C', 3], ['Unscored', null]])
   })
+  it('uses vote ranks only until the first completed evaluation, with ties in both modes', () => {
+    const unscored = [summary('A', null, 2), summary('D', null, 8), summary('B', null, 8)]
+    expect(rankCommitteeScores(unscored, true).map((row) => [row.ideaId, row.displayRank]))
+      .toEqual([['B', 1], ['D', 1], ['A', 3]])
+    const scored = [summary('C', 9, 0), summary('E', 9, 100), summary('F', 7, 120)]
+    expect(rankCommitteeScores([...unscored, ...scored], true).map((row) => [row.ideaId, row.displayRank]))
+      .toEqual([['C', 1], ['E', 1], ['F', 3], ['B', null], ['D', null], ['A', null]])
+  })
   it('restores scores, recommendation, and comments', () => {
     expect(savedEvaluation([{ criterionId: 'behavior', score: 9, comment: 'Recommendation: Recommend\n\nStrong evidence' } as JudgeScore])).toEqual({ scores: { behavior: 9 }, recommendation: 'Recommend', comment: 'Strong evidence' })
   })

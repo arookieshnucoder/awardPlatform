@@ -21,6 +21,7 @@ import {
   Image,
   FileInput,
   Input,
+  List,
   UnstyledButton,
   Checkbox,
   Slider,
@@ -102,12 +103,28 @@ function nomineeNameFromEmail(email?: string): string | undefined {
   return parts && parts.length >= 2 ? parts.join(' ') : undefined
 }
 
+function otherCoreTeamMembers(value: string, ...nominatorNames: string[]): string[] {
+  const nameKey = (name: string) => name.replace(/^[^(]*\//, '').trim()
+    .replace(/^(?:mr|mrs|ms|dr)\.?\s+/i, '').toLowerCase().split(/\s+/).sort().join(' ')
+  const seen = new Set(nominatorNames.map(nameKey))
+  const members: string[] = []
+  for (const entry of value.split(/[;；\r\n]+/)) {
+    const name = entry.trim()
+    const key = nameKey(name)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    members.push(name)
+  }
+  return members
+}
+
 interface Project {
   id: string
   title: string
   description: string
   nominee_name: string
   nominee_org_code: string
+  coreTeamMembers?: string[]
   hackathon_id: string
   category: string
   technologies: string[]
@@ -465,6 +482,7 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
   const [hackathons, setHackathons] = useState<AwardSummary[]>([])
   const activeAward = votingPage ? votingAward(hackathons, requestedAwardId) : undefined
   const voteRules = activeAward?.votingRules
+  const coreTeamMembersLabel = language === 'zh' ? '核心团队成员' : 'Core Team Members'
   const [projectImage, setProjectImage] = useState<File | null>(null)
   const [individualDocument, setIndividualDocument] = useState<File | null>(null)
   const [photoToCrop, setPhotoToCrop] = useState<File | null>(null)
@@ -699,6 +717,7 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
               firstMember && nomination?.name == null ? getProfile(firstMember.userId) : null,
             ])
             const fullName = (idea.nomineeFullName ?? nomineeNameFromEmail(nomineeProfile?.email)) || undefined
+            const nomineeName = fullName ?? nomination?.name ?? memberProfile?.name ?? firstMember?.userId ?? creatorProfile?.name ?? team?.name ?? 'Individual Nominee'
 
             return {
               id: idea.id,
@@ -708,7 +727,9 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
               title: nominationType === 'individual' ? fullName ?? idea.title : idea.title,
               description: idea.description,
               nominee_org_code: nomination?.nomineeOrgCode ?? '',
-              nominee_name: fullName ?? nomination?.name ?? memberProfile?.name ?? firstMember?.userId ?? creatorProfile?.name ?? team?.name ?? 'Individual Nominee',
+              nominee_name: nomineeName,
+              coreTeamMembers: hackathon.votingRules?.digitalPioneer && nominationType === 'team' && nomination?.coreTeamMembers
+                ? otherCoreTeamMembers(nomination.coreTeamMembers, nomineeName, nomination.nominatorName ?? '') : undefined,
               hackathon_id: hackathon.id,
               category: normalizeDigitalPioneerTrack(idea.category, idea.tags ?? []),
               technologies: parseNominationTags((idea.tags ?? []).join(','), /[,，、]/),
@@ -1740,7 +1761,6 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
 
               <Badge variant="light" w="fit-content">{selectedProject.category}</Badge>
 
-              {/* Individual nominee */}
               <div>
                 <Title order={5} mb="sm">Nominee</Title>
                 <Group>
@@ -1756,6 +1776,13 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
                   ))}
                 </Group>
               </div>
+
+              {!!selectedProject.coreTeamMembers?.length && <div>
+                <Title order={5} mb="xs">{coreTeamMembersLabel}</Title>
+                <List size="sm" spacing={4} withPadding aria-label={coreTeamMembersLabel}>
+                  {selectedProject.coreTeamMembers.map((name) => <List.Item key={name} translate="no">{name}</List.Item>)}
+                </List>
+              </div>}
 
               {selectedProject.nomination_type !== 'team' && <div>
                 <Title order={5} mb="sm">Tags</Title>
