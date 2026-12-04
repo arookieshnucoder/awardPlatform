@@ -6,7 +6,7 @@ export interface WorkflowAccess {
   canNominate: boolean; canApprove: boolean; canVote: boolean; canScore: boolean; canManage: boolean
   canViewResults?: boolean
 }
-export interface EventMember { profileId: string; name: string; department?: string }
+export interface EventMember { profileId: string; name: string; department?: string; selectionLabel?: string }
 export type Answers = Record<string, string | string[]>
 export type NominationFormats = Record<string, NominationAnswer>
 export type NominationStatus = 'pending' | 'approved' | 'rejected'

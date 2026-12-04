@@ -74,9 +74,16 @@ export default function ConfiguredAwardWorkflow({ section, eventAccess, ...props
   const access = eventAccess ?? workflowAccess
   const a = access.data
   const allowed = canOpenWorkflow(a, section)
+  if (section === 'scoring' && event.definition.scoringEnabled === false) {
+    return <section className="event-content configured-workflow"><p role="status">
+      {zh ? '本活动未启用评分。' : 'Scoring is disabled for this event.'}
+    </p></section>
+  }
   return <section className="event-content configured-workflow" key={JSON.stringify([event.id, userId, section])}>
     <h2 ref={nominationHeading} id={showNomination ? 'award-nomination-workflow' : undefined} tabIndex={showNomination ? -1 : undefined}>
-      {editId === null ? labels[section]?.[zh ? 1 : 0] : zh ? '修改并重提' : 'Edit and resubmit'}
+      {editId !== null ? (zh ? '修改并重提' : 'Edit and resubmit')
+        : section === 'results' && event.definition.scoringEnabled === false ? (zh ? '投票结果' : 'Voting results')
+          : labels[section]?.[zh ? 1 : 0]}
     </h2>
     {access.error ? <Failure error={access.error} locale={locale} retry={() => void access.refetch()} />
       : !a ? <p role="status">…</p>

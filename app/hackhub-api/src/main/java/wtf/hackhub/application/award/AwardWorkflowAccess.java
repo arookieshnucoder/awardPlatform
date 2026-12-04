@@ -35,10 +35,9 @@ public class AwardWorkflowAccess {
 			boolean nominee, boolean voter, boolean scorer, boolean eventAdmin, boolean hod,
 			boolean imported, boolean allowSelfApproval, @JsonIgnore UUID rosterHodKey) {
 		boolean canScore() { return hod || scorer; }
-		boolean canViewResults() { return scorer || eventAdmin; }
 		boolean isRosterHead(UUID key) { return key != null && key.equals(rosterHodKey); }
 	}
-	public record Person(UUID profileId, String name, String department) {}
+	public record Person(UUID profileId, String name, String department, String selectionLabel) {}
 	public record RosterRow(@JsonUnwrapped Member member, String email) {}
 	public record Access(boolean canNominate, boolean canApprove, boolean canVote, boolean canScore, boolean canManage,
 			boolean canViewResults) {}
@@ -74,6 +73,21 @@ public class AwardWorkflowAccess {
 			        AND s.nt=c.nt) THEN c.nt END AS nt
 			    FROM claims c)
 			""";
+	private static final String MEMBER_DIRECTORY = VERIFIED + """
+			SELECT m.member_key, coalesce(m.roster_name,p.name) AS name,
+			       coalesce(nullif(btrim(m.department), ''), nullif(btrim(account.department), ''),
+			                nullif(btrim(imported.department), ''), btrim(p.org_code), '') AS department
+			FROM award_event_members m
+			LEFT JOIN verified account ON account.profile_id=m.profile_id
+			LEFT JOIN verified imported ON imported.email=m.roster_email
+			LEFT JOIN profiles p ON p.id=coalesce(m.profile_id,imported.profile_id)
+			WHERE m.event_id=?
+			""";
+	private static final RowMapper<Person> DIRECTORY_PERSON = (row, index) -> {
+		String name = row.getString("name");
+		String department = row.getString("department");
+		return new Person(row.getObject("member_key", UUID.class), name, department, coreMemberLabel(name, department));
+	};
 
 	/** Resolve the slug and caller together. Legacy BD keeps its own controllers and roster. */
 	public AwardDirectory.Event event(UUID user, String slug) {
@@ -174,25 +188,49 @@ public class AwardWorkflowAccess {
 		return row == null || row.imported() ? row : member(event, key);
 	}
 
+	String selectedCoreMemberLabel(UUID event, Member member) {
+		if (member.department().isBlank()) {
+			return db.query(MEMBER_DIRECTORY + " AND m.member_key=?", DIRECTORY_PERSON, event, member.profileId())
+					.stream().findFirst().map(Person::selectionLabel).orElseGet(() -> coreMemberLabel(member.name(), ""));
+		}
+		return coreMemberLabel(member.name(), member.department());
+	}
+
+	private static String coreMemberLabel(String name, String department) {
+		String registeredName = name.strip();
+		String org = department == null ? "" : department.strip();
+		int suffix = registeredName.lastIndexOf('(');
+		if (suffix > 0 && registeredName.endsWith(")")) {
+			if (org.isEmpty()) org = registeredName.substring(suffix + 1, registeredName.length() - 1).strip();
+			registeredName = registeredName.substring(0, suffix).strip();
+		}
+		String english = registeredName.substring(registeredName.lastIndexOf('/') + 1).strip()
+				.replaceFirst("(?i)^(Mr|Mrs|Ms|Miss|Dr|Prof)\\.?\\s+", "");
+		String displayName = english.isBlank() ? registeredName : english;
+		return org.isEmpty() ? displayName : displayName + " (" + org + ")";
+	}
+
 	public Access access(UUID user, String slug) {
 		var event = configured(user, slug);
 		var m = member(event, user);
 		return new Access(m != null && m.nominee() && (m.hodId() != null || event.canManage()), m != null && m.hod(),
-				m != null && m.voter(), m != null && m.canScore(), event.canManage(), m != null && m.canViewResults());
+				m != null && m.voter(), event.definition().allowsScoring() && m != null && m.canScore(),
+				event.canManage(), event.canManage());
 	}
 
 	public List<Person> members(UUID user, String slug, String search) {
 		var event = event(user, slug);
 		var m = member(event.id(), user);
 		if (!event.canManage() && (m == null || !m.nominee())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-		return db.query(VERIFIED + MEMBERS + """
+		return db.query(MEMBER_DIRECTORY + """
 				 AND m.nt IS NULL
-				 AND NOT EXISTS (SELECT 1 FROM verified v JOIN award_event_members i
-				    ON i.event_id=m.event_id AND i.roster_email=v.email WHERE v.profile_id=m.profile_id)
-				 AND position(lower(?) in lower(coalesce(m.roster_name,p.name) || ' ' || m.department)) > 0
+				 AND NOT EXISTS (SELECT 1 FROM award_event_members i
+				    WHERE i.event_id=m.event_id AND i.roster_email=account.email)
+				 AND position(lower(?) in lower(concat_ws(' ', coalesce(m.roster_name,p.name), m.department,
+				     account.department, imported.department, p.org_code))) > 0
 				 ORDER BY name,m.member_key LIMIT 50
 				""",
-				(r, i) -> new Person(r.getObject(1, UUID.class), r.getString(2), r.getString(3)), event.id(), search.strip());
+				DIRECTORY_PERSON, event.id(), search.strip());
 	}
 
 	AwardDirectory.Event managed(UUID user, String slug) {

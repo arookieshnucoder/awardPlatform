@@ -110,8 +110,10 @@ export function CoreTeamMembersInput({ value, onChange, disabled, scoped }: Prop
         {status === 'error' && <Combobox.Empty>Unable to search team members. Edit the name to retry.</Combobox.Empty>}
         {status === 'ready' && results.length === 0 && <Combobox.Empty>No matching team members.</Combobox.Empty>}
         {results.map((profile) => <Combobox.Option value={profile.id} key={profile.id}>
-          <Text size="sm" c={scoped ? undefined : '#eef5ff'}>{profile.name}</Text>
-          <Text size="xs" c={scoped ? 'dimmed' : '#bcc9dc'}>{profile.orgUnit}</Text>
+          {scoped ? <Text size="sm">{scoped.memberLabel(profile)}</Text> : <>
+            <Text size="sm" c="#eef5ff">{profile.name}</Text>
+            <Text size="xs" c="#bcc9dc">{profile.orgUnit}</Text>
+          </>}
         </Combobox.Option>)}
       </Combobox.Options>
     </Combobox.Dropdown>

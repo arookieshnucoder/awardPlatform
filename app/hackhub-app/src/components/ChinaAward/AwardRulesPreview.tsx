@@ -37,7 +37,7 @@ export function AwardRulesPreview({ definition: d, locale }: { definition: Award
           {' · ' + withdrawal(quota.allowWithdrawal)}</p>
       })}
     </section>}
-    {ratio &&
+    {d.scoringEnabled !== false && ratio &&
       <section className="chapter registration-preview"><h2>{zh ? '评分标准' : 'Scoring criteria'}</h2>
         <p>{mixed ? (zh ? '权重示例' : 'Example weighting') : (zh ? '评分权重' : 'Weighting')}{' · '}<strong>{ratio}</strong>
           {mixed && (zh ? '（本届历史评分表的权重配置有差异）' : ' (historical scoring forms vary)')}</p>

@@ -40,17 +40,21 @@ export function AwardSelectionRules({ rules, locale, change, scopedVotes, setSco
       </>}
     </details>
     <details name="award-registration-section" data-registration-section="scoring" className="registration-section"><summary>{zh ? '评分规则' : 'Scoring rules'}</summary>
-      <p>{zh ? 'HoD 和委员会在所有赛道和提名类型中共用这套评分规则。' : 'HoDs and committee members use the same scoring rules across all tracks and nomination types.'}</p>
-      {legacyRubrics.length > 1 && <label className="field">{zh ? '从旧草稿中选择一套标准，或重新定义' : 'Choose a rubric from this draft or start a new one'}
-        <select required value={legacyChoice} onChange={e => selectLegacyRubric(e.target.value)}>
-          <option value="" disabled>{zh ? '请选择' : 'Choose a rubric'}</option>
-          {legacyRubrics.map(({ sources, criteria }, i) => criteria.length > 0 &&
-            <option key={i} value={i}>{kindLabel(sources[0].kind, locale)} · {text(sources[0].track.name, locale)}</option>)}
-          <option value="new">{zh ? '从空白标准开始' : 'Start with empty criteria'}</option>
-        </select>
-      </label>}
-      {(legacyRubrics.length <= 1 || legacyChoice) &&
-        <AwardRuleFields {...common} section="criteria" criteria={rules.criteria ?? []} onCriteriaChange={criteria => change({ criteria })} />}
+      <label><input type="checkbox" checked={rules.scoringEnabled !== false}
+        onChange={e => change({ scoringEnabled: e.target.checked })} /> {zh ? '启用评分（可选）' : 'Enable scoring (optional)'}</label>
+      {rules.scoringEnabled !== false && <>
+        <p>{zh ? 'HoD 和委员会在所有赛道和提名类型中共用这套评分规则。' : 'HoDs and committee members use the same scoring rules across all tracks and nomination types.'}</p>
+        {legacyRubrics.length > 1 && <label className="field">{zh ? '从旧草稿中选择一套标准，或重新定义' : 'Choose a rubric from this draft or start a new one'}
+          <select required value={legacyChoice} onChange={e => selectLegacyRubric(e.target.value)}>
+            <option value="" disabled>{zh ? '请选择' : 'Choose a rubric'}</option>
+            {legacyRubrics.map(({ sources, criteria }, i) => criteria.length > 0 &&
+              <option key={i} value={i}>{kindLabel(sources[0].kind, locale)} · {text(sources[0].track.name, locale)}</option>)}
+            <option value="new">{zh ? '从空白标准开始' : 'Start with empty criteria'}</option>
+          </select>
+        </label>}
+        {(legacyRubrics.length <= 1 || legacyChoice) &&
+          <AwardRuleFields {...common} section="criteria" criteria={rules.criteria ?? []} onCriteriaChange={criteria => change({ criteria })} />}
+      </>}
     </details>
   </>
 }

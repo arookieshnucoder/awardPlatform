@@ -161,6 +161,7 @@ public class AwardEvaluations {
 
 	public List<Evaluation> evaluations(UUID user, String slug) {
 		var event = access.event(user, slug);
+		if (!event.definition().allowsScoring()) throw forbidden();
 		var member = access.member(event, user);
 		if (member == null || !member.canScore())
 			throw forbidden();
@@ -199,6 +200,7 @@ public class AwardEvaluations {
 	@Transactional
 	public void score(UUID user, String slug, UUID nomination, List<Integer> scores, String comment) {
 		var event = access.eventForWrite(user, slug);
+		if (!event.definition().allowsScoring()) throw forbidden();
 		var member = lockMember(event, user);
 		if (member == null || !member.canScore())
 			throw forbidden();
@@ -232,7 +234,8 @@ public class AwardEvaluations {
 							LEFT JOIN ballots b ON b.nomination_id=n.id WHERE n.event_id=? AND n.status='approved' AND NOT n.deleted
 						)
 						SELECT id,title,nomination_type,track_id,department,score_count,average_score,vote_count,
-							CASE WHEN average_score IS NOT NULL THEN rank() OVER (
+							CASE WHEN ? THEN rank() OVER (PARTITION BY type_pool,track_id ORDER BY coalesce(vote_count,0) DESC)
+							     WHEN average_score IS NOT NULL THEN rank() OVER (
 							  PARTITION BY type_pool,track_id ORDER BY average_score DESC NULLS LAST) END AS place
 						FROM candidates ORDER BY type_pool,track_id,place NULLS LAST,title,id
 						""",
@@ -240,12 +243,13 @@ public class AwardEvaluations {
 						rs.getString("nomination_type"), rs.getString("track_id"), rs.getString("department"), rs.getInt("score_count"),
 						rs.getBigDecimal("average_score"), rs.getObject("place") == null ? null : rs.getInt("place"),
 						rs.getInt("vote_count")),
-				event.id(), event.id(), event.definition().poolMode(), event.id());
+				event.id(), event.id(), event.definition().poolMode(), event.id(), !event.definition().allowsScoring());
 	}
 
 	@Transactional(readOnly = true)
 	public ResultDetails resultDetails(UUID user, String slug, UUID nomination) {
 		var event = resultsEvent(user, slug);
+		if (!event.definition().allowsScoring()) throw forbidden();
 		var candidate = db.query("""
 				SELECT id,title,nomination_type,track_id,department,false AS voted
 				FROM award_nominations WHERE event_id=? AND id=? AND status='approved' AND NOT deleted
@@ -264,9 +268,7 @@ public class AwardEvaluations {
 
 	private AwardDirectory.Event resultsEvent(UUID user, String slug) {
 		var event = access.event(user, slug);
-		var member = access.member(event.id(), user);
-		if (!event.canManage() && (member == null || !member.canViewResults()))
-			throw forbidden();
+		if (!event.canManage()) throw forbidden();
 		return event;
 	}
 

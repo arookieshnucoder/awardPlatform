@@ -52,7 +52,7 @@ export function createRbcnRegistrationTemplate(): RegistrationRules {
     forms: { team: [
       { key: 'team_name', label: 'Team Name', type: 'text', required: true },
       { key: 'team_photo', label: 'Team Photo', type: 'image', required: true },
-      { key: 'core_members', label: 'Core Team Member (e.g. @ZHANG San; @LI Si)', type: 'members', required: true },
+      { key: 'core_members', label: 'Core Team Members', type: 'members', required: true },
       {
         key: 'background', label: 'Background & Goals (Business situation, customer needs and key challenges)', type: 'richText',
         required: true, maxWords: 300,

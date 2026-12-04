@@ -75,6 +75,16 @@ const event: AwardEvent = {
 
 const published: AwardEvent = { ...event, published: true }
 
+it('displays prize photos in the overview even when there is no prize description', async () => {
+  const url = 'https://storage.example.test/prize.jpg'
+  vi.mocked(awardDirectory.get).mockResolvedValue({ ...published, prizeImageUrls: [url] })
+  open('/award-events/e/quality')
+  const heading = await screen.findByRole('heading', { name: 'Prize' })
+  const gallery = within(heading.closest('section')!).getByRole('list', { name: 'Prize photos' })
+  expect(within(gallery).getByRole('img', { name: 'Prize photo 1' })).toHaveAttribute('src', url)
+  expect(within(gallery).getByRole('link')).toHaveAttribute('href', url)
+})
+
 it('shows the saved contacts at the bottom of the activity overview as email links', async () => {
   vi.mocked(awardDirectory.get).mockResolvedValue({ ...published, definition: { ...published.definition,
     prizes: { en: 'Team trophy' },
@@ -162,6 +172,22 @@ it('shows HoD review and scoring without nomination, voting or committee ranking
   expect(screen.queryByRole('link', { name: 'Browse & Vote' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Scores & Rankings' })).not.toBeInTheDocument()
 })
+
+it.each([[true, 'Scores & Rankings'], [false, 'Voting Results']] as const)(
+  'shows results in the event navigation only for admins with scoringEnabled=%s', async (scoringEnabled, label) => {
+    vi.mocked(awardDirectory.get).mockResolvedValue({ ...published, definition: { ...published.definition, scoringEnabled } })
+    const member = { canNominate: false, canApprove: false, canVote: true, canScore: scoringEnabled, canManage: false, canViewResults: true }
+    vi.mocked(awardWorkflow.access).mockResolvedValue(member)
+    open('/award-events/e/quality')
+    expect((await screen.findAllByRole('link', { name: 'Browse & Vote' }))[0]).toBeVisible()
+    expect(screen.queryByRole('link', { name: label })).not.toBeInTheDocument()
+    if (scoringEnabled) expect(screen.getByRole('link', { name: 'Committee Scoring' })).toBeVisible()
+    cleanup()
+    vi.mocked(awardWorkflow.access).mockResolvedValue({ ...member, canManage: true })
+    open('/award-events/e/quality')
+    expect(await screen.findByRole('link', { name: label })).toBeVisible()
+  },
+)
 
 const legacy: AwardEvent = {
   ...published, id: 'bd', slug: 'bdcn-digital-pioneer-2026', entryType: 'legacy', featuredOrder: 1,

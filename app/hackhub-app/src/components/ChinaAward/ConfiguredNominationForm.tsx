@@ -102,11 +102,9 @@ interface FormState {
 }
 type Props = WorkflowProps & { original?: EventNomination; done: () => void }
 
-function uniqueLabel(name: string, used: string[], department?: string) {
-  if (!used.includes(name)) return name
-  const qualified = department ? `${name} (${department})` : name
-  let label = qualified
-  for (let suffix = 2; used.includes(label); suffix++) label = `${qualified} (${suffix})`
+function uniqueLabel(name: string, used: string[]) {
+  let label = name
+  for (let suffix = 2; used.includes(label); suffix++) label = `${name} (${suffix})`
   return label
 }
 
@@ -115,14 +113,19 @@ function readMemberInput(form: FormState, key: string): MemberInput {
   if (edited) return edited
   const members = form.answers[key]
   const labels: Record<string, string> = {}
-  for (const id of Array.isArray(members) ? members : []) {
-    labels[id] = uniqueLabel(form.memberNames[id] || id, Object.values(labels))
+  const text: string[] = []
+  for (const value of Array.isArray(members) ? members : []) {
+    const name = Object.hasOwn(form.memberNames, value) ? form.memberNames[value] : undefined
+    if (name) labels[value] = uniqueLabel(name, text)
+    text.push(name ? labels[value] : value)
   }
-  return { text: Object.values(labels).join('; '), labels }
+  return { text: text.join('; '), labels }
 }
 
-function splitMembers(text: string) {
-  return text.trim() ? text.split(';').map(name => name.trim()) : []
+function memberAnswers(input: MemberInput) {
+  const idsByLabel = new Map(Object.entries(input.labels).map(([id, label]) => [label, id]))
+  const entries = input.text.split(/[;；\r\n]/).map(name => name.trim()).filter(name => /[^\p{White_Space}\p{Cf}]/u.test(name))
+  return [...new Set(entries.map(entry => idsByLabel.get(entry) ?? entry))]
 }
 
 function TeamMemberPicker({ field, input, update, event, locale }: WorkflowProps & {
@@ -133,16 +136,17 @@ function TeamMemberPicker({ field, input, update, event, locale }: WorkflowProps
   const { slug } = event
   const search = useCallback(async (query: string, signal: AbortSignal) => {
     const matches = await awardWorkflow.members(slug, query, signal)
-    return matches.map(person => ({ id: person.profileId, name: person.name, orgUnit: person.department ?? '' }))
+    return matches.map(person => ({ id: person.profileId, name: person.name, orgUnit: person.department ?? '', selectionLabel: person.selectionLabel }))
   }, [slug])
   return <CoreTeamMembersInput value={input.text} onChange={text => update({ ...input, text })} scoped={{
     label: field.label,
     required: field.required,
-    placeholder: locale === 'zh' ? '输入 @ 加中文或英文姓名关键词搜索，从结果中选择，多位成员用分号分隔。'
-      : 'Type @ followed by a name keyword, choose a match, and separate members with semicolons.',
+    placeholder: locale === 'zh' ? '输入 @ 选择成员，或按「英文名 (部门)」直接输入，例如 Ethan Jiang (HRL-CN)。多人用分号分隔。'
+      : 'Use @ to choose a member or enter a name directly, e.g. Ethan Jiang (HRL-CN). Separate members with semicolons.',
     search,
-    memberLabel: person => input.labels[person.id] ?? uniqueLabel(person.name, Object.values(input.labels), person.orgUnit),
-    onSelect: (text, person, label) => update({ text, labels: { ...input.labels, [person.id]: label } }, person),
+    memberLabel: person => uniqueLabel(person.selectionLabel ?? (person.orgUnit ? `${person.name} (${person.orgUnit})` : person.name),
+      Object.entries(input.labels).filter(([id]) => id !== person.id).map(([, label]) => label)),
+    onSelect: (text, person, label) => update({ text, labels: { ...input.labels, [person.id]: label } }, { id: person.id, name: label }),
   }} />
 }
 
@@ -195,15 +199,10 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
   const title = (projectName ? String(form.answers[projectName.key] ?? '') : form.title).trim()
   const setAnswer = (key: string, value: string | string[]) => setForm(old => ({ ...old, answers: { ...old.answers, [key]: value } }))
   const setTeamMembers = (key: string, input: MemberInput, selected?: { id: string; name: string }) => {
-    const idsByLabel = new Map(Object.entries(input.labels).map(([id, label]) => [label, id]))
-    const ids = splitMembers(input.text).flatMap(label => {
-      const id = idsByLabel.get(label)
-      return id ? [id] : []
-    })
     setForm(old => ({
       ...old,
       memberInputs: { ...old.memberInputs, [key]: input },
-      answers: { ...old.answers, [key]: [...new Set(ids)] },
+      answers: { ...old.answers, [key]: memberAnswers(input) },
       memberNames: selected ? { ...old.memberNames, [selected.id]: selected.name } : old.memberNames,
     }))
   }
@@ -241,12 +240,6 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
     if (blocked || review) return
     for (const field of fields) {
       const value = form.answers[field.key]
-      if (kind === 'team' && field.type === 'members' && field.key === 'core_members' &&
-          splitMembers(readMemberInput(form, field.key).text).length !== (Array.isArray(value) ? value.length : 0)) {
-        setProblem(zh ? '请用 @ 搜索并选择每位核心成员，每人只添加一次，姓名之间用分号分隔。'
-          : 'Choose each core team member from the @ search, list each person once, and separate names with semicolons.')
-        return
-      }
       if (field.required && !(Array.isArray(value) ? value.length : /[^\p{White_Space}\p{Cf}]/u.test(value ?? ''))) {
         setProblem(field.label + (zh ? '为必填项。' : ' is required.')); return
       }
@@ -276,7 +269,9 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
             !Object.values(stored.formats ?? {}).every(Array.isArray) ||
             !Object.values(stored.memberInputs ?? {}).every(input => typeof input?.text === 'string' &&
               input.labels && Object.values(input.labels).every(label => typeof label === 'string'))) throw new Error()
-        setForm({ ...stored, formats: stored.formats ?? {} })
+        const coreMembers = kind === 'team' && stored.memberInputs?.core_members
+        setForm({ ...stored, formats: stored.formats ?? {}, answers: coreMembers
+          ? { ...stored.answers, core_members: memberAnswers(coreMembers) } : stored.answers })
       }
       setMessage(save ? (zh ? '草稿已保存在此浏览器。' : 'Draft saved in this browser.') : (zh ? '已恢复草稿。' : 'Draft restored.'))
     } catch { setProblem(zh ? '无法访问此浏览器中的草稿。' : 'Could not access the draft in this browser.') }

@@ -73,6 +73,22 @@ function openTracks() {
   fireEvent.click(screen.getByText(/^Award tracks ·/, { selector: 'summary' }))
 }
 
+it('saves a vote-only activity without scoring dates or criteria', async () => {
+  openEditor(undefined, '#scoring')
+  fillIdentity()
+  const toggle = screen.getByRole('checkbox', { name: 'Enable scoring (optional)' })
+  expect(toggle).toBeChecked()
+  const scoringOpens = document.querySelector<HTMLInputElement>('[name="scoring-opens"]')!
+  setValue(scoringOpens, '2027-01-03T09:00')
+  fireEvent.click(toggle)
+  expect(scoringOpens).toBeDisabled()
+  submit()
+  expect(await screen.findByLabelText('Preview path')).toBeVisible()
+  const [, definition] = vi.mocked(awardDirectory.create).mock.calls[0]
+  expect(definition).toMatchObject({ scoringEnabled: false, criteria: [], votingByType: { team: { limit: 5 } } })
+  expect(definition.windows.scoring).toBeUndefined()
+})
+
 it('creates an RBCN team-only draft with four bilingual tracks and the preset pictures', async () => {
   const fetch = vi.fn(async () => new Response(new Blob(['preview'], { type: 'image/jpeg' })))
   vi.stubGlobal('fetch', fetch)
@@ -146,6 +162,43 @@ it('keeps unsaved event fields when the organiser dismisses the optional file pi
   submit()
   expect(await screen.findByLabelText('Preview path')).toBeVisible()
   expect(vi.mocked(awardDirectory.create).mock.calls[0][2]).toBeUndefined()
+})
+
+it('keeps up to five prize photos, including pasted screenshots, without requiring prize text', async () => {
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL(file: File) { return `blob:${file.name}` }
+    static revokeObjectURL() { /* No real blob URL was created. */ }
+  })
+  try {
+    vi.mocked(awardDirectory.image).mockImplementation(async (_slug, _purpose, file) => ({ id: file.name }))
+    openEditor()
+    fillIdentity()
+    fireEvent.click(screen.getByText('Prizes (Optional)', { selector: 'summary' }))
+    const input = screen.getByLabelText('Prize photos')
+    const photos = Array.from({ length: 6 }, (_, index) => new File(['image'], `photo-${index}.png`, { type: 'image/png' }))
+    fireEvent.change(input, { target: { files: photos } })
+    expect(screen.getByRole('alert')).toHaveTextContent('up to 5 prize photos')
+    fireEvent.change(input, { target: { files: photos.slice(0, 5) } })
+    expect(input).toBeDisabled()
+    expect(screen.getByRole('img', { name: 'Prize photo 1' })).toHaveAttribute('src', 'blob:photo-0.png')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Prize photo 1' }))
+    fireEvent.paste(input, { clipboardData: { files: [photos[5]] } })
+    expect(screen.getByRole('img', { name: 'Prize photo 5' })).toHaveAttribute('src', 'blob:photo-5.png')
+    submit()
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')?.textContent).toBeUndefined()
+      expect(awardDirectory.save).toHaveBeenCalled()
+    })
+    expect(await screen.findByLabelText('Preview path')).toBeVisible()
+    const [, initial] = vi.mocked(awardDirectory.create).mock.calls[0]
+    expect(initial.prizeImageIds).toBeUndefined()
+    expect(initial.prizes).toBeUndefined()
+    expect(awardDirectory.image).toHaveBeenCalledTimes(5)
+    expect(awardDirectory.save).toHaveBeenCalledWith('digital-projects-2027', 7,
+      expect.objectContaining({ prizeImageIds: photos.slice(1).map(file => file.name) }))
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 it('saves the shared criterion names and explanations in both languages', async () => {

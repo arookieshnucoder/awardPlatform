@@ -37,6 +37,7 @@ public class ConfiguredNominations {
 			""";
 	private static final Pattern WORD = Pattern.compile("(?U)\\S+");
 	private static final Pattern INVISIBLE_TEXT = Pattern.compile("(?U)[\\s\\p{Cf}]*");
+	private static final Pattern UUID_TEXT = Pattern.compile("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", Pattern.CASE_INSENSITIVE);
 	private static final String FORMATS_KEY = "_formats";
 	private static final long MIB = 1024L * 1024;
 	private static final Set<String> IMAGES = Set.of("image/jpeg", "image/png", "image/webp");
@@ -158,10 +159,11 @@ public class ConfiguredNominations {
 				if (n.status().equals("pending")) access.requireOpen(event, "approval");
 				return n;
 			}
-			if (n.status().equals("approved") && (member.voter() || member.canScore())) {
+			boolean scorer = event.definition().allowsScoring() && member.canScore();
+			if (n.status().equals("approved") && (member.voter() || scorer)) {
 				var voting = member.voter() ? access.stageNotice(event, "voting") : null;
-				var scoring = member.canScore() ? access.stageNotice(event, "scoring") : null;
-				if ((member.voter() && voting == null) || (member.canScore() && scoring == null)) return n.candidateView(json);
+				var scoring = scorer ? access.stageNotice(event, "scoring") : null;
+				if ((member.voter() && voting == null) || (scorer && scoring == null)) return n.candidateView(json);
 				if (member.voter() && Boolean.TRUE.equals(db.queryForObject(
 						"SELECT EXISTS(SELECT 1 FROM award_votes WHERE event_id=? AND nomination_id=? AND voter_id=?)",
 						Boolean.class, event.id(), n.id(), user))) return n.candidateView(json);
@@ -316,14 +318,26 @@ public class ConfiguredNominations {
 			if (field.type().equals("members")) {
 				if (!value.isArray()) throw bad("Select members for " + field.label());
 				var ids = new LinkedHashSet<UUID>();
+				boolean coreMembers = "team".equals(input.nominationType()) && "core_members".equals(field.key());
+				var manualEntries = new HashSet<String>();
 				var members = evidence.answers().putArray(field.key());
 				for (var node : value) {
+					if (coreMembers && node.isTextual()) {
+						String entry = node.textValue().strip();
+						if (!UUID_TEXT.matcher(entry).matches()) {
+							if (INVISIBLE_TEXT.matcher(entry).matches()) throw bad("Enter a core team member name.");
+							if (!manualEntries.add(entry)) throw bad("Enter each member only once.");
+							members.add(entry);
+							continue;
+						}
+					}
 					UUID profile = uuid(node);
 					var person = access.selectedPerson(event.id(), profile);
 					if (person == null) throw bad("Choose members from this event roster.");
 					profile = person.profileId();
 					if (!ids.add(profile)) throw bad("Select each member only once.");
-					evidence.members().put(profile.toString(), person.name());
+					evidence.members().put(profile.toString(), coreMembers
+							? access.selectedCoreMemberLabel(event.id(), person) : person.name());
 					members.add(profile.toString());
 				}
 				continue;

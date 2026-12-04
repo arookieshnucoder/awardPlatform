@@ -1,6 +1,6 @@
 import type { AwardDefinition, EntryKind, Locale, NominationType, ScoreCriterion } from '../../services/awardDirectoryService'
 
-export type RegistrationRules = Pick<AwardDefinition, 'nominationType' | 'poolMode' | 'tracks' | 'forms' | 'voting' | 'criteria' | 'votingByType'>
+export type RegistrationRules = Pick<AwardDefinition, 'nominationType' | 'poolMode' | 'tracks' | 'forms' | 'voting' | 'scoringEnabled' | 'criteria' | 'votingByType'>
 export class RegistrationIssue extends Error {
   readonly section: string
   constructor(section: string, message: string) { super(message); this.section = section }
@@ -32,7 +32,7 @@ export function legacyRubricGroups(definition: Pick<AwardDefinition, 'nomination
 }
 
 export function blankRules(): RegistrationRules {
-  return { nominationType: 'team', poolMode: 'separate', tracks: [], forms: {}, criteria: [] }
+  return { nominationType: 'team', poolMode: 'separate', tracks: [], forms: {}, scoringEnabled: false, criteria: [] }
 }
 
 /** Only enabled types and currently registered tracks belong in a saved configuration. */
@@ -55,7 +55,7 @@ export function prepareRules(input: RegistrationRules, locale: Locale, previousT
   if (missing) error('tracks', 'Enter an English or Chinese description for ' + missing.name.en + '.',
     '请为「' + (missing.name.zh || missing.name.en) + '」填写中文或英文赛道简介。')
 
-  const criteria = (input.criteria ?? []).map(({ label, weight, labelZh, description }) => {
+  const criteria = (input.scoringEnabled === false ? [] : input.criteria ?? []).map(({ label, weight, labelZh, description }) => {
     const name = label.trim()
     if (labelZh == null && description == null) return { label: name, weight }
     const chinese = labelZh?.trim()
@@ -87,5 +87,5 @@ export function prepareRules(input: RegistrationRules, locale: Locale, previousT
     error('voting', 'The department quota cannot exceed the pool quota.', '本部门票额不能大于每组票额。')
   }
   return { tracks, forms, nominationType: input.nominationType, poolMode: input.nominationType === 'both' ? input.poolMode : 'separate',
-    voting: input.voting, votingByType, criteria }
+    voting: input.voting, votingByType, scoringEnabled: input.scoringEnabled, criteria }
 }

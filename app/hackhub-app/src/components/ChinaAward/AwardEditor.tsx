@@ -5,6 +5,7 @@ import { awardDirectory, type AssetPurpose, type AwardDefinition, type AwardEven
 import { directoryPath, overviewPath, stages, text } from './awardPresentation'
 import { AwardRuleFields } from './AwardRuleFields'
 import { AwardSelectionRules } from './AwardSelectionRules'
+import { PrizePhotosInput, type PrizePhoto } from './PrizePhotosInput'
 import { createBdRegistrationTemplate } from './bdRegistrationTemplate'
 import { createRbcnRegistrationTemplate, rbcnTitle } from './rbcnRegistrationTemplate'
 import rbcnImage from './assets/rbcn.jpg'
@@ -23,6 +24,7 @@ function localDate(value?: string) {
 }
 
 const imagePurposes = ['cover', 'background'] as const
+type HeaderImagePurpose = typeof imagePurposes[number]
 type Template = 'bd' | 'rbcn' | 'blank' | 'saved'
 
 function EventImageInput({ purpose, label, currentUrl, onSelect, zh }: {
@@ -56,14 +58,17 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
 }) {
   // Save against the version the organiser started editing, even after a background refetch.
   const [event, setEvent] = useState(initialEvent)
-  const [imageFiles, setImageFiles] = useState<Partial<Record<AssetPurpose, File>>>({})
+  const [imageFiles, setImageFiles] = useState<Partial<Record<HeaderImagePurpose, File>>>({})
+  const [prizePhotos, setPrizePhotos] = useState<PrizePhoto[]>(() => (initialEvent?.definition.prizeImageIds ?? [])
+    .map((id, index) => ({ id, url: initialEvent?.prizeImageUrls?.[index] })))
   const [roster, setRoster] = useState<File>()
   const rosterInput = useRef<HTMLInputElement>(null)
   const clearRosterSelection = () => {
     if (rosterInput.current) rosterInput.current.value = ''
     setRoster(undefined)
   }
-  const uploaded = useRef<Partial<Record<AssetPurpose, { file: File; id: string }>>>({})
+  const uploaded = useRef<Partial<Record<HeaderImagePurpose, { file: File; id: string }>>>({})
+  const uploadedPrizes = useRef(new WeakMap<File, string>())
   const presetImage = useRef<File | undefined>(undefined)
   const dialog = useRef<HTMLDialogElement>(null)
   const { hash } = useLocation()
@@ -75,11 +80,13 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
   const [legacyRubrics] = useState(() => initialEvent ? legacyRubricGroups(initialEvent.definition) : [])
   const [legacyChoice, setLegacyChoice] = useState('')
   const [setups, setSetups] = useState(() => ({
-    bd: setup(createBdRegistrationTemplate()), rbcn: setup(createRbcnRegistrationTemplate()), blank: setup(blankRules()),
+    bd: setup({ ...createBdRegistrationTemplate(), scoringEnabled: true }),
+    rbcn: setup({ ...createRbcnRegistrationTemplate(), scoringEnabled: true }), blank: setup(blankRules()),
     saved: setup(d ? { ...d, criteria: legacyRubrics.length === 1 ? legacyRubrics[0].criteria : d.criteria } : blankRules()),
   }))
   const current = setups[template]
   const { rules, scopedVotes } = current
+  const scoringEnabled = rules.scoringEnabled !== false
   const type = rules.nominationType
   const change = (update: Partial<RegistrationRules>) =>
     setSetups(prev => ({ ...prev, [template]: { ...prev[template], rules: { ...prev[template].rules, ...update } } }))
@@ -117,7 +124,7 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
         return value.en ? value : undefined
       }
       if (!read('title') || !read('organizer')) throw new Error(zh ? '请填写活动英文名称及主办方。' : 'Enter the English event name and organiser.')
-      if (legacyRubrics.length > 1 && !legacyChoice) throw new RegistrationIssue('scoring',
+      if (scoringEnabled && legacyRubrics.length > 1 && !legacyChoice) throw new RegistrationIssue('scoring',
         zh ? '请选择本活动统一使用的评分标准。' : 'Choose the scoring criteria for this event.')
       const windows: AwardDefinition['windows'] = {}
       for (const stage of stageIds) {
@@ -149,7 +156,7 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
       const defaultImage = template === 'rbcn' && !initialEvent ? presetImage.current : undefined
       const draft = event ?? await awardDirectory.create(slug, definition, roster)
       if (!event) {
-        if (!imageFiles.cover && !imageFiles.background && !defaultImage) return draft
+        if (!imageFiles.cover && !imageFiles.background && !defaultImage && !prizePhotos.length) return draft
         // Uploads belong to a saved draft. Keep its version if an upload or the subsequent save needs a retry.
         setEvent(draft)
         clearRosterSelection()
@@ -167,6 +174,21 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
         }
         withImages[purpose === 'cover' ? 'coverImageId' : 'backgroundImageId'] = asset.id
       }
+      const prizeImageIds: string[] = []
+      for (const photo of prizePhotos) {
+        if ('id' in photo) {
+          prizeImageIds.push(photo.id)
+          continue
+        }
+        let id = uploadedPrizes.current.get(photo.file)
+        if (!id) {
+          const result = await awardDirectory.image(draft.slug, 'prize', photo.file)
+          id = result.id
+          uploadedPrizes.current.set(photo.file, id)
+        }
+        prizeImageIds.push(id)
+      }
+      if (prizeImageIds.length) withImages.prizeImageIds = prizeImageIds
       return event && roster
         ? awardDirectory.save(draft.slug, draft.version, withImages, roster)
         : awardDirectory.save(draft.slug, draft.version, withImages)
@@ -190,11 +212,12 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
     return () => active?.close()
   }, [])
   useEffect(() => {
-    if (hash !== '#timeline' && hash !== '#scoring') return
+    if (hash !== '#timeline' && hash !== '#scoring' && hash !== '#voting') return
     const section = dialog.current?.querySelector<HTMLDetailsElement>(`[data-registration-section="${hash.slice(1)}"]`)
     if (!section) return
     section.open = true
-    section.querySelector<HTMLElement>('input, select, button')?.focus()
+    const firstField = section.querySelector<HTMLElement>('select:required') ?? section.querySelector<HTMLElement>('input, select, button')
+    firstField?.focus()
   }, [hash])
 
   const submit = (submission: FormEvent<HTMLFormElement>) => {
@@ -272,9 +295,11 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
               <textarea name="prizes" maxLength={5000} rows={3} defaultValue={d?.prizes?.en} />
             </label>
           </div>
+          <PrizePhotosInput photos={prizePhotos} onChange={setPrizePhotos} zh={zh} />
         </details>
         <details name="award-registration-section" data-registration-section="timeline" className="registration-section"><summary>{zh ? '阶段时间（北京时间）' : 'Timeline · Beijing time'}</summary>
-          {stageIds.map((stage) => <fieldset key={stage}><legend>{text(stages[stage], locale)}</legend><div className="form-grid">
+          {stageIds.map((stage) => <fieldset key={stage} hidden={stage === 'scoring' && !scoringEnabled}
+            disabled={stage === 'scoring' && !scoringEnabled}><legend>{text(stages[stage], locale)}</legend><div className="form-grid">
             <label className="field">{zh ? '开始' : 'Opens'}<input type="datetime-local" name={stage + '-opens'} defaultValue={localDate(d?.windows[stage]?.opensAt)} /></label>
             <label className="field">{zh ? '截止' : 'Deadline'}<input type="datetime-local" name={stage + '-closes'} defaultValue={localDate(d?.windows[stage]?.closesAt)} /></label>
           </div></fieldset>)}

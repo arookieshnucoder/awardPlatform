@@ -1,5 +1,6 @@
 package wtf.hackhub.application.award;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.http.HttpStatus;
@@ -7,6 +8,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +27,8 @@ public record AwardDefinition(
 		UUID coverImageId, UUID backgroundImageId,
 		@Size(max = 2) Map<String, @NotNull @Valid VoteQuota> votingByType,
 		@Size(max = 2) Map<String, @NotNull @Size(max = 24) Map<String, @NotEmpty @Size(max = 20) List<@NotNull @Valid Criterion>>> criteriaByType,
-		@Valid Contacts contacts) {
+		@Valid Contacts contacts, Boolean scoringEnabled,
+		@JsonInclude(JsonInclude.Include.NON_EMPTY) @Size(max = 5) List<@NotNull UUID> prizeImageIds) {
 
 	public record Contacts(@Email @Size(max = 320) String coordinatorEmail,
 			@Email @Size(max = 320) String departmentEmail) {
@@ -79,11 +82,33 @@ public record AwardDefinition(
 	}
 
 	public AwardDefinition {
+		prizeImageIds = prizeImageIds == null ? List.of() : prizeImageIds;
 		windows = windows == null ? Map.of() : windows;
 		forms = forms == null ? Map.of() : forms;
 		criteria = criteria == null ? List.of() : criteria;
 		votingByType = votingByType == null ? Map.of() : votingByType;
 		criteriaByType = criteriaByType == null ? Map.of() : criteriaByType;
+		if (Boolean.FALSE.equals(scoringEnabled)) {
+			var enabledWindows = new HashMap<>(windows);
+			enabledWindows.remove("scoring");
+			windows = enabledWindows;
+			criteria = List.of();
+			criteriaByType = Map.of();
+		}
+	}
+
+	boolean allowsScoring() {
+		return !Boolean.FALSE.equals(scoringEnabled);
+	}
+
+	void requireVotingForPublication() {
+		// Older drafts may have been saved without a voting phase.
+		if (scoringEnabled == null) return;
+		if (!windows.containsKey("voting")) throw badRequest("Set the voting window before publishing.");
+		var types = "both".equals(nominationType) ? Set.of("team", "individual") : Set.of(nominationType);
+		if (voting == null && !votingByType.keySet().containsAll(types)) {
+			throw badRequest("Set voting rules for each enabled nomination type before publishing.");
+		}
 	}
 
 	void validateTrackDescriptions(List<Track> previousTracks) {

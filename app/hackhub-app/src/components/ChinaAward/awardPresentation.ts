@@ -32,7 +32,8 @@ export type Milestone = { at: number; label: Localized }
 
 export function unscheduledStages(event: AwardEvent): Localized[] {
   if (event.entryType === 'legacy') return []
-  return stageIds.filter(stage => !event.definition.windows[stage]).map(stage => stages[stage])
+  return stageIds.filter(stage => (stage !== 'scoring' || event.definition.scoringEnabled !== false)
+    && !event.definition.windows[stage]).map(stage => stages[stage])
 }
 
 export function milestones(event: AwardEvent): Milestone[] {
@@ -45,6 +46,7 @@ export function milestones(event: AwardEvent): Milestone[] {
     ]
   }
   return stageIds.flatMap((stage) => {
+    if (stage === 'scoring' && event.definition.scoringEnabled === false) return []
     const window = event.definition.windows[stage]
     return window ? [
       { at: Date.parse(window.opensAt), label: { en: `${stages[stage].en} opens`, zh: `${stages[stage].zh}开始` } },

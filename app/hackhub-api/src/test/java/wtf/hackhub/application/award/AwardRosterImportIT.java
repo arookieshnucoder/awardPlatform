@@ -189,7 +189,7 @@ class AwardRosterImportIT extends PostgresIntegrationTest {
 	}
 
 	@Test
-	void historicalWorkbookScoringFlagDoesNotGrantRankingsButExplicitCommitteeRoleDoes() throws Exception {
+	void neitherHistoricalWorkbookScoringFlagNorCommitteeRoleGrantsRankings() throws Exception {
 		var event = importer.create(owner,"ranking-permissions",definition,roster);
 		directory.publish(owner,event.slug(),1);
 		var head = profile("head");
@@ -201,8 +201,11 @@ class AwardRosterImportIT extends PostgresIntegrationTest {
 		assertThatThrownBy(() -> evaluations.results(head,event.slug()))
 				.isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
 		access.saveMember(owner,event.slug(),null,new AwardWorkflowAccess.Roles("head@example.test","D2",null,false,false,true,false,false));
-		assertThat(access.access(head,event.slug()).canViewResults()).isTrue();
-		assertThat(evaluations.results(head,event.slug())).isEmpty();
+		var committee = access.access(head,event.slug());
+		assertThat(committee.canScore()).isTrue();
+		assertThat(committee.canViewResults()).isFalse();
+		assertThatThrownBy(() -> evaluations.results(head,event.slug()))
+				.isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
 		assertThat(evaluations.results(owner,event.slug())).isEmpty();
 	}
 

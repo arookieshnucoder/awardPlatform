@@ -10,6 +10,7 @@ import { AwardReel } from '../components/ChinaAward/AwardReel'
 import { AwardRulesPreview } from '../components/ChinaAward/AwardRulesPreview'
 import { AwardTimeline } from '../components/ChinaAward/AwardTimeline'
 import { canOpenWorkflow, sectionStage, stageNotice } from '../components/ChinaAward/workflowStage'
+import { entryKinds } from '../components/ChinaAward/registrationRules'
 import { showEntryNotice } from '../lib/entryNotice'
 import { awardWorkflow, workflowKey } from '../services/configuredAwardWorkflow'
 import { backdrop, directoryPath, editPath, eventPath, formatDate, legacyPath, milestones, overviewPath, statusOf, text, theme } from '../components/ChinaAward/awardPresentation'
@@ -225,18 +226,23 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
     { label: zh ? '活动负责人' : 'Award Event Coordinator', email: definition.contacts?.coordinatorEmail },
     { label: zh ? '部门邮箱' : 'Department Email', email: definition.contacts?.departmentEmail },
   ]
-  const needsSharedRubric = Object.keys(definition.criteriaByType ?? {}).length > 0
+  const scoringEnabled = definition.scoringEnabled !== false
+  const needsSharedRubric = scoringEnabled && Object.keys(definition.criteriaByType ?? {}).length > 0
+  const needsVotingDates = definition.scoringEnabled != null && !definition.windows.voting
+  const needsVotingRules = definition.scoringEnabled != null && !definition.voting
+    && entryKinds(definition.nominationType).some(kind => !definition.votingByType?.[kind])
   const links = [
     ['nominate', zh ? '开始提名' : 'Start Your Nomination'],
     ['mine', zh ? '我的提名' : 'My Nominations'],
     ['approvals', zh ? 'HoD 审批' : 'HoD Approvals'],
     ['browse', zh ? '浏览与投票' : 'Browse & Vote'],
     ['scoring', zh ? '委员会评分' : 'Committee Scoring'],
-    ['results', zh ? '评分与排名' : 'Scores & Rankings'],
+    ['results', scoringEnabled ? (zh ? '评分与排名' : 'Scores & Rankings') : (zh ? '投票结果' : 'Voting Results')],
     ['people', zh ? '人员与权限' : 'People & Permissions'],
     ['manage-nominations', zh ? '管理提名' : 'Manage Nominations'],
   ] as const
   const canShowLink = (path: typeof links[number][0]) => {
+    if (path === 'scoring' && !scoringEnabled) return false
     if (path === 'people' && !event.published) return event.canManage
     if (path === 'mine' && !permissions?.canNominate && !ownNominations.data?.length) return false
     return canOpenWorkflow(permissions, path)
@@ -252,9 +258,13 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
           {!event.published && event.canManage && <>
             <Link className="secondary" to={editPath(event) + (needsSharedRubric ? '#scoring' : '')}>{needsSharedRubric
               ? (zh ? '设置活动统一评分标准' : 'Set event-wide scoring criteria') : (zh ? '编辑草稿' : 'Edit draft')}</Link>
-            {!needsSharedRubric && (definition.windows.nomination
-              ? <button type="button" className="secondary" disabled={publication.isPending || confirmingDelete} onClick={() => publication.mutate(event)}>{zh ? '发布活动概览' : 'Publish event overview'}</button>
-              : <Link className="secondary" to={editPath(event) + '#timeline'}>{zh ? '设置提名时间以发布' : 'Set nomination dates to publish'}</Link>)}
+            {!needsSharedRubric && (!definition.windows.nomination
+              ? <Link className="secondary" to={editPath(event) + '#timeline'}>{zh ? '设置提名时间以发布' : 'Set nomination dates to publish'}</Link>
+              : needsVotingDates
+                ? <Link className="secondary" to={editPath(event) + '#timeline'}>{zh ? '设置投票时间以发布' : 'Set voting dates to publish'}</Link>
+                : needsVotingRules
+                  ? <Link className="secondary" to={editPath(event) + '#voting'}>{zh ? '设置投票规则以发布' : 'Set voting rules to publish'}</Link>
+                  : <button type="button" className="secondary" disabled={publication.isPending || confirmingDelete} onClick={() => publication.mutate(event)}>{zh ? '发布活动概览' : 'Publish event overview'}</button>)}
             <button type="button" className="secondary nomination-delete" disabled={publication.isPending || deletion.isPending}
               onClick={() => { deletion.reset(); setDraftToDelete(slug) }}>{zh ? '删除草稿' : 'Delete draft'}</button>
           </>}
@@ -296,7 +306,17 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
       <AwardTimeline event={event} locale={locale} />
       {definition.rules && <section className="chapter"><h2>{zh ? '评选规则' : 'Award rules'}</h2><p>{text(definition.rules, locale)}</p></section>}
       <AwardRulesPreview definition={definition} locale={locale} />
-      {definition.prizes && <section className="chapter"><h2>{zh ? '奖品' : 'Prize'}</h2><p>{text(definition.prizes, locale)}</p></section>}
+      {(definition.prizes || !!event.prizeImageUrls?.length) && <section className="chapter">
+        <h2>{zh ? '奖品' : 'Prize'}</h2>
+        {definition.prizes && <p>{text(definition.prizes, locale)}</p>}
+        {!!event.prizeImageUrls?.length && <ul className="prize-photos" aria-label={zh ? '奖品照片' : 'Prize photos'}>
+          {event.prizeImageUrls.map((url, index) => <li key={url}>
+            <a href={url} target="_blank" rel="noreferrer">
+              <img src={url} alt={zh ? `奖品照片 ${index + 1}` : `Prize photo ${index + 1}`} loading="lazy" />
+            </a>
+          </li>)}
+        </ul>}
+      </section>}
       {contacts.some(contact => contact.email) && <section className="chapter">
         <h2>{zh ? '活动联系人' : 'Event Contacts'}</h2>
         {contacts.map(({ label, email }) => email && <p key={label}><strong>{label}</strong>{' '}

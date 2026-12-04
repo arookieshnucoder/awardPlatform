@@ -30,6 +30,7 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
   const key = workflowKey(userId, event.slug)
   const scoring = section === 'scoring'
   const results = section === 'results'
+  const scoredResults = event.definition.scoringEnabled !== false
   const browse = !scoring && !results
   const candidates = useQuery({ queryKey: [...key, onlyMine ? 'votes' : 'candidates'], enabled: browse,
     queryFn: () => onlyMine ? awardWorkflow.myVotes(event.slug) : awardWorkflow.candidates(event.slug) })
@@ -184,26 +185,30 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
       </WorkflowDialog>
     </>}
     {results && !!shown.size && <div className="workflow-table"><table><thead><tr>
-      {(zh ? ['名次', '提名', '赛道', '平均分', '评分人数', '票数'] : ['Rank', 'Nomination', 'Track', 'Average score', 'Evaluations', 'Votes']).map(h => <th key={h} scope="col">{h}</th>)}
+      <th scope="col">{zh ? '名次' : 'Rank'}</th><th scope="col">{zh ? '提名' : 'Nomination'}</th><th scope="col">{zh ? '赛道' : 'Track'}</th>
+      {scoredResults && <><th scope="col">{zh ? '平均分' : 'Average score'}</th><th scope="col">{zh ? '评分人数' : 'Evaluations'}</th></>}
+      <th scope="col">{zh ? '票数' : 'Votes'}</th>
     </tr></thead><tbody>{totals.data?.filter(row => shown.has(row.id)).map(row => {
-      const expanded = expandedResult === row.id
+      const expanded = scoredResults && expandedResult === row.id
       const detailsId = 'result-details-' + row.id
       return <Fragment key={row.id}>
         <tr><td>{row.rank ?? '—'}</td>
-          <td><button type="button" className="textlink workflow-result-toggle" aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined}
-            onClick={() => setExpandedResult(expanded ? null : row.id)}>{row.title}{expanded ? <IconChevronUp size={16} /> : <IconChevronDown size={16} />}</button></td>
+          <td>{scoredResults ? <button type="button" className="textlink workflow-result-toggle" aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined}
+            onClick={() => setExpandedResult(expanded ? null : row.id)}>{row.title}{expanded ? <IconChevronUp size={16} /> : <IconChevronDown size={16} />}</button>
+            : row.title}</td>
           <td>{typeTrack(event, row.nominationType, row.trackId, locale)}</td>
-          <td>{row.averageScore?.toFixed(2) ?? '—'}</td><td>{row.scoreCount}</td><td>{row.voteCount}</td>
+          {scoredResults && <><td>{row.averageScore?.toFixed(2) ?? '—'}</td><td>{row.scoreCount}</td></>}
+          <td>{row.voteCount}</td>
         </tr>
         {expanded && <tr className="workflow-result-details"><td colSpan={6} id={detailsId}>
-          <RankingBreakdown {...props} id={row.id} showComments={!access.canManage} />
+          <RankingBreakdown {...props} id={row.id} />
         </td></tr>}
       </Fragment>
     })}</tbody></table></div>}
   </>
 }
 
-function RankingBreakdown({ event, locale, userId, id, showComments }: WorkflowProps & { id: string; showComments: boolean }) {
+function RankingBreakdown({ event, locale, userId, id }: WorkflowProps & { id: string }) {
   const zh = locale === 'zh'
   const details = useQuery({ queryKey: [...workflowKey(userId, event.slug), 'result-details', id],
     queryFn: () => awardWorkflow.resultDetails(event.slug, id) })
@@ -217,13 +222,11 @@ function RankingBreakdown({ event, locale, userId, id, showComments }: WorkflowP
         {(zh ? criterion.labelZh || criterion.label : criterion.label)} · {criterion.weight}%
       </th>)}
       <th scope="col">{zh ? '加权总分' : 'Weighted total'}</th>
-      {showComments && <th scope="col">{zh ? '评语' : 'Comments'}</th>}
     </tr></thead>
     <tbody>{evaluations.map(row => <tr key={row.scorerId}>
       <th scope="row">{row.scorerName}</th>
       {criteria.map((_, index) => <td key={index}>{row.scores[index] ?? '—'}</td>)}
       <td>{row.weightedTotal.toFixed(2)}</td>
-      {showComments && <td>{row.comment || '—'}</td>}
     </tr>)}</tbody>
   </table></div>
 }

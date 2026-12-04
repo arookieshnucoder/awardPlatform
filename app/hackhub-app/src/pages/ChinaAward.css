@@ -1,18 +1,50 @@
+@font-face {
+  font-family: "Bosch Office Sans";
+  src: url("../../assets/fonts/bosch-office-sans-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Load the global fonts only for CJK text and punctuation. */
+@font-face {
+  font-family: "Bosch Sans Global";
+  src: url("../../assets/fonts/bosch-sans-global-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+2E80-33FF, U+3400-9FFF, U+F900-FAFF, U+FE10-FE1F, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F, U+30000-323AF;
+}
+
+@font-face {
+  font-family: "Bosch Sans Global";
+  src: url("../../assets/fonts/bosch-sans-global-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+2E80-33FF, U+3400-9FFF, U+F900-FAFF, U+FE10-FE1F, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F, U+30000-323AF;
+}
+
 .china-award {
+  --china-award-font-family: "Bosch Office Sans", "Bosch Sans Global", var(--app-font-body);
+  --mantine-font-family: var(--china-award-font-family);
+  --mantine-font-family-headings: var(--china-award-font-family);
   --ink: #111e34;
   --muted: #48596d;
   --line: #cbdae5;
   --blue: #005691;
+  --bosch-blue-50: #007bc0;
+  --bosch-blue-50-tint: #e7f3fa;
   --navy: #002b49;
   --award-header-offset: 6rem;
   --spectrum: linear-gradient(100deg, #b90237, #e20015 14%, #84288a 31%, #193a84 49%, #007bc0 65%, #00a4bc 78%, #00875c 94%);
   min-height: 100vh;
   color: var(--ink);
-  font: 16px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
+  font: 16px/1.5 var(--china-award-font-family);
   background:
     radial-gradient(ellipse 52% 90% at 108% 42%, transparent 55%, #0077a311 55.2%, transparent 55.45%, transparent 61%, #0077a310 61.2%, transparent 61.45%),
-    linear-gradient(115deg, transparent 60%, #c5e3ee73 60.1%, #e3f0f580 76%, transparent 76.1%),
-    linear-gradient(125deg, #f9fafc 5%, #eaf4f8 54%, #f4f7fa 90%);
+    linear-gradient(115deg, transparent 60%, #007bc015 60.1%, #007bc009 76%, transparent 76.1%),
+    linear-gradient(125deg, #f9fafc 5%, var(--bosch-blue-50-tint) 54%, #f4f7fa 90%);
   display: flex;
   flex-direction: column;
 }
@@ -119,7 +151,7 @@
 .china-award .bookmark[aria-pressed="true"] { color: var(--blue); }
 .china-award .bookmark[aria-pressed="true"] svg { fill: #a3d7ea; }
 .china-award .status { padding: 3px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; color: #29465f; background: #e7eef5; white-space: nowrap; }
-.china-award .status.open { background: #ddf2e7; color: #106044; }
+.china-award .status.open { background: var(--bosch-blue-50); color: #fff; }
 .china-award .status.upcoming { background: #e1eef7; color: #114f78; }
 .china-award :is(.empty, .detail-note) { padding: 16px; color: #22445e; border: 1px solid var(--line); border-radius: 7px; background: #f7fbfd; }
 .china-award .subtle { color: var(--muted); font-size: 13px; }
@@ -142,6 +174,16 @@
 .china-award .track-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 12px; }
 .china-award .track-grid article { min-width: 0; padding: 14px 16px; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 8px; background: #f5f9fc; }
 .china-award .award-image-preview { display: block; width: 100%; max-height: 140px; object-fit: cover; border-radius: 5px; margin-bottom: 12px; }
+.china-award .prize-photos-input { margin-top: 12px; }
+.china-award .prize-photos-input p { margin: 6px 0; }
+.china-award .prize-photos {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); gap: 12px;
+  padding: 0; margin: 12px 0 0; list-style: none;
+}
+.china-award .prize-photos img {
+  display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: contain;
+  border: 1px solid var(--line); border-radius: 8px; background: #f5f9fc;
+}
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .china-award :is(.card, .milestone, .chapter, .track-grid article, .event-worklinks > a, .workflow-card) {
     transition: transform 160ms ease-out;

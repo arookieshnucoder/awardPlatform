@@ -6,7 +6,7 @@ export type NominationType = 'team' | 'individual' | 'both'
 export type Stage = 'nomination' | 'resubmission' | 'approval' | 'voting' | 'scoring'
 export type AwardView = 'all' | 'following' | 'organized'
 export type AwardStatus = 'all' | 'open' | 'upcoming' | 'closed' | 'draft'
-export type AssetPurpose = 'cover' | 'background'
+export type AssetPurpose = 'cover' | 'background' | 'prize'
 export type EntryKind = Exclude<NominationType, 'both'>
 export type VoteQuota = { scope: 'track' | 'event'; limit: number; allowWithdrawal: boolean }
 export type ScoreCriterion = { label: string; weight: number; labelZh?: string | null; description?: Localized | null }
@@ -31,6 +31,7 @@ export type AwardDefinition = {
   description?: Localized | null
   rules?: Localized | null
   prizes?: Localized | null
+  prizeImageIds?: string[]
   contacts?: { coordinatorEmail?: string | null; departmentEmail?: string | null } | null
   nominationType: NominationType
   tracks: { id: string; name: Localized; description?: Localized }[]
@@ -39,6 +40,7 @@ export type AwardDefinition = {
   poolMode: 'separate' | 'combined'
   forms: Partial<Record<Exclude<NominationType, 'both'>, AwardField[]>>
   voting?: { votesPerPool: number; allowWithdrawal: boolean; sameDepartmentLimit?: number } | null
+  scoringEnabled?: boolean | null
   criteria?: ScoreCriterion[]
   votingByType?: Partial<Record<EntryKind, VoteQuota>>
   criteriaByType?: Partial<Record<EntryKind, Record<string, ScoreCriterion[]>>>
@@ -58,6 +60,7 @@ export type AwardEvent = {
   definition: AwardDefinition
   coverUrl?: string | null
   backgroundUrl?: string | null
+  prizeImageUrls?: string[]
 }
 
 export type AwardPage = { content: AwardEvent[]; page: number; pageSize: number; total: number }

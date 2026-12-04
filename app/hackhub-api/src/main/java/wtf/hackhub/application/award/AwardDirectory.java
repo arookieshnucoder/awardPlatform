@@ -18,6 +18,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -78,7 +79,7 @@ public class AwardDirectory {
 
 	public record Event(UUID id, String slug, String entryType, Integer featuredOrder, int version,
 			boolean published, boolean followed, boolean canManage, AwardDefinition definition,
-			String coverUrl, String backgroundUrl) {
+			String coverUrl, String backgroundUrl, List<String> prizeImageUrls) {
 	}
 	public record Page(List<Event> content, int page, int pageSize, long total) {}
 	public record Highlights(List<Event> featured, List<Event> upcoming) {}
@@ -145,7 +146,7 @@ public class AwardDirectory {
 				WHERE e.published_at IS NOT NULL AND e.entry_type = 'configured'
 				ORDER BY agenda.next_at, %s LIMIT 3
 				""".formatted(WINDOWS, FEATURED_ORDER), this::map, caller, caller)
-				.stream().map(row -> event(row, caller, false)).toList();
+				.stream().map(row -> event(row, caller, false, false)).toList();
 		return new Highlights(featured, upcoming);
 	}
 
@@ -159,7 +160,7 @@ public class AwardDirectory {
 		if (!row.published() && !row.canManage(caller)) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND);
 		}
-		return event(row, caller, includeImages);
+		return event(row, caller, includeImages, includeImages);
 	}
 
 	@Transactional
@@ -168,7 +169,7 @@ public class AwardDirectory {
 		definition.validate();
 		definition.validateTrackDescriptions(List.of());
 		var id = UUID.randomUUID();
-		if (definition.coverImageId() != null || definition.backgroundImageId() != null) {
+		if (definition.coverImageId() != null || definition.backgroundImageId() != null || !definition.prizeImageIds().isEmpty()) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Save the draft before adding images.");
 		}
 		try {
@@ -201,6 +202,7 @@ public class AwardDirectory {
 		if (!row.definition().windows().containsKey("nomination")) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Set the nomination window before publishing.");
 		}
+		row.definition().requireVotingForPublication();
 		db.update("UPDATE award_events SET published_at = now() WHERE id = ?", row.id());
 		return get(user, slug);
 	}
@@ -228,8 +230,8 @@ public class AwardDirectory {
 	@Transactional
 	public UUID upload(UUID user, String slug, String purpose, MultipartFile file) throws IOException {
 		var row = editable(user, slug);
-		if (!"cover".equals(purpose) && !"background".equals(purpose)) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose cover or background.");
+		if (!"cover".equals(purpose) && !"background".equals(purpose) && !"prize".equals(purpose)) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose cover, background or prize.");
 		}
 		if (file.isEmpty() || file.getSize() > 10 * 1024 * 1024) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Images must be at most 10 MB.");
@@ -309,18 +311,25 @@ public class AwardDirectory {
 	}
 
 	private Event event(Row row, UUID caller) {
-		return event(row, caller, true);
+		return event(row, caller, true, false);
 	}
 
-	private Event event(Row row, UUID caller, boolean includeImages) {
+	private Event event(Row row, UUID caller, boolean includeImages, boolean includePrizeImages) {
+		var prizeUrls = includePrizeImages ? row.definition().prizeImageIds().stream()
+				.map(id -> imageUrl(row.id(), id, "prize")).toList() : List.<String>of();
 		return new Event(row.id(), row.slug(), row.entryType(), row.featuredOrder(), row.version(), row.published(),
 				row.followed(), row.canManage(caller), row.definition(), includeImages ? imageUrl(row.id(), row.definition().coverImageId(), "cover") : null,
-				includeImages ? imageUrl(row.id(), row.definition().backgroundImageId(), "background") : null);
+				includeImages ? imageUrl(row.id(), row.definition().backgroundImageId(), "background") : null, prizeUrls);
 	}
 
 	private void checkImages(UUID event, AwardDefinition definition) {
 		imageKey(event, definition.coverImageId(), "cover");
 		imageKey(event, definition.backgroundImageId(), "background");
+		var prizeIds = definition.prizeImageIds();
+		if (prizeIds.size() != new HashSet<>(prizeIds).size()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose distinct prize images.");
+		}
+		prizeIds.forEach(id -> imageKey(event, id, "prize"));
 	}
 
 	private String imageKey(UUID event, UUID id, String purpose) {

@@ -67,6 +67,30 @@ function WorkflowTestProvider({ children }: { children: ReactNode }) {
 }
 const click = (label: string) => fireEvent.click(screen.getByRole('button', { name: label }))
 
+it('blocks direct scoring access for a vote-only event even for its organiser', async () => {
+  open('scoring', { ...event, definition: { ...event.definition, scoringEnabled: false } })
+  expect(await screen.findByText('Scoring is disabled for this event.')).toBeVisible()
+  expect(api.evaluations).not.toHaveBeenCalled()
+})
+
+it('shows vote-only rankings without score columns or score details', async () => {
+  api.results.mockResolvedValue([{ ...candidate, rank: 1, averageScore: null, scoreCount: 0, voteCount: 4 }])
+  open('results', { ...event, definition: { ...event.definition, scoringEnabled: false } })
+  expect(await screen.findByRole('heading', { name: 'Voting results' })).toBeVisible()
+  expect(await screen.findByText('Prototype')).toBeVisible()
+  expect(screen.getByRole('columnheader', { name: 'Votes' })).toBeVisible()
+  expect(screen.queryByRole('columnheader', { name: 'Average score' })).not.toBeInTheDocument()
+  expect(api.resultDetails).not.toHaveBeenCalled()
+})
+
+it.each([true, false])('blocks committee members from opening results directly with scoringEnabled=%s', async scoringEnabled => {
+  api.access.mockResolvedValue({ ...fullAccess, canManage: false, canViewResults: true })
+  open('results', { ...event, definition: { ...event.definition, scoringEnabled } })
+  expect(await screen.findByText('Your account does not have this permission for this event.')).toBeVisible()
+  expect(api.results).not.toHaveBeenCalled()
+  expect(api.resultDetails).not.toHaveBeenCalled()
+})
+
 it('previews member and uploaded file names, then submits the scoped track and IDs only after confirmation', async () => {
   api.members.mockResolvedValue([{ profileId: 'p-2', name: 'Core member', department: 'Quality' }])
   api.file.mockResolvedValue({ id: 'f-2', name: 'evidence.pdf' })
@@ -101,32 +125,41 @@ it('previews member and uploaded file names, then submits the scoped track and I
   })
 })
 
-it('reuses the team member textarea for a returned nomination while submitting only selected event member IDs', async () => {
+it('preserves selected core members and manual names through draft restore and resubmission', async () => {
   const teamEvent = { ...event, definition: { ...event.definition, forms: { team: [
     event.definition.forms.team![0],
     { key: 'core_members', type: 'members' as const, label: 'Core Team Member', required: true },
   ] } } }
   api.detail.mockResolvedValue({ ...nomination, status: 'rejected',
     answers: { ...nomination.answers, core_members: ['p-1'] }, memberNames: { 'p-1': 'First Member' } })
-  api.members.mockResolvedValue([{ profileId: 'p-2', name: 'Second Member', department: 'Quality' }])
+  api.members.mockImplementation(async (_slug, query) => query === 'Fir'
+    ? [{ profileId: 'p-1', name: 'First Member', selectionLabel: 'First Member (Sales)' }]
+    : [{ profileId: 'p-2', name: 'Second Member', department: 'Quality', selectionLabel: 'Second Member (Quality)' }])
   api.resubmit.mockResolvedValue(nomination)
-  open('nominate', teamEvent, 'user-1', '/award-events/e/quality-award/nominate?edit=nom-2')
+  const editPath = '/award-events/e/quality-award/nominate?edit=nom-2'
+  const view = open('nominate', teamEvent, 'user-1', editPath)
   const members = await screen.findByRole('textbox', { name: /Core Team Member/ })
   expect(members).toHaveValue('First Member')
-  fireEvent.change(members, { target: { value: 'First Member；＠Sec' } })
-  fireEvent.click(await screen.findByRole('option', { name: /Second Member/ }))
-  expect(members).toHaveValue('First Member;Second Member')
+  fireEvent.change(members, { target: { value: '@Fir' } })
+  fireEvent.click(await screen.findByRole('option', { name: 'First Member (Sales)' }))
+  expect(members).toHaveValue('First Member (Sales)')
+  fireEvent.change(members, { target: { value: 'First Member (Sales)；＠Sec' } })
+  fireEvent.click(await screen.findByRole('option', { name: 'Second Member (Quality)' }))
+  expect(members).toHaveValue('First Member (Sales);Second Member (Quality)')
   expect(api.members).toHaveBeenCalledWith(event.slug, 'Sec', expect.any(AbortSignal))
-  fireEvent.change(members, { target: { value: 'First Member;Second Member; Unknown' } })
-  click('Review nomination')
-  expect(screen.getByRole('alert')).toHaveTextContent('Choose each core team member from the @ search')
-  fireEvent.change(members, { target: { value: 'Second Member;First Member' } })
+  const edited = 'Second Member (Quality); First Member (Sales); Ethan Jiang (HRL-CN)'
+  fireEvent.change(members, { target: { value: edited } })
+  click('Save draft')
+  view.unmount()
+  open('nominate', teamEvent, 'user-1', editPath)
+  fireEvent.click(await screen.findByRole('button', { name: 'Restore draft' }))
+  expect(screen.getByRole('textbox', { name: /Core Team Member/ })).toHaveValue(edited)
   click('Review nomination')
   const preview = within(await screen.findByRole('dialog', { name: 'Nomination preview' }))
-  expect(preview.getByText('Second Member; First Member')).toBeVisible()
+  expect(preview.getByText(edited)).toBeVisible()
   fireEvent.click(preview.getByRole('button', { name: 'Confirm and submit' }))
   await waitFor(() => expect(api.resubmit).toHaveBeenCalledWith(event.slug, nomination.id, 2,
-    expect.objectContaining({ answers: { project_name: 'Prototype', core_members: ['p-2', 'p-1'] } })))
+    expect.objectContaining({ answers: { project_name: 'Prototype', core_members: ['p-2', 'p-1', 'Ethan Jiang (HRL-CN)'] } })))
 })
 
 it('preserves long-text formatting when saving a draft, previewing, returning to edit, and submitting', async () => {
@@ -676,7 +709,7 @@ it('scores against the event rubric and shows committee rank and votes as separa
   await waitFor(() => expect(api.evaluate).toHaveBeenCalledWith(event.slug, candidate.id, [8, 9], 'Verified'))
   expect(await screen.findByRole('cell', { name: '8.40 / 10' })).toBeVisible()
   view.unmount()
-  const rankings = open('results')
+  open('results')
   const table = await screen.findByRole('table')
   expect(within(table).getByRole('columnheader', { name: 'Rank' })).toBeVisible()
   const result = within(table).getByRole('row', { name: /Prototype/ })
@@ -689,12 +722,4 @@ it('scores against the event rubric and shows committee rank and votes as separa
   expect(breakdown.queryByRole('columnheader', { name: 'Comments' })).not.toBeInTheDocument()
   expect(breakdown.queryByText('Verified')).not.toBeInTheDocument()
   expect(api.resultDetails).toHaveBeenCalledWith(event.slug, candidate.id)
-
-  rankings.unmount()
-  api.access.mockResolvedValue({ ...fullAccess, canManage: false, canViewResults: true })
-  open('results')
-  fireEvent.click(await screen.findByRole('button', { name: 'Prototype' }))
-  const committee = within(await screen.findByRole('table', { name: 'Score details' }))
-  expect(committee.getByRole('columnheader', { name: 'Comments' })).toBeVisible()
-  expect(committee.getByText('Verified')).toBeVisible()
 })

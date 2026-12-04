@@ -186,10 +186,12 @@ class AwardEvaluationsIT extends PostgresIntegrationTest {
 		assertThat(judging.candidates(owner, event.slug(), true)).hasSize(1);
 		rejects(HttpStatus.FORBIDDEN, () -> judging.results(voter, event.slug()));
 		rejects(HttpStatus.FORBIDDEN, () -> judging.resultDetails(voter, event.slug(), approved));
-		rejects(HttpStatus.NOT_FOUND, () -> judging.resultDetails(scorer, event.slug(), pending));
-		rejects(HttpStatus.NOT_FOUND, () -> judging.resultDetails(scorer, event.slug(), cross));
+		rejects(HttpStatus.FORBIDDEN, () -> judging.results(scorer, event.slug()));
+		rejects(HttpStatus.FORBIDDEN, () -> judging.resultDetails(scorer, event.slug(), approved));
+		rejects(HttpStatus.NOT_FOUND, () -> judging.resultDetails(owner, event.slug(), pending));
+		rejects(HttpStatus.NOT_FOUND, () -> judging.resultDetails(owner, event.slug(), cross));
 		judging.score(scorer, event.slug(), approved, List.of(8), "Evidence verified");
-		var details = judging.resultDetails(scorer, event.slug(), approved);
+		var details = judging.resultDetails(owner, event.slug(), approved);
 		assertThat(details.criteria()).containsExactly(new AwardDefinition.Criterion("Impact", 100));
 		assertThat(details.evaluations()).singleElement().satisfies(rating -> {
 			assertThat(rating.scorerId()).isEqualTo(scorer);
