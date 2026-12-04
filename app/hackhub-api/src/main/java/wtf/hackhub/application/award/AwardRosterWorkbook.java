@@ -9,6 +9,7 @@ import wtf.hackhub.application.idea.NominationApprovalDirectory;
 
 import java.io.IOException;
 import java.util.*;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.zip.ZipInputStream;
 
@@ -26,12 +27,16 @@ final class AwardRosterWorkbook {
 	private static final int MIB = 1024 * 1024;
 
 	static List<Person> read(MultipartFile file) {
+		return read(file, AwardRosterWorkbook::people);
+	}
+
+	static <T> T read(MultipartFile file, Function<Sheet, T> parse) {
 		if (file.isEmpty() || file.getSize() > 5L * MIB) throw invalid("Choose a nonempty XLSX file up to 5 MiB.");
 		try {
 			checkArchive(file);
 			try (var stream = file.getInputStream(); var book = new XSSFWorkbook(stream)) {
 				if (book.getNumberOfSheets() == 0) throw invalid("The workbook has no worksheets.");
-				return people(book.getSheetAt(0));
+				return parse.apply(book.getSheetAt(0));
 			}
 		} catch (ResponseStatusException error) {
 			throw error;
@@ -170,7 +175,7 @@ final class AwardRosterWorkbook {
 				? formatter.formatCellValue(cell).strip() : "";
 	}
 
-	private static String value(Row row, int index) {
+	static String value(Row row, int index) {
 		var cell = row.getCell(index);
 		if (cell == null || cell.getCellType() == CellType.BLANK) return "";
 		if (cell.getCellType() != CellType.STRING) throw invalid("Row " + (row.getRowNum() + 1) + ": roster values must be plain text.");
@@ -181,7 +186,7 @@ final class AwardRosterWorkbook {
 		return NominationApprovalDirectory.memberNameKey(value.substring(value.lastIndexOf('/') + 1));
 	}
 
-	private static boolean validEmail(String value) {
+	static boolean validEmail(String value) {
 		return value.length() <= 255 && ADDRESS.matcher(value).matches();
 	}
 

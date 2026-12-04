@@ -11,6 +11,7 @@ import java.util.Set;
  * 校验提名富文本 JSON 并生成与其一致的纯文本回答。
  */
 public final class NominationFormatting {
+	public static final int MAX_TEXT_LENGTH = 32_000;
 	private static final Set<String> LINE_FIELDS = Set.of("runs", "list");
 	private static final Set<String> MARKS = Set.of("bold", "italic", "underline");
 	private static final int[] INDIVIDUAL_LENGTHS = {1200, 2400, 2000};
@@ -81,7 +82,7 @@ public final class NominationFormatting {
 			if (index > 0) text.append('\n');
 			if (block.has("table")) appendTable(block, text, counter);
 			else appendLine(block, text, counter);
-			if (text.length() > 32_000) throw invalidFormatting();
+			if (text.length() > MAX_TEXT_LENGTH) throw invalidFormatting();
 		}
 		return text.toString().strip();
 	}
@@ -142,7 +143,7 @@ public final class NominationFormatting {
 				throw invalidFormatting();
 			String value = run.path("text").asText();
 			if (value.isEmpty() || value.contains("\n") || value.contains("\r")
-					|| value.length() > 32_000 - text.length()) throw invalidFormatting();
+					|| value.length() > MAX_TEXT_LENGTH - text.length()) throw invalidFormatting();
 			text.append(value);
 		}
 	}

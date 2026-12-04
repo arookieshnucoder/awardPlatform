@@ -25,6 +25,10 @@ class AwardRosterWorkbookTest {
 		return workbookWithColumns(new String[]{"Pers.No.", "Formatted Name", "Org Unit", "Email", "Disp Manager NT", "Disc Manager Name"}, rows);
 	}
 
+	static MockMultipartFile votingWorkbook(String[]... rows) throws IOException {
+		return workbookWithColumns(new String[]{"Voting Role", "Formatted Name", "Org Unit", "Email", "NT"}, rows);
+	}
+
 	private static MockMultipartFile workbookWithColumns(String[] columns, String[][] rows) throws IOException {
 		try (var book = new XSSFWorkbook(); var bytes = new ByteArrayOutputStream()) {
 			var sheet = book.createSheet("Employees");

@@ -59,7 +59,12 @@ public class ConfiguredNominations {
 	}
 
 	public record Submission(@NotNull @jakarta.validation.constraints.Pattern(regexp = "team|individual") String nominationType, @NotBlank @Size(max = 64) String trackId,
-			@NotBlank @Size(max = 200) String title, @NotNull ObjectNode answers, @Positive Integer revision, ObjectNode formats) {
+			@NotBlank @Size(max = AwardDefinition.NOMINATION_TITLE_LENGTH) String title, @NotNull ObjectNode answers, @Positive Integer revision, ObjectNode formats,
+			UUID submissionId) {
+		public Submission(String nominationType, String trackId, String title, ObjectNode answers, Integer revision, ObjectNode formats) {
+			this(nominationType, trackId, title, answers, revision, formats, null);
+		}
+
 		public Submission(String nominationType, String trackId, String title, ObjectNode answers, Integer revision) {
 			this(nominationType, trackId, title, answers, revision, null);
 		}
@@ -104,7 +109,7 @@ public class ConfiguredNominations {
 
 	public List<SubmissionSlot> submissionSlots(UUID user, String slug) {
 		var event = access.event(user, slug);
-		return db.query("SELECT nomination_type,deleted FROM award_nominations WHERE event_id=? AND submitter_id=? AND NOT deleted",
+		return db.query("SELECT DISTINCT nomination_type,deleted FROM award_nominations WHERE event_id=? AND submitter_id=? AND NOT deleted",
 				(rs, i) -> new SubmissionSlot(rs.getString("nomination_type"), rs.getBoolean("deleted")), event.id(), user);
 	}
 
@@ -152,14 +157,14 @@ public class ConfiguredNominations {
 
 	private Nomination visible(UUID user, AwardDirectory.Event event, Nomination n) {
 		if (user.equals(n.submitterId()) || event.canManage()) return n;
-		var member = access.member(event.id(), user);
+		var member = access.member(event, user);
 		if (member != null) {
 			if (member.eventAdmin()) return n;
 			if (member.hod() && (user.equals(n.hodId()) || member.isRosterHead(n.hodId()))) {
 				if (n.status().equals("pending")) access.requireOpen(event, "approval");
 				return n;
 			}
-			boolean scorer = event.definition().allowsScoring() && member.canScore();
+			boolean scorer = event.definition().allowsScoring() && member.canScore(event.definition());
 			if (n.status().equals("approved") && (member.voter() || scorer)) {
 				var voting = member.voter() ? access.stageNotice(event, "voting") : null;
 				var scoring = scorer ? access.stageNotice(event, "scoring") : null;
@@ -181,20 +186,24 @@ public class ConfiguredNominations {
 		var member = assignment.employee();
 		var evidence = validate(event, user, input);
 		access.requireOpen(event, "nomination");
-		var id = UUID.randomUUID();
+		boolean singleSlot = !Boolean.TRUE.equals(event.definition().allowMultipleNominations());
+		var id = !singleSlot && input.submissionId() != null ? input.submissionId() : UUID.randomUUID();
 		int added = db.update("""
 				INSERT INTO award_nominations(event_id,id,config_version,submitter_id,submitter_name,department,hod_id,roster_hod_id,
-				  nomination_type,track_id,title,answers,member_names,file_names,status,revision)
-				VALUES(?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?::jsonb,'pending',1)
-				ON CONFLICT(event_id,submitter_id,nomination_type) WHERE NOT deleted DO NOTHING
+				  nomination_type,track_id,title,answers,member_names,file_names,status,revision,single_submission_slot)
+				VALUES(?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?::jsonb,'pending',1,?)
+				ON CONFLICT DO NOTHING
 				""", event.id(), id, event.version(), user, member.name(), member.department(), assignment.profileHead(), assignment.workbookHead(),
 				input.nominationType(), input.trackId(), input.title().strip(), evidence.storedAnswers().toString(),
-				evidence.members().toString(), evidence.files().toString());
+				evidence.members().toString(), evidence.files().toString(), singleSlot);
 		if (added == 0) {
-			var existing = db.query(ROWS + " WHERE n.event_id=? AND n.submitter_id=? AND n.nomination_type=? AND NOT n.deleted",
-					this::row, event.id(), user, input.nominationType()).stream().findFirst().orElse(null);
+			var existing = db.query(ROWS + """
+					 WHERE n.event_id=? AND n.submitter_id=? AND n.nomination_type=? AND NOT n.deleted
+					 AND n.single_submission_slot=? AND (n.single_submission_slot OR n.id=?)
+					""", this::row, event.id(), user, input.nominationType(), singleSlot, id).stream().findFirst().orElse(null);
 			if (existing != null && existing.revision() == 1 && sameSubmission(existing, input, evidence)) return existing;
-			throw conflict("You already submitted this nomination type for this event.");
+			throw conflict(singleSlot ? "You already submitted this nomination type for this event."
+					: "This submission identifier is already in use.");
 		}
 		recordSubmission(event.id(), id, user);
 		return load(event.id(), id);
@@ -301,6 +310,9 @@ public class ConfiguredNominations {
 	private Evidence validate(AwardDirectory.Event event, UUID user, Submission input) {
 		if (INVISIBLE_TEXT.matcher(input.title()).matches()) throw bad("Enter a nomination title.");
 		var fields = fields(event.definition(), input.nominationType());
+		var titleField = fields.stream().filter(AwardDefinition.Field::isNominationTitle).findFirst().orElse(null);
+		if (titleField != null && titleField.maxCharacters() != null && input.title().length() > titleField.maxCharacters())
+			throw bad("Character limit exceeded for " + titleField.label());
 		if (event.definition().tracks().stream().noneMatch(t -> t.id().equals(input.trackId())))
 			throw bad("Choose a track from this event.");
 		var answers = input.answers();
@@ -346,6 +358,8 @@ public class ConfiguredNominations {
 			String answer = value.textValue().strip();
 			switch (field.type()) {
 				case "text", "richText" -> {
+					if (field.maxCharacters() != null && value.textValue().length() > field.maxCharacters())
+						throw bad("Character limit exceeded for " + field.label());
 					if (field.maxWords() != null && WORD.matcher(answer).results().limit(field.maxWords() + 1L).count() > field.maxWords())
 						throw bad("Word limit exceeded for " + field.label());
 				}

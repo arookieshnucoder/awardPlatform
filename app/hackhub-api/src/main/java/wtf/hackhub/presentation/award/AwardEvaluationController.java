@@ -6,11 +6,16 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import wtf.hackhub.application.award.AwardApprovalWorkbook;
 import wtf.hackhub.application.award.AwardEvaluations;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
 
@@ -70,5 +75,12 @@ public class AwardEvaluationController {
 	public AwardEvaluations.ResultDetails resultDetails(@AuthenticationPrincipal UUID user, @PathVariable String slug,
 			@PathVariable UUID id) {
 		return judging.resultDetails(user, slug, id);
+	}
+
+	@GetMapping(value = "/results/export", produces = AwardApprovalWorkbook.MIME)
+	public ResponseEntity<byte[]> exportVotes(@AuthenticationPrincipal UUID user, @PathVariable String slug) throws IOException {
+		return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"voting-details.xlsx\"")
+				.body(judging.exportVotes(user, slug));
 	}
 }

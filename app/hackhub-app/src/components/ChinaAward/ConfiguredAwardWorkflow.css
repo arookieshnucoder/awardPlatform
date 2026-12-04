@@ -51,9 +51,9 @@
 .china-award .candidate-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: 1rem;
   margin-top: 1rem;
-  align-items: start;
 }
 @media (max-width: 640px) {
   .china-award .candidate-grid { grid-template-columns: minmax(0, 1fr); }
@@ -61,7 +61,8 @@
 .china-award .vote-candidate {
   --candidate-accent: #005691;
   --candidate-tint: #e4f2fa;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: .85rem;
   min-width: 0;
   margin: 0;
@@ -82,16 +83,24 @@
 .china-award .candidate-track { display: inline-block; padding: .15rem .55rem; border-radius: 1rem; background: var(--candidate-tint); color: var(--candidate-accent); font-size: .78rem; font-weight: 700; }
 .china-award .candidate-overview h3 { margin: .35rem 0 .15rem; font-size: 1.2rem; line-height: 1.25; }
 .china-award :is(.candidate-meta, .candidate-ballot p) { font-size: .875rem; color: var(--muted); }
-.china-award .candidate-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.china-award .candidate-summary {
+  flex: none;
+  block-size: 6rem;
+  overflow: auto;
+  padding-inline-end: .4rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.china-award .candidate-summary:focus-visible { outline: 2px solid var(--candidate-accent); outline-offset: 3px; }
 .china-award .candidate-view {
-  display: inline-flex; align-items: center; justify-self: start; gap: .45rem;
+  display: inline-flex; align-items: center; align-self: flex-start; gap: .45rem;
   padding: .4rem .75rem; border: 1px solid var(--candidate-accent); border-radius: 6px;
   color: var(--candidate-accent); font-size: .9rem; font-weight: 650;
 }
 .china-award .candidate-view:is(:hover, :focus-visible) { background: var(--candidate-tint); }
 .china-award .candidate-dialog-inner { inset-inline-start: 0; }
 .china-award .candidate-dialog { overflow-wrap: anywhere; }
-.china-award .candidate-ballot { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; padding-top: .85rem; border-top: 1px solid var(--line); }
+.china-award .candidate-ballot { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; margin-block-start: auto; padding-top: .85rem; border-top: 1px solid var(--line); }
 .china-award .candidate-ballot:empty { display: none; }
 .china-award .candidate-ballot button { margin-inline-start: auto; }
 .china-award .candidate-ballot button[aria-pressed="true"] { border-color: var(--blue); color: white; background: var(--blue); }
@@ -152,13 +161,16 @@
 .china-award .workflow-table { overflow-x: auto; }
 .china-award .workflow-table table { width: 100%; border-collapse: collapse; }
 .china-award .workflow-table :is(th, td) { text-align: start; padding: .6rem; border-bottom: 1px solid var(--line); }
+.china-award .workflow-detail-row { cursor: pointer; }
+.china-award .workflow-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .85rem; }
 .china-award .workflow-review-row { position: relative; }
 .china-award .workflow-review-row .workflow-record::after { content: ''; position: absolute; inset: 0; cursor: pointer; }
-.china-award .workflow-review-row:is(:hover, :focus-within) > td { background: #f0f6fa; }
+.china-award :is(.workflow-review-row, .workflow-detail-row):is(:hover, :focus-within) > td { background: #f0f6fa; }
 .china-award .workflow-result-toggle { display: inline-flex; align-items: center; gap: .4rem; text-align: start; }
 .china-award .workflow-result-details > td { background: #f0f6fa; }
 .china-award .workflow-result-details td:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
 .china-award .configured-workflow button:disabled { cursor: default; opacity: .55; }
 .china-award .workflow-field-guidance { display: grid; gap: .5rem; white-space: pre-line; color: var(--muted); font-size: .875rem; }
+.china-award .workflow-character-count[data-over-limit="true"] { color: #9c252a; }
 .china-award .workflow-recommendation-input input { border-radius: 1.25rem; }
 .china-award .workflow-recommendation { display: inline-block; border-radius: 1.15rem; background: #e7f4fa; color: var(--navy); padding: .25rem .75rem; }

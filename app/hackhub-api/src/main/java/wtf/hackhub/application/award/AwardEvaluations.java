@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import wtf.hackhub.application.idea.NomineeDirectory;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -73,8 +74,8 @@ public class AwardEvaluations {
 	}
 
 	private AwardWorkflowAccess.Member lockMember(AwardDirectory.Event event, UUID user) {
-		if (event.canManage()) {
-			// A manager can vote without a roster row. Lock their event quota without locking the shared profile.
+		if (event.canManage() || event.definition().usesSeparateVotingRoster()) {
+			// A voting grant may have no employee membership row. Serialize the caller's quota per event.
 			db.query("SELECT pg_advisory_xact_lock(hashtextextended(?::text || ':' || ?::text, 0))",
 					(rs) -> null, event.id(), user);
 			return access.member(event, user);
@@ -148,8 +149,8 @@ public class AwardEvaluations {
 			return null;
 		}, event.id(), user, quota.poolKey());
 		db.update(
-				"INSERT INTO award_votes(event_id,voter_id,nomination_id,pool_key,same_department) VALUES (?,?,?,?,?)",
-				event.id(), user, nomination, quota.poolKey(), same);
+				"INSERT INTO award_votes(event_id,voter_id,nomination_id,pool_key,same_department,weight) VALUES (?,?,?,?,?,?)",
+				event.id(), user, nomination, quota.poolKey(), same, member.voteWeight());
 	}
 
 	static List<AwardDefinition.Criterion> rubric(AwardDefinition d, Candidate candidate) {
@@ -163,7 +164,7 @@ public class AwardEvaluations {
 		var event = access.event(user, slug);
 		if (!event.definition().allowsScoring()) throw forbidden();
 		var member = access.member(event, user);
-		if (member == null || !member.canScore())
+		if (member == null || !member.canScore(event.definition()))
 			throw forbidden();
 		access.requireOpen(event, "scoring");
 		return db.query("""
@@ -202,7 +203,7 @@ public class AwardEvaluations {
 		var event = access.eventForWrite(user, slug);
 		if (!event.definition().allowsScoring()) throw forbidden();
 		var member = lockMember(event, user);
-		if (member == null || !member.canScore())
+		if (member == null || !member.canScore(event.definition()))
 			throw forbidden();
 		var candidate = approvedForUpdate(user, event.id(), nomination);
 		access.requireOpen(event, "scoring");
@@ -226,7 +227,7 @@ public class AwardEvaluations {
 							SELECT nomination_id, count(*) AS score_count, round(avg(weighted_total),2) AS average_score
 							FROM award_evaluations WHERE event_id=? GROUP BY nomination_id
 						), ballots AS (
-							SELECT nomination_id, count(*) AS vote_count FROM award_votes WHERE event_id=? GROUP BY nomination_id
+							SELECT nomination_id, sum(weight) AS vote_count FROM award_votes WHERE event_id=? GROUP BY nomination_id
 						), candidates AS (
 							SELECT n.id, n.title, n.nomination_type, n.track_id, n.department, s.score_count, s.average_score, b.vote_count,
 								CASE WHEN ?='combined' THEN '' ELSE n.nomination_type END AS type_pool
@@ -244,6 +245,11 @@ public class AwardEvaluations {
 						rs.getBigDecimal("average_score"), rs.getObject("place") == null ? null : rs.getInt("place"),
 						rs.getInt("vote_count")),
 				event.id(), event.id(), event.definition().poolMode(), event.id(), !event.definition().allowsScoring());
+	}
+
+	@Transactional(readOnly = true)
+	public byte[] exportVotes(UUID user, String slug) throws IOException {
+		return AwardVoteResultsWorkbook.export(db, resultsEvent(user, slug));
 	}
 
 	@Transactional(readOnly = true)

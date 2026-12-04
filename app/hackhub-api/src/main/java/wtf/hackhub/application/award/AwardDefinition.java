@@ -5,6 +5,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
+import wtf.hackhub.application.idea.NominationFormatting;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -28,7 +29,10 @@ public record AwardDefinition(
 		@Size(max = 2) Map<String, @NotNull @Valid VoteQuota> votingByType,
 		@Size(max = 2) Map<String, @NotNull @Size(max = 24) Map<String, @NotEmpty @Size(max = 20) List<@NotNull @Valid Criterion>>> criteriaByType,
 		@Valid Contacts contacts, Boolean scoringEnabled,
-		@JsonInclude(JsonInclude.Include.NON_EMPTY) @Size(max = 5) List<@NotNull UUID> prizeImageIds) {
+		@JsonInclude(JsonInclude.Include.NON_EMPTY) @Size(max = 5) List<@NotNull UUID> prizeImageIds,
+		@JsonInclude(JsonInclude.Include.NON_NULL) Boolean allowMultipleNominations,
+		@JsonInclude(JsonInclude.Include.NON_NULL) Boolean separateVotingRoster) {
+	static final int NOMINATION_TITLE_LENGTH = 200;
 
 	public record Contacts(@Email @Size(max = 320) String coordinatorEmail,
 			@Email @Size(max = 320) String departmentEmail) {
@@ -56,7 +60,16 @@ public record AwardDefinition(
 			@NotNull @Pattern(regexp = "text|richText|members|select|image|attachment") String type, boolean required,
 			@Min(1) @Max(5000) Integer maxWords, @Size(max = 30) List<@NotBlank @Size(max = 120) String> options,
 			@Size(max = 1000) String help, @Min(1) @Max(20) Integer maxFileMiB, Boolean allowArchives,
-			Boolean useTrackDescription, @Size(max = 1000) String helpZh) {
+			Boolean useTrackDescription, @Size(max = 1000) String helpZh,
+			@JsonInclude(JsonInclude.Include.NON_NULL) @Min(1) Integer maxCharacters) {
+		boolean isNominationTitle() {
+			return "text".equals(type) && ("project_name".equals(key) || "team_name".equals(key));
+		}
+
+		int characterLimitCeiling() {
+			int capacity = isNominationTitle() ? NOMINATION_TITLE_LENGTH : NominationFormatting.MAX_TEXT_LENGTH;
+			return capacity * 85 / 100;
+		}
 	}
 
 	public record Voting(@Min(1) @Max(200) int votesPerPool, boolean allowWithdrawal,
@@ -99,6 +112,17 @@ public record AwardDefinition(
 
 	boolean allowsScoring() {
 		return !Boolean.FALSE.equals(scoringEnabled);
+	}
+
+	boolean usesSeparateVotingRoster() {
+		return Boolean.TRUE.equals(separateVotingRoster);
+	}
+
+	public AwardDefinition withSeparateVotingRoster() {
+		if (usesSeparateVotingRoster()) return this;
+		return new AwardDefinition(title, organizer, summary, description, rules, prizes, nominationType, tracks, timezone,
+				windows, poolMode, forms, voting, criteria, coverImageId, backgroundImageId, votingByType, criteriaByType,
+				contacts, scoringEnabled, prizeImageIds, allowMultipleNominations, true);
 	}
 
 	void requireVotingForPublication() {
@@ -153,6 +177,10 @@ public record AwardDefinition(
 				if (!keys.add(field.key()) || ("select".equals(field.type())
 						&& (field.options() == null || field.options().isEmpty()))) {
 					throw badRequest("Form keys must be unique and choice fields need options.");
+				}
+				if (field.maxCharacters() != null && (!("text".equals(field.type()) || "richText".equals(field.type()))
+						|| field.maxCharacters() < 1 || field.maxCharacters() > field.characterLimitCeiling())) {
+					throw badRequest("Set a valid text character limit for " + field.label() + " (up to " + field.characterLimitCeiling() + ").");
 				}
 			}
 		}

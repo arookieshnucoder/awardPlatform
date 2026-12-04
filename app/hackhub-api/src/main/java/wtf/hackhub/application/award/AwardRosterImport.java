@@ -29,20 +29,49 @@ public class AwardRosterImport {
 
 	@Transactional
 	public AwardDirectory.Event create(UUID user, String slug, AwardDefinition definition, MultipartFile file) {
+		return create(user, slug, definition, file, null);
+	}
+
+	@Transactional
+	public AwardDirectory.Event create(UUID user, String slug, AwardDefinition definition, MultipartFile file, MultipartFile votingFile) {
 		var event = directory.create(user, slug, definition);
-		replace(event.id(), file);
+		importSheets(event, file, votingFile);
 		return event;
 	}
 
 	@Transactional
 	public AwardDirectory.Event save(UUID user, String slug, int version, AwardDefinition definition, MultipartFile file) {
+		return save(user, slug, version, definition, file, null);
+	}
+
+	@Transactional
+	public AwardDirectory.Event save(UUID user, String slug, int version, AwardDefinition definition, MultipartFile file, MultipartFile votingFile) {
 		var event = directory.save(user, slug, version, definition);
-		replace(event.id(), file);
+		importSheets(event, file, votingFile);
 		return event;
 	}
 
+	private void importSheets(AwardDirectory.Event event, MultipartFile file, MultipartFile votingFile) {
+		boolean split = event.definition().usesSeparateVotingRoster();
+		if (votingFile != null && !split)
+			throw new InvalidRoster(HttpStatus.BAD_REQUEST, "A separate voting workbook is available for newly registered activities.");
+		if (file != null) replace(event.id(), file, !split);
+		if (votingFile != null) replaceVoting(event.id(), AwardVotingWorkbook.read(votingFile));
+	}
+
+	private void replaceVoting(UUID event, List<AwardVotingWorkbook.Voter> voters) {
+		db.update("DELETE FROM award_event_voting_roster WHERE event_id=?", event);
+		db.update("""
+				INSERT INTO award_event_voting_roster(event_id,id,email,nt,display_name,department,weight)
+				SELECT ?,gen_random_uuid(),email,nt,name,department,weight
+				FROM unnest(?::text[],?::text[],?::text[],?::text[],?::smallint[]) AS voting(email,nt,name,department,weight)
+				""", event, column("text", voters, AwardVotingWorkbook.Voter::email), column("text", voters, AwardVotingWorkbook.Voter::nt),
+				column("text", voters, AwardVotingWorkbook.Voter::name), column("text", voters, AwardVotingWorkbook.Voter::department),
+				column("int2", voters, v -> (short) v.weight()));
+	}
+
 	/** Caller holds the draft's directory row lock. Stable keys let manual assignments survive a re-import. */
-	private void replace(UUID event, MultipartFile file) {
+	private void replace(UUID event, MultipartFile file, boolean employeeCanVote) {
 		var people = AwardRosterWorkbook.read(file);
 		Map<String, UUID> ids = new HashMap<>();
 		db.query("""
@@ -62,7 +91,7 @@ public class AwardRosterImport {
 		db.update("""
 				INSERT INTO award_event_members AS existing (event_id,roster_id,roster_email,roster_name,department,nt,
 					can_nominate,can_vote,can_score,is_hod,allow_self_approval,personnel_number,hod_id)
-				SELECT ?,roster_id,email,name,department,nt,employee,employee,false,hod,self,personnel_number,hod_id
+				SELECT ?,roster_id,email,name,department,nt,employee,employee AND ?,false,hod,self,personnel_number,hod_id
 				FROM unnest(?::uuid[],?::text[],?::text[],?::text[],?::text[],?::boolean[],?::boolean[],?::boolean[],?::text[],?::uuid[])
 				    AS imported(roster_id,email,name,department,nt,employee,hod,self,personnel_number,hod_id)
 				ON CONFLICT(event_id,member_key) DO UPDATE SET roster_name=excluded.roster_name,
@@ -73,7 +102,7 @@ public class AwardRosterImport {
 				       existing.is_hod,existing.allow_self_approval,existing.personnel_number,existing.hod_id)
 				  IS DISTINCT FROM (excluded.roster_name,excluded.department,excluded.can_nominate,excluded.can_vote,excluded.can_score,
 				       excluded.is_hod,excluded.allow_self_approval,coalesce(excluded.personnel_number,existing.personnel_number),excluded.hod_id)
-				""", event, column("uuid", people, p -> ids.get(p.key())), column("text", people, AwardRosterWorkbook.Person::email),
+				""", event, employeeCanVote, column("uuid", people, p -> ids.get(p.key())), column("text", people, AwardRosterWorkbook.Person::email),
 				column("text", people, AwardRosterWorkbook.Person::name), column("text", people, AwardRosterWorkbook.Person::department),
 				column("text", people, AwardRosterWorkbook.Person::nt), column("bool", people, AwardRosterWorkbook.Person::employee),
 				column("bool", people, AwardRosterWorkbook.Person::hod), column("bool", people, AwardRosterWorkbook.Person::self),
@@ -82,8 +111,7 @@ public class AwardRosterImport {
 				event, column("uuid", people, p -> ids.get(p.key())));
 	}
 
-	private static SqlArrayValue column(String type, List<AwardRosterWorkbook.Person> people,
-			Function<AwardRosterWorkbook.Person, ?> read) {
+	private static <T> SqlArrayValue column(String type, List<T> people, Function<T, ?> read) {
 		return new SqlArrayValue(type, people.stream().map(read).toArray());
 	}
 }

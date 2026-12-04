@@ -53,6 +53,35 @@ function reveal(element: HTMLElement) {
   }
 }
 
+type RegistrationField = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+
+function isMissing(field: RegistrationField) {
+  return field.validity.valueMissing || (field.required && field.type === 'text' && !field.value.trim())
+}
+
+function isInvalid(field: RegistrationField) {
+  return field.willValidate && (!field.validity.valid || isMissing(field))
+}
+
+function remainingInvalidFields(fields: RegistrationField[]) {
+  const remaining = fields.filter(field => field.isConnected && isInvalid(field))
+  return remaining.length === fields.length ? fields : remaining
+}
+
+function registrationFieldLabel(field: RegistrationField) {
+  const label = field.labels?.[0]?.cloneNode(true) as HTMLLabelElement | undefined
+  label?.querySelectorAll('input, select, textarea, [aria-hidden="true"]').forEach(node => node.remove())
+  const section = field.closest('.registration-section')?.querySelector(':scope > summary')?.textContent
+  const row = field.closest('details.award-rule-row')?.querySelector(':scope > summary')?.textContent
+    ?? field.closest('fieldset')?.querySelector(':scope > legend')?.textContent
+  return [section, row, label?.textContent?.trim() || field.name].filter(Boolean).join(' · ')
+}
+
+function focusRegistrationField(field: HTMLElement) {
+  reveal(field)
+  field.focus()
+}
+
 export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail }: {
   event?: AwardEvent; locale: Locale; userId: string; creatorEmail: string
 }) {
@@ -62,10 +91,17 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
   const [prizePhotos, setPrizePhotos] = useState<PrizePhoto[]>(() => (initialEvent?.definition.prizeImageIds ?? [])
     .map((id, index) => ({ id, url: initialEvent?.prizeImageUrls?.[index] })))
   const [roster, setRoster] = useState<File>()
+  const [votingRoster, setVotingRoster] = useState<File>()
+  const [invalidFields, setInvalidFields] = useState<RegistrationField[]>([])
   const rosterInput = useRef<HTMLInputElement>(null)
+  const votingRosterInput = useRef<HTMLInputElement>(null)
   const clearRosterSelection = () => {
     if (rosterInput.current) rosterInput.current.value = ''
     setRoster(undefined)
+  }
+  const clearVotingRosterSelection = () => {
+    if (votingRosterInput.current) votingRosterInput.current.value = ''
+    setVotingRoster(undefined)
   }
   const uploaded = useRef<Partial<Record<HeaderImagePurpose, { file: File; id: string }>>>({})
   const uploadedPrizes = useRef(new WeakMap<File, string>())
@@ -76,6 +112,7 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
   const cache = useQueryClient()
   const zh = locale === 'zh'
   const d = event?.definition
+  const separateVotingRoster = !initialEvent || initialEvent.definition.separateVotingRoster === true
   const [template, setTemplate] = useState<Template>(event ? 'saved' : 'bd')
   const [legacyRubrics] = useState(() => initialEvent ? legacyRubricGroups(initialEvent.definition) : [])
   const [legacyChoice, setLegacyChoice] = useState('')
@@ -110,6 +147,10 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
   }
   const [customSlug, setCustomSlug] = useState<string | null>(event?.slug ?? null)
   const slug = event?.slug ?? customSlug ?? title.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').slice(0, 63).replace(/^-|-$/g, '')
+  useEffect(() => {
+    setInvalidFields(remainingInvalidFields)
+  }, [slug, rules, scopedVotes, legacyChoice])
+
   const save = useMutation({
     mutationFn: async (data: FormData) => {
       const read = (key: string) => String(data.get(key) ?? '').trim()
@@ -123,7 +164,6 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
         }
         return value.en ? value : undefined
       }
-      if (!read('title') || !read('organizer')) throw new Error(zh ? '请填写活动英文名称及主办方。' : 'Enter the English event name and organiser.')
       if (scoringEnabled && legacyRubrics.length > 1 && !legacyChoice) throw new RegistrationIssue('scoring',
         zh ? '请选择本活动统一使用的评分标准。' : 'Choose the scoring criteria for this event.')
       const windows: AwardDefinition['windows'] = {}
@@ -143,10 +183,12 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
         title: translated('title'), organizer: read('organizer'), summary: optional('summary'), description: optional('description'),
         rules: optional('rules'), prizes: optional('prizes'), timezone: d?.timezone ?? 'Asia/Shanghai', windows,
         coverImageId: d?.coverImageId, backgroundImageId: d?.backgroundImageId,
+        separateVotingRoster: separateVotingRoster || undefined,
         contacts: coordinatorEmail || departmentEmail ? { coordinatorEmail, departmentEmail } : undefined,
       }
-      if (roster && (!/\.xlsx$/i.test(roster.name) || !roster.size || roster.size > 5 * 1024 * 1024)) {
-        throw new RegistrationIssue('roster', zh ? '请选择非空且不超过 5 MiB 的 .xlsx 员工名单。' : 'Choose a non-empty .xlsx roster of up to 5 MiB.')
+      for (const file of [roster, votingRoster]) {
+        if (file && (!/\.xlsx$/i.test(file.name) || !file.size || file.size > 5 * 1024 * 1024))
+          throw new RegistrationIssue('roster', zh ? '每份名单必须是非空且不超过 5 MiB 的 .xlsx。' : 'Each roster must be a non-empty .xlsx file of up to 5 MiB.')
       }
       if (template === 'rbcn' && !initialEvent && (!imageFiles.cover || !imageFiles.background) && !presetImage.current) {
         const response = await fetch(rbcnImage)
@@ -154,12 +196,14 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
         presetImage.current = new File([await response.blob()], 'rbcn-team-award.jpg', { type: 'image/jpeg' })
       }
       const defaultImage = template === 'rbcn' && !initialEvent ? presetImage.current : undefined
-      const draft = event ?? await awardDirectory.create(slug, definition, roster)
+      const draft = event ?? await (votingRoster ? awardDirectory.create(slug, definition, roster, votingRoster)
+        : awardDirectory.create(slug, definition, roster))
       if (!event) {
         if (!imageFiles.cover && !imageFiles.background && !defaultImage && !prizePhotos.length) return draft
         // Uploads belong to a saved draft. Keep its version if an upload or the subsequent save needs a retry.
         setEvent(draft)
         clearRosterSelection()
+        clearVotingRosterSelection()
         void cache.invalidateQueries({ queryKey: ['award-directory', userId, 'organized'] })
       }
       const withImages = { ...definition }
@@ -189,9 +233,9 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
         prizeImageIds.push(id)
       }
       if (prizeImageIds.length) withImages.prizeImageIds = prizeImageIds
-      return event && roster
-        ? awardDirectory.save(draft.slug, draft.version, withImages, roster)
-        : awardDirectory.save(draft.slug, draft.version, withImages)
+      if (event && votingRoster) return awardDirectory.save(draft.slug, draft.version, withImages, roster, votingRoster)
+      if (event && roster) return awardDirectory.save(draft.slug, draft.version, withImages, roster)
+      return awardDirectory.save(draft.slug, draft.version, withImages)
     },
     onError: (error) => {
       if (!(error instanceof RegistrationIssue)) return
@@ -201,7 +245,7 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
     onSuccess: (saved) => {
       cache.setQueryData(['award-directory', userId, 'event', saved.slug], saved)
       void cache.invalidateQueries({ queryKey: ['award-directory', userId] })
-      if (roster) void cache.invalidateQueries({ queryKey: ['award-workflow'], predicate: q => q.queryKey[2] === saved.slug })
+      if (roster || votingRoster) void cache.invalidateQueries({ queryKey: ['award-workflow'], predicate: q => q.queryKey[2] === saved.slug })
       navigate(overviewPath(saved))
     },
   })
@@ -222,9 +266,19 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
 
   const submit = (submission: FormEvent<HTMLFormElement>) => {
     submission.preventDefault()
-    if (!save.isPending) save.mutate(new FormData(submission.currentTarget))
+    if (save.isPending) return
+    const form = submission.currentTarget
+    const fields = Array.from(form.querySelectorAll<RegistrationField>('input, select, textarea')).filter(isInvalid)
+    setInvalidFields(fields)
+    if (fields.length) {
+      save.reset()
+      focusRegistrationField(fields[0])
+      return
+    }
+    save.mutate(new FormData(form))
   }
   const clearEditedIssue = (target: EventTarget | null) => {
+    if (invalidFields.length) setInvalidFields(remainingInvalidFields)
     if (save.error instanceof RegistrationIssue && target instanceof Element &&
       target.closest(`[data-registration-section="${save.error.section}"]`)) save.reset()
   }
@@ -233,16 +287,8 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
     <div className="modal-main">
       <h2 id="create-title">{event ? (zh ? '编辑活动草稿' : 'Edit event draft') : (zh ? '创建活动' : 'Create an event')}</h2>
       <p className="modal-intro">{zh ? '保存后可预览并继续编辑。发布前请设置本届提名时间。' : 'Save a draft to preview and edit it. Set this event’s nomination dates before publishing.'}</p>
-      <form className="event-form" onSubmit={submit} onChangeCapture={e => clearEditedIssue(e.target)}
-        onClickCapture={e => { if (e.target instanceof Element) clearEditedIssue(e.target.closest('button[type="button"]')) }}
-        onInvalidCapture={e => {
-        const fields = e.currentTarget.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea')
-        const first = Array.from(fields).find(field => field.willValidate && !field.validity.valid)
-        if (first && e.target === first) {
-          reveal(first)
-          first.focus()
-        }
-      }}>
+      <form className="event-form" noValidate onSubmit={submit} onChangeCapture={e => clearEditedIssue(e.target)}
+        onClickCapture={e => { if (e.target instanceof Element) clearEditedIssue(e.target.closest('button[type="button"]')) }}>
         <fieldset className="registration-inputs" disabled={save.isPending} aria-label={zh ? '活动设置' : 'Event settings'}>
         {!event && <label className="field registration-template">{zh ? '注册模板' : 'Registration template'}
           <select value={template} onChange={e => selectTemplate(e.target.value as Template)}>
@@ -273,6 +319,11 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
             onSelect={file => setImageFiles(prev => ({ ...prev, [purpose]: file }))} />)}
         </div></fieldset>
         <details name="award-registration-section" data-registration-section="tracks" className="registration-section"><summary>{zh ? '奖项赛道' : 'Award tracks'} · {rules.tracks.length}</summary>
+          <label><input type="checkbox" checked={rules.allowMultipleNominations === true}
+            onChange={e => change({ allowMultipleNominations: e.target.checked })} />
+            {' '}{zh ? '允许提交多个提名' : 'Allow multiple nominations per person'}</label>
+          <p>{zh ? '关闭时，每人最多提交一条团队提名和一条个人提名。开启后，不限制每人提交的提名数量。'
+            : 'By default, each person can submit one team nomination and one individual nomination. Enable this option to remove that limit.'}</p>
           <AwardRuleFields {...controls} section="tracks" />
         </details>
         <details name="award-registration-section" data-registration-section="forms" className="registration-section"><summary>{zh ? '提名表单' : 'Nomination forms'}</summary><AwardRuleFields {...controls} section="forms" /></details>
@@ -306,21 +357,38 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
         </details>
         <AwardSelectionRules {...{ rules, locale, change, scopedVotes, setScopedVotes, legacyRubrics, legacyChoice, selectLegacyRubric }} />
         <details name="award-registration-section" data-registration-section="roster" className="registration-section">
-          <summary>{zh ? '员工与 HoD 名单' : 'Employee and HoD roster'}</summary>
+          <summary>{separateVotingRoster ? (zh ? '活动权限名单' : 'Permission rosters') : (zh ? '员工与 HoD 名单' : 'Employee and HoD roster')}</summary>
+          {event && <p>{zh ? '上传新文件会替换本届对应的名单。' : 'Each upload replaces its matching roster for this event.'}</p>}
+          <div className={separateVotingRoster ? 'form-grid' : undefined}><div>
+          {separateVotingRoster && <h3>{zh ? '员工与 HoD 名单' : 'Employee and HoD roster'}</h3>}
           <p id="roster-hint">{zh
             ? '下载模板，在第一个工作表填写员工工号、姓名、部门、SSO 邮箱，以及审批经理的 NT 和姓名。'
-            : 'On the first sheet, enter each employee’s personnel number, name, department and SSO email, plus their disciplinary manager’s NT account and name.'}</p>
+            : 'On the first sheet, enter each employee’s personnel number, name, department and SSO email, plus their disciplinary manager’s NT account and name.'}
+            {separateVotingRoster && (zh ? ' 员工名单授予提名权限，HoD 名单授予审批权限。' : ' This roster grants employee nomination and HoD approval permissions.')}</p>
           <a className="textlink" href="/templates/award-employee-roster.xlsx" download>
             {zh ? '下载员工与 HoD 名单模板（.xlsx）' : 'Download the employee and HoD roster template (.xlsx)'}
           </a>
-          {event && <p>{zh ? '选择新文件将替换本届之前导入的名单，手工设置的成员保留。'
-            : 'A new workbook replaces this event’s previous import. Members assigned manually are retained.'}</p>}
           <label className="field">{zh ? '员工名单（.xlsx，选填，最多 5 MiB）' : 'Employee roster (.xlsx, optional, up to 5 MiB)'}
             <input type="file" ref={rosterInput} accept=".xlsx" aria-describedby="roster-hint"
               onChange={e => setRoster(e.currentTarget.files?.[0])} />
           </label>
           {roster && <button type="button" className="quiet" onClick={clearRosterSelection}>
             {zh ? '清除所选文件' : 'Clear selected file'}</button>}
+          </div>{separateVotingRoster && <div>
+            <h3>{zh ? '投票与评分名单' : 'Voting and scoring roster'}</h3>
+            <p id="voting-roster-hint">{zh
+              ? '优先匹配企业 SSO 的 NT，匹配不到时使用 SSO 邮箱。名单用于授予投票权限以及已开启的评分权限。1-HoD 投一票计两票，2-LUN Representative 投一票计一票。兼任取较高权重。'
+              : 'Match the verified SSO NT first, then the verified SSO email if no NT matches. This roster grants voting and, when enabled, scoring. A 1-HoD ballot counts twice and a 2-LUN Representative ballot once. The higher weight applies to dual roles.'}</p>
+            <a className="textlink" href="/templates/award-voting-roster.xlsx" download>
+              {zh ? '下载投票与评分名单模板（.xlsx）' : 'Download the voting and scoring roster template (.xlsx)'}
+            </a>
+            <label className="field">{zh ? '投票与评分名单（.xlsx，选填，最多 5 MiB）' : 'Voting and scoring roster (.xlsx, optional, up to 5 MiB)'}
+              <input type="file" ref={votingRosterInput} accept=".xlsx" aria-describedby="voting-roster-hint"
+                onChange={e => setVotingRoster(e.currentTarget.files?.[0])} />
+            </label>
+            {votingRoster && <button type="button" className="quiet" onClick={clearVotingRosterSelection}>
+              {zh ? '清除投票名单文件' : 'Clear selected voting roster'}</button>}
+          </div>}</div>
         </details>
         <details name="award-registration-section" className="registration-section">
           <summary>{zh ? '活动联系人' : 'Event Contacts'}</summary>
@@ -336,7 +404,19 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
         </details>
         </fieldset>
         <div className="form-actions">
-          {save.error && <p className="form-error" role="alert">{save.error.message}</p>}
+          {invalidFields.length > 0 && <div className="registration-errors form-error" role="alert">
+            <strong>{zh ? '请检查以下项目后再保存草稿。' : 'Check these fields before saving your draft.'}</strong>
+            <ul>{invalidFields.map((field, index) => <li key={field.id || field.name || index}>
+              <button type="button" className="textlink" onClick={() => focusRegistrationField(field)}>{registrationFieldLabel(field)}</button>
+              {' — '}{isMissing(field) ? (zh ? '必填' : 'Required') : field.validationMessage}
+            </li>)}</ul>
+          </div>}
+          {save.error && <div className="registration-errors form-error" role="alert">
+            <strong>{save.error instanceof RegistrationIssue
+              ? (zh ? '请修正以下设置后再保存。' : 'Correct this setting before saving.')
+              : (zh ? '保存失败，填写内容已保留。' : 'Saving failed. Your entries are still in the form.')}</strong>
+            <p>{save.error.message}</p>
+          </div>}
           {!save.isPending && <Link className="quiet" to={organizedPath}>{zh ? '取消' : 'Cancel'}</Link>}
           <button type="submit" className="secondary" disabled={save.isPending}>{save.isPending ? (zh ? '正在保存…' : 'Saving…') : (zh ? '保存草稿并预览' : 'Save draft and preview')} →</button>
         </div>

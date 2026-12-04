@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Modal } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { awardWorkflow, workflowKey, type ManagedNomination } from '../../services/configuredAwardWorkflow'
+import { CandidateDetailsDialog } from './AwardCandidateCard'
 import { Failure } from './WorkflowCommon'
 import { typeTrack, type WorkflowProps } from './workflowStage'
 
@@ -10,10 +11,12 @@ export function ManageEventNominations({ event, locale, userId }: WorkflowProps)
   const [search, setSearch] = useState('')
   const [showDeleted, setShowDeleted] = useState(false)
   const [selected, setSelected] = useState<ManagedNomination | null>(null)
+  const [detailId, setDetailId] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const cache = useQueryClient()
   const key = workflowKey(userId, event.slug)
   const list = useQuery({ queryKey: [...key, 'managed-nominations'], queryFn: () => awardWorkflow.manageNominations(event.slug) })
+  const detail = list.data?.find(row => row.id === detailId && !row.deleted) ?? null
   const remove = useMutation({
     mutationFn: (id: string) => awardWorkflow.deleteNomination(event.slug, id),
     onSuccess: async () => {
@@ -41,17 +44,26 @@ export function ManageEventNominations({ event, locale, userId }: WorkflowProps)
     {rows && <div className="workflow-table"><table>
       <thead><tr>{(zh ? ['提名', '赛道', '状态', '操作'] : ['Nomination', 'Track', 'Status', 'Actions'])
         .map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-      <tbody>{rows.length ? rows.map(row => <tr key={row.id}>
+      <tbody>{rows.length ? rows.map(row => <tr key={row.id} className={row.deleted ? undefined : 'workflow-detail-row'}
+        onDoubleClick={row.deleted ? undefined : e => {
+          if (e.target instanceof Element && !e.target.closest('button')) setDetailId(row.id)
+        }}>
         <td><strong>{row.title}</strong><br /><small>{row.submitterName}</small></td>
         <td>{typeTrack(event, row.nominationType, row.trackId, locale)}</td>
         <td>{row.deleted ? (zh ? '已删除' : 'Deleted') : statuses[row.status]}</td>
         <td>{row.deleted
           ? <small>{row.deleteBy}</small>
-          : <button type="button" className="textlink nomination-delete" onClick={() => {
-            remove.reset(); setNotice(''); setSelected(row)
-          }}>{zh ? '删除' : 'Delete'}</button>}</td>
+          : <div className="workflow-row-actions">
+            <button type="button" className="textlink" aria-haspopup="dialog" onClick={() => setDetailId(row.id)}>
+              {zh ? '查看详情' : 'View details'}
+            </button>
+            <button type="button" className="textlink nomination-delete" onClick={() => {
+              remove.reset(); setNotice(''); setSelected(row)
+            }}>{zh ? '删除' : 'Delete'}</button>
+          </div>}</td>
       </tr>) : <tr><td colSpan={4}>{zh ? '没有符合条件的提名。' : 'No matching nominations.'}</td></tr>}</tbody>
     </table></div>}
+    <CandidateDetailsDialog candidate={detail} event={event} locale={locale} userId={userId} onClose={() => setDetailId(null)} />
     <Modal opened={!!selected} withinPortal={false} centered title={zh ? '删除提名？' : 'Delete nomination?'}
       closeOnEscape={!remove.isPending} closeOnClickOutside={!remove.isPending} withCloseButton={!remove.isPending}
       onClose={() => { if (!remove.isPending) setSelected(null) }}>

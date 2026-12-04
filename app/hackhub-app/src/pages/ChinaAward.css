@@ -235,6 +235,15 @@
 .china-award .registration-template { padding: 14px 16px; background: #edf5f9; border-left: 3px solid var(--blue); }
 .china-award .event-form .registration-inputs { margin: 0; padding: 0; border: 0; min-width: 0; }
 .china-award .creator .form-actions .form-error { margin-right: auto; }
+.china-award .creator .registration-errors {
+  flex: 1 0 100%; max-height: 28vh; overflow-y: auto; padding: 10px 12px;
+  background: #fff3f3; border: 1px solid #e6b9bc; border-radius: 6px;
+}
+.china-award .registration-errors :is(ul, p) { margin: 4px 0 0; }
+.china-award .registration-errors ul { padding-inline-start: 20px; }
+.china-award .registration-errors button.textlink {
+  background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: start; text-decoration: underline;
+}
 .china-award .registration-preview details { border-left: 2px solid var(--line); padding-left: 14px; margin-bottom: 8px; }
 .china-award .registration-preview summary { cursor: pointer; color: var(--navy); font-weight: 600; }
 .china-award .registration-preview ul { margin: 6px 0 10px; padding-left: 24px; }

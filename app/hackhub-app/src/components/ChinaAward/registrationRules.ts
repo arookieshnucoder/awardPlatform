@@ -1,6 +1,6 @@
-import type { AwardDefinition, EntryKind, Locale, NominationType, ScoreCriterion } from '../../services/awardDirectoryService'
+import type { AwardDefinition, AwardField, EntryKind, Locale, NominationType, ScoreCriterion } from '../../services/awardDirectoryService'
 
-export type RegistrationRules = Pick<AwardDefinition, 'nominationType' | 'poolMode' | 'tracks' | 'forms' | 'voting' | 'scoringEnabled' | 'criteria' | 'votingByType'>
+export type RegistrationRules = Pick<AwardDefinition, 'nominationType' | 'allowMultipleNominations' | 'poolMode' | 'tracks' | 'forms' | 'voting' | 'scoringEnabled' | 'criteria' | 'votingByType'>
 export class RegistrationIssue extends Error {
   readonly section: string
   constructor(section: string, message: string) { super(message); this.section = section }
@@ -8,6 +8,10 @@ export class RegistrationIssue extends Error {
 export const entryKinds = (type: NominationType): EntryKind[] => type === 'both' ? ['team', 'individual'] : [type]
 export const kindLabel = (type: EntryKind, locale: Locale) =>
   type === 'team' ? (locale === 'zh' ? '团队' : 'Team') : (locale === 'zh' ? '个人' : 'Individual')
+
+export function nominationCharacterCeiling(field: AwardField) {
+  return field.type === 'text' && (field.key === 'project_name' || field.key === 'team_name') ? 170 : 27_200
+}
 
 export interface LegacyRubricGroup {
   criteria: ScoreCriterion[]
@@ -77,6 +81,12 @@ export function prepareRules(input: RegistrationRules, locale: Locale, previousT
       if (!field.label.trim() || (field.type === 'select' && (!field.options?.length || field.options.some(option => !option.trim())))) {
         error('forms', kindLabel(kind, 'en') + ': label each field and supply choices for selection fields.', kindLabel(kind, 'zh') + '表单：请填写字段名称，并为下拉字段添加选项。')
       }
+      const limit = field.maxCharacters
+      const ceiling = nominationCharacterCeiling(field)
+      if (limit != null && ((field.type !== 'text' && field.type !== 'richText') || !Number.isInteger(limit) || limit < 1 || limit > ceiling)) {
+        error('forms', field.label + ': enter a text character limit from 1 to ' + ceiling + '.',
+          field.label + '：请输入 1 至 ' + ceiling + ' 之间的字符上限。')
+      }
     }
     if (fields.length) forms[kind] = fields.map(field => ({ ...field, label: field.label.trim(), options: field.options?.map(option => option.trim()),
       help: field.help?.trim() || undefined, helpZh: field.helpZh?.trim() }))
@@ -87,5 +97,5 @@ export function prepareRules(input: RegistrationRules, locale: Locale, previousT
     error('voting', 'The department quota cannot exceed the pool quota.', '本部门票额不能大于每组票额。')
   }
   return { tracks, forms, nominationType: input.nominationType, poolMode: input.nominationType === 'both' ? input.poolMode : 'separate',
-    voting: input.voting, votingByType, scoringEnabled: input.scoringEnabled, criteria }
+    allowMultipleNominations: input.allowMultipleNominations === true, voting: input.voting, votingByType, scoringEnabled: input.scoringEnabled, criteria }
 }

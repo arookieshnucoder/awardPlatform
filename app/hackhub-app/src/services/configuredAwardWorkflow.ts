@@ -5,12 +5,13 @@ import type { EntryKind, ScoreCriterion } from './awardDirectoryService'
 export interface WorkflowAccess {
   canNominate: boolean; canApprove: boolean; canVote: boolean; canScore: boolean; canManage: boolean
   canViewResults?: boolean
+  nomineeDisplayName?: string | null
 }
 export interface EventMember { profileId: string; name: string; department?: string; selectionLabel?: string }
 export type Answers = Record<string, string | string[]>
 export type NominationFormats = Record<string, NominationAnswer>
 export type NominationStatus = 'pending' | 'approved' | 'rejected'
-export interface NominationInput { nominationType: EntryKind; trackId: string; title: string; answers: Answers; formats?: NominationFormats }
+export interface NominationInput { nominationType: EntryKind; trackId: string; title: string; answers: Answers; formats?: NominationFormats; submissionId?: string }
 export interface EventNomination extends NominationInput {
   id: string; submitterId: string; submitterName: string; department: string; hodId: string | null;
   status: NominationStatus; revision: number; createdAt: string; updatedAt: string;
@@ -69,5 +70,6 @@ export const awardWorkflow = {
   evaluate: (slug: string, id: string, scores: number[], comment: string) =>
     api.put(base(slug) + '/evaluations/' + encodeURIComponent(id), { scores, comment }),
   results: (slug: string) => api.get<Ranking[]>(base(slug) + '/results'),
+  exportVotes: (slug: string) => api.download(base(slug) + '/results/export'),
   resultDetails: (slug: string, id: string) => api.get<RankingDetails>(base(slug) + '/results/' + encodeURIComponent(id)),
 }

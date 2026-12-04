@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from 'react'
+import { useCallback, useRef, useState, type FormEvent } from 'react'
 import { Alert, Combobox, Text, TextInput, useCombobox } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
 import { Link } from 'react-router-dom'
@@ -100,7 +100,7 @@ interface FormState {
   memberNames: Record<string, string>; fileNames: Record<string, string>
   memberInputs?: Record<string, MemberInput>
 }
-type Props = WorkflowProps & { original?: EventNomination; done: () => void }
+type Props = WorkflowProps & { original?: EventNomination; done: () => void; nomineeDisplayName?: string | null }
 
 function uniqueLabel(name: string, used: string[]) {
   let label = name
@@ -154,11 +154,12 @@ export function ConfiguredNominationForm(props: Props) {
   const kinds = entryKinds(props.event.definition.nominationType)
   const [selectedKind, setKind] = useState<EntryKind>()
   const zh = props.locale === 'zh'
+  const checkSlots = !props.original && props.event.definition.allowMultipleNominations !== true
   const slots = useQuery({ queryKey: [...workflowKey(props.userId, props.event.slug), 'submission-slots'],
-    queryFn: () => awardWorkflow.submissionSlots(props.event.slug), enabled: !props.original, refetchOnMount: 'always' })
-  if (!props.original && slots.error) return <Failure error={slots.error} locale={props.locale} retry={() => void slots.refetch()} />
-  if (!props.original && !slots.data) return <p role="status">{zh ? '正在查询已提交的提名…' : 'Checking submitted nominations…'}</p>
-  const active = new Set(slots.data?.filter(slot => !slot.deleted).map(slot => slot.nominationType))
+    queryFn: () => awardWorkflow.submissionSlots(props.event.slug), enabled: checkSlots, refetchOnMount: 'always' })
+  if (checkSlots && slots.error) return <Failure error={slots.error} locale={props.locale} retry={() => void slots.refetch()} />
+  if (checkSlots && !slots.data) return <p role="status">{zh ? '正在查询已提交的提名…' : 'Checking submitted nominations…'}</p>
+  const active = new Set(checkSlots ? slots.data?.filter(slot => !slot.deleted).map(slot => slot.nominationType) : [])
   const kind = props.original?.nominationType ?? selectedKind ?? kinds.find(k => !active.has(k)) ?? kinds[0]
   return <section>
     {!props.original && kinds.length > 1 && <div className="workflow-switch" aria-label={zh ? '提名类型' : 'Nomination type'}>
@@ -167,7 +168,7 @@ export function ConfiguredNominationForm(props: Props) {
     {(props.original ? [props.original.nominationType] : kinds).map(k => {
       const label = kindLabel(k, props.locale)
       return <div key={JSON.stringify([props.userId, props.event.id, k, props.original?.id, props.original?.revision])} hidden={kind !== k}>
-        {!props.original && active.has(k)
+        {active.has(k)
           ? <Alert color="blue" title={zh ? '已提交提名' : 'Nomination already submitted'}>
             <p>{zh ? `你已提交一条${label}提名。` : `You have already submitted ${k === 'individual' ? 'an' : 'a'} ${label.toLowerCase()} nomination.`}</p>
             <Link className="secondary" to={overviewPath(props.event) + '/mine'}>{zh ? '我的提名' : 'My Nominations'}</Link>
@@ -178,13 +179,14 @@ export function ConfiguredNominationForm(props: Props) {
   </section>
 }
 
-function NominationEditor({ kind, original, done, ...props }: Props & { kind: EntryKind }) {
+function NominationEditor({ kind, original, done, nomineeDisplayName, ...props }: Props & { kind: EntryKind }) {
   const { event, locale, userId } = props
   const zh = locale === 'zh'
   const fields = event.definition.forms[kind] ?? []
   const employeeName = useAuthStore(state => state.user?.name ?? '')
+  const coordinator = nomineeDisplayName || employeeName
   const [form, setForm] = useState<FormState>(() => ({
-    title: original?.title ?? (kind === 'individual' ? employeeName : ''), trackId: original?.trackId ?? event.definition.tracks[0]?.id ?? '',
+    title: original?.title ?? (kind === 'individual' ? coordinator.slice(0, 200) : ''), trackId: original?.trackId ?? event.definition.tracks[0]?.id ?? '',
     answers: original?.answers ?? {}, formats: original?.formats ?? {},
     memberNames: original?.memberNames ?? {}, fileNames: original?.fileNames ?? {},
   }))
@@ -193,6 +195,7 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
   const [message, setMessage] = useState('')
   const [problem, setProblem] = useState('')
   const [review, setReview] = useState(false)
+  const lastSubmission = useRef<{ payload: string; id: string } | null>(null)
   const cache = useQueryClient()
   const window = useStageWindow(event, original ? 'resubmission' : 'nomination')
   const projectName = nominationTitleField(fields)
@@ -228,7 +231,11 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
     const data: NominationInput = { nominationType: kind, trackId: form.trackId, title,
       answers: Object.fromEntries(Object.entries(form.answers).filter(([, value]) => value.length > 0)),
       ...(Object.keys(formats).length ? { formats } : {}) }
-    return original ? awardWorkflow.resubmit(event.slug, original.id, original.revision, data) : awardWorkflow.submit(event.slug, data)
+    if (original) return awardWorkflow.resubmit(event.slug, original.id, original.revision, data)
+    if (!event.definition.allowMultipleNominations) return awardWorkflow.submit(event.slug, data)
+    const payload = JSON.stringify(data)
+    if (lastSubmission.current?.payload !== payload) lastSubmission.current = { payload, id: crypto.randomUUID() }
+    return awardWorkflow.submit(event.slug, { ...data, submissionId: lastSubmission.current.id })
   }, onSuccess: () => {
     try { localStorage.removeItem(draftKey) } catch { /* Submission is already recorded. */ }
     void cache.invalidateQueries({ queryKey: workflowKey(userId, event.slug) })
@@ -242,6 +249,9 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
       const value = form.answers[field.key]
       if (field.required && !(Array.isArray(value) ? value.length : /[^\p{White_Space}\p{Cf}]/u.test(value ?? ''))) {
         setProblem(field.label + (zh ? '为必填项。' : ' is required.')); return
+      }
+      if (field.maxCharacters != null && typeof value === 'string' && value.length > field.maxCharacters) {
+        setProblem(field.label + (zh ? '超过字符上限。' : ' exceeds its character limit.')); return
       }
       if (field.maxWords && typeof value === 'string' && (value.match(/[^\p{White_Space}]+/gu)?.length ?? 0) > field.maxWords) {
         setProblem(field.label + (zh ? '超过字数上限。' : ' exceeds its word limit.')); return
@@ -284,7 +294,7 @@ function NominationEditor({ kind, original, done, ...props }: Props & { kind: En
         <button type="button" className="secondary" onClick={() => draft(false)}>{zh ? '恢复草稿' : 'Restore draft'}</button>
       </div>}
       <NominationFields definition={event.definition} kind={kind} locale={locale} editor={{
-        coordinator: employeeName,
+        coordinator,
         disabled: blocked || review,
         ...form, changeTitle: title => setForm({ ...form, title }), changeTrack: trackId => setForm({ ...form, trackId }),
         changeAnswer: setAnswer, changeRichAnswer: setRichAnswer, upload: (field, selected) => upload.mutate({ field, selected }),

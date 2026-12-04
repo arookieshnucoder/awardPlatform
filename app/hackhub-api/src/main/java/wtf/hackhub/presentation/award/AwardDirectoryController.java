@@ -72,20 +72,22 @@ public class AwardDirectoryController {
 	@PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
 	@ResponseStatus(HttpStatus.CREATED)
 	public AwardDirectory.Event create(@AuthenticationPrincipal UUID user, @RequestBody @Valid Creation request) {
-		return directory.create(user, request.slug(), request.definition());
+		return directory.create(user, request.slug(), request.definition().withSeparateVotingRoster());
 	}
 
 	@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	@ResponseStatus(HttpStatus.CREATED)
 	public AwardDirectory.Event createWithRoster(@AuthenticationPrincipal UUID user, @RequestPart("request") @Valid Creation request,
-			@RequestPart("roster") MultipartFile roster) {
-		return rosterImport.create(user, request.slug(), request.definition(), roster);
+			@RequestPart(name = "roster", required = false) MultipartFile roster,
+			@RequestPart(name = "votingRoster", required = false) MultipartFile votingRoster) {
+		return rosterImport.create(user, request.slug(), request.definition().withSeparateVotingRoster(), roster, votingRoster);
 	}
 
 	@PutMapping(value = "/{slug}/config/draft", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	public AwardDirectory.Event saveWithRoster(@AuthenticationPrincipal UUID user, @PathVariable String slug,
-			@RequestPart("request") @Valid Revision request, @RequestPart("roster") MultipartFile roster) {
-		return rosterImport.save(user, slug, request.version(), request.definition(), roster);
+			@RequestPart("request") @Valid Revision request, @RequestPart(name = "roster", required = false) MultipartFile roster,
+			@RequestPart(name = "votingRoster", required = false) MultipartFile votingRoster) {
+		return rosterImport.save(user, slug, request.version(), request.definition(), roster, votingRoster);
 	}
 
 	@PutMapping(value = "/{slug}/config/draft", consumes = MediaType.APPLICATION_JSON_VALUE)

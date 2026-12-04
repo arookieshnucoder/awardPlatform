@@ -292,7 +292,8 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
     {event.published && access.isError && <p role="alert">{access.error.message} <button onClick={() => void access.refetch()}>{zh ? '重试' : 'Retry'}</button></p>}
     {section ? <Suspense key={userId + '/' + slug + '/' + section}
       fallback={<p className="event-content" role="status">{zh ? '正在加载活动…' : 'Loading event…'}</p>}>
-      {section === 'people' ? <div className="event-content"><EventRoster {...{ slug, userId, locale }} /></div> : event.published
+      {section === 'people' ? <div className="event-content"><EventRoster {...{ slug, userId, locale }}
+        separateVotingRoster={definition.separateVotingRoster} scoringEnabled={definition.scoringEnabled !== false} /></div> : event.published
         ? Workflow ? <Workflow {...{ event, userId, locale, section }} eventAccess={access} />
           : workflow.isError ? <p className="event-content" role="alert">{zh ? '无法加载活动页面，请刷新后重试。' : 'Unable to load this page. Refresh and try again.'}</p>
             : <p className="event-content" role="status">{zh ? '正在加载活动…' : 'Loading event…'}</p>

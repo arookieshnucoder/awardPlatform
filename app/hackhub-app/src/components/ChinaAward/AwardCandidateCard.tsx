@@ -54,7 +54,8 @@ export function AwardCandidateCard({ candidate, children, onView, ...props }: Wo
         <p className="candidate-meta">{kindLabel(nominationType, locale)}{department && ' · ' + department}</p>
       </header>
     </div>
-    {summary && <p className="candidate-summary">{summary}</p>}
+    <div className="candidate-summary" tabIndex={summary ? 0 : undefined} role={summary ? 'region' : undefined}
+      aria-label={summary ? (zh ? '提名摘要' : 'Nomination summary') : undefined}>{summary}</div>
     <button type="button" className="candidate-view" aria-haspopup="dialog" onClick={() => onView(candidate)}>
       <IconEye size={17} aria-hidden />{zh ? '查看详情' : 'View details'}
     </button>
@@ -66,7 +67,7 @@ export function AwardCandidateCard({ candidate, children, onView, ...props }: Wo
 }
 
 export function CandidateDetailsDialog({ candidate, onClose, ...props }: WorkflowProps & {
-  candidate: Candidate | null; onClose: () => void
+  candidate: Pick<Candidate, 'id' | 'title'> | null; onClose: () => void
 }) {
   const { locale } = props
   const detail = useCandidateDetail(props, candidate?.id, !!candidate)

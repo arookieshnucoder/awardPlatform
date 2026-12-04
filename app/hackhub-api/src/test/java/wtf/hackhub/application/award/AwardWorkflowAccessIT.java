@@ -72,8 +72,8 @@ class AwardWorkflowAccessIT extends PostgresIntegrationTest {
 	void managementFollowsOwnershipOrAnEventGrantAndTheGrantCanBeRevoked() {
 		var delegated = new Roles("employee@example.test", "Awards", null, false, false, false, true, false);
 		access.saveMember(ownerA,eventA,null,delegated);
-		assertThat(access.access(ownerA,eventA)).isEqualTo(new AwardWorkflowAccess.Access(true,true,true,true,true,true));
-		assertThat(access.access(worker,eventA)).isEqualTo(new AwardWorkflowAccess.Access(true,true,true,true,true,true));
+		assertThat(access.access(ownerA,eventA)).isEqualTo(new AwardWorkflowAccess.Access(true,true,true,true,true,true,"owner-a"));
+		assertThat(access.access(worker,eventA)).isEqualTo(new AwardWorkflowAccess.Access(true,true,true,true,true,true,"employee (Awards)"));
 		assertThat(directory.list(worker,"organized")).extracting(AwardDirectory.Event::slug).containsExactly(eventA);
 		assertThat(access.saveMember(worker,eventA,null,head("head@example.test")).hod()).isTrue();
 		assertThat(access.roster(worker,eventA)).extracting(row -> row.member().profileId()).containsExactlyInAnyOrder(worker,hod);
@@ -140,8 +140,8 @@ class AwardWorkflowAccessIT extends PostgresIntegrationTest {
 	void identicalAccountEmailCanHoldIndependentRolesInDifferentEvents() {
 		access.saveMember(ownerA,eventA,null,voter("EMPLOYEE@example.test"));
 		access.saveMember(ownerB,eventB,null,new Roles("employee@example.test","Committee",null,false,false,true,false,false));
-		assertThat(access.access(worker,eventA)).isEqualTo(new AwardWorkflowAccess.Access(false,false,true,false,false,false));
-		assertThat(access.access(worker,eventB)).isEqualTo(new AwardWorkflowAccess.Access(false,false,false,true,false,true));
+		assertThat(access.access(worker,eventA)).isEqualTo(new AwardWorkflowAccess.Access(false,false,true,false,false,false,null));
+		assertThat(access.access(worker,eventB)).isEqualTo(new AwardWorkflowAccess.Access(false,false,false,true,false,false,null));
 		assertThat(access.roster(ownerA,eventA).getFirst().member().department()).isEqualTo("Evaluation");
 		assertThat(access.roster(ownerB,eventB).getFirst().member().department()).isEqualTo("Committee");
 		assertThat(evaluations.candidates(worker,eventA,true)).isEmpty();

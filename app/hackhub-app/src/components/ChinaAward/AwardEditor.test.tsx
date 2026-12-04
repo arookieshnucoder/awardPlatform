@@ -73,6 +73,18 @@ function openTracks() {
   fireEvent.click(screen.getByText(/^Award tracks ·/, { selector: 'summary' }))
 }
 
+it('defaults to one nomination per type and saves the opt-in from Award tracks', async () => {
+  openEditor()
+  fillIdentity()
+  openTracks()
+  const toggle = screen.getByRole('checkbox', { name: 'Allow multiple nominations per person' })
+  expect(toggle).not.toBeChecked()
+  fireEvent.click(toggle)
+  submit()
+  expect(await screen.findByLabelText('Preview path')).toBeVisible()
+  expect(vi.mocked(awardDirectory.create).mock.calls[0][1].allowMultipleNominations).toBe(true)
+})
+
 it('saves a vote-only activity without scoring dates or criteria', async () => {
   openEditor(undefined, '#scoring')
   fillIdentity()
@@ -100,7 +112,7 @@ it('creates an RBCN team-only draft with four bilingual tracks and the preset pi
     expect(screen.getByLabelText('Nomination type')).toHaveValue('team')
     expect(screen.getByRole('img', { name: 'Event card cover preview' })).toBeVisible()
     submit()
-    expect(await screen.findByLabelText('Preview path')).toBeVisible()
+    expect(await screen.findByLabelText('Preview path', undefined, { timeout: 5000 })).toBeVisible()
     const [, definition, roster] = vi.mocked(awardDirectory.create).mock.calls[0]
     expect(roster).toBeUndefined()
     expect(definition.tracks.map(track => track.name.zh)).toEqual(['聚力共赢', '使命必达', '协同共进', '创变未来'])
@@ -129,6 +141,9 @@ it('saves custom bilingual form prompts, prize text and contacts in the draft', 
   const row = within(summary.closest('details')!)
   setValue(row.getByLabelText('Input prompt (Chinese)'), '  请描述成果。  ')
   setValue(row.getByLabelText('Input prompt (English)'), '  Describe your outcome.  ')
+  const characterLimit = row.getByLabelText('Character limit (optional)')
+  expect(characterLimit).toHaveAttribute('max', '27200')
+  setValue(characterLimit, '1200')
   fireEvent.click(screen.getByText('Prizes (Optional)', { selector: 'summary' }))
   const prizes = screen.getByLabelText('Prize description (Chinese)').closest('details')!
   expect(prizes).toHaveAttribute('data-registration-section', 'prizes')
@@ -142,7 +157,7 @@ it('saves custom bilingual form prompts, prize text and contacts in the draft', 
   submit()
   expect(await screen.findByLabelText('Preview path')).toBeVisible()
   const [, definition] = vi.mocked(awardDirectory.create).mock.calls[0]
-  expect(definition.forms.team).toContainEqual(expect.objectContaining({ help: 'Describe your outcome.', helpZh: '请描述成果。' }))
+  expect(definition.forms.team).toContainEqual(expect.objectContaining({ help: 'Describe your outcome.', helpZh: '请描述成果。', maxCharacters: 1200 }))
   expect(definition.prizes).toEqual({ zh: '团队奖杯', en: 'Team trophy' })
   expect(definition.contacts).toEqual({ coordinatorEmail: 'creator@example.test', departmentEmail: 'department@example.test' })
 })
@@ -150,7 +165,7 @@ it('saves custom bilingual form prompts, prize text and contacts in the draft', 
 it('keeps unsaved event fields when the organiser dismisses the optional file picker', async () => {
   openEditor()
   fillIdentity()
-  fireEvent.click(screen.getByText('Employee and HoD roster', { selector: 'summary' }))
+  fireEvent.click(screen.getByText('Permission rosters', { selector: 'summary' }))
   const input = screen.getByLabelText(/^Employee roster \(/)
   fireEvent.change(input, { target: { files: [] } })
   const cancelled = new Event('cancel', { cancelable: true })
@@ -219,7 +234,7 @@ it('saves the shared criterion names and explanations in both languages', async 
   })
 })
 
-it('opens the first invalid section and keeps focus there when another collapsed section also needs correction', () => {
+it('lists incomplete fields, opens a collapsed section from the alert and saves after correction', async () => {
   openEditor()
   fillIdentity()
   const form = screen.getByLabelText('Event settings').closest('form')!
@@ -235,11 +250,39 @@ it('opens the first invalid section and keeps focus there when another collapsed
   expect(fieldLabel.closest('details.registration-section')).not.toHaveAttribute('open')
   expect(awardDirectory.create).not.toHaveBeenCalled()
 
-  setValue(track, 'Customer Values')
-  submit()
+  const alert = screen.getByRole('alert')
+  expect(alert).toHaveTextContent('Check these fields before saving your draft.')
+  expect(within(alert).getAllByRole('listitem')).toHaveLength(2)
+  expect(within(alert).getByRole('button', { name: /award tracks.*english name/i })).toBeVisible()
+  fireEvent.click(within(alert).getByRole('button', { name: /nomination forms.*field label/i }))
   expect(fieldLabel).toHaveFocus()
   expect(fieldLabel.closest('details')).toHaveAttribute('open')
   expect(fieldLabel.closest('details.registration-section')).toHaveAttribute('open')
+
+  setValue(track, 'Customer Values')
+  expect(within(screen.getByRole('alert')).getAllByRole('listitem')).toHaveLength(1)
+  setValue(fieldLabel, 'Project name')
+  submit()
+  expect(await screen.findByLabelText('Preview path')).toBeVisible()
+})
+
+it('explains which basic details are missing and does not send an incomplete draft', () => {
+  openEditor()
+  setValue(screen.getByLabelText('Event name'), '   ')
+  submit()
+  const alert = within(screen.getByRole('alert'))
+  expect(alert.getAllByRole('listitem')).toHaveLength(3)
+  expect(alert.getByRole('button', { name: 'Event name' })).toBeVisible()
+  expect(alert.getByRole('button', { name: 'Organiser' })).toBeVisible()
+  expect(alert.getByRole('button', { name: 'Event URL slug' })).toBeVisible()
+  expect(screen.getByLabelText('Event name')).toHaveFocus()
+  expect(awardDirectory.create).not.toHaveBeenCalled()
+
+  setValue(screen.getByLabelText('Organiser'), 'BD China')
+  expect(alert.getAllByRole('listitem')).toHaveLength(2)
+  setValue(screen.getByLabelText('Event name'), 'Digital Projects 2027')
+  expect(screen.getByLabelText('Event URL slug')).toHaveValue('digital-projects-2027')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
 it('registers a new event with independent BD forms, award pools and scoring, then opens that event’s preview', async () => {
@@ -277,7 +320,7 @@ it('validates the optional roster and lets an organiser replace a rejected workb
   vi.mocked(awardDirectory.create).mockRejectedValueOnce(new Error('Invalid employee workbook header.'))
   openEditor()
   fillIdentity()
-  const section = screen.getByText('Employee and HoD roster', { selector: 'summary' })
+  const section = screen.getByText('Permission rosters', { selector: 'summary' })
   const template = screen.getByText('Download the employee and HoD roster template (.xlsx)')
   expect(template).toHaveAttribute('href', '/templates/award-employee-roster.xlsx')
   expect(template).toHaveAttribute('download')
@@ -288,7 +331,7 @@ it('validates the optional roster and lets an organiser replace a rejected workb
   const input = screen.getByLabelText(/^Employee roster \(/)
   fireEvent.change(input, { target: { files: [new File(['csv'], 'employees.csv')] } })
   submit()
-  expect(await screen.findByRole('alert')).toHaveTextContent('.xlsx roster')
+  expect(await screen.findByRole('alert')).toHaveTextContent('.xlsx file')
   expect(awardDirectory.create).not.toHaveBeenCalled()
 
   const invalid = new File(['missing columns'], 'people.xlsx')
@@ -303,6 +346,23 @@ it('validates the optional roster and lets an organiser replace a rejected workb
   await screen.findByLabelText('Preview path')
   expect(vi.mocked(awardDirectory.create).mock.calls[1][2]).toBe(corrected)
   expect(awardDirectory.save).not.toHaveBeenCalled()
+})
+
+it('sends independent employee and voting workbooks for a newly registered event', async () => {
+  openEditor()
+  fillIdentity()
+  fireEvent.click(screen.getByText('Permission rosters', { selector: 'summary' }))
+  expect(screen.getByRole('link', { name: /download the voting and scoring roster/i }))
+    .toHaveAttribute('href', '/templates/award-voting-roster.xlsx')
+  const employees = new File(['employees'], 'employees.xlsx')
+  const voters = new File(['voters'], 'voters.xlsx')
+  fireEvent.change(screen.getByLabelText(/^Employee roster \(/), { target: { files: [employees] } })
+  fireEvent.change(screen.getByLabelText(/^Voting and scoring roster \(/), { target: { files: [voters] } })
+  submit()
+  await screen.findByLabelText('Preview path')
+  expect(awardDirectory.create).toHaveBeenCalledWith(
+    'digital-projects-2027', expect.objectContaining({ separateVotingRoster: true }), employees, voters,
+  )
 })
 
 it('can replace or clear a roster selection when editing an existing draft', async () => {

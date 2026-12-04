@@ -29,8 +29,9 @@ function PeopleNav({ data, onPage }: { data?: PeoplePage; onPage: (page: number)
   return pages > 1 ? <Pagination total={pages} value={data.page + 1} onChange={value => onPage(value - 1)} /> : null
 }
 
-function PersonPermissions({ person, locale, endpoint, queryKey, onClose, onSaved }: {
+function PersonPermissions({ person, locale, endpoint, queryKey, separateVotingRoster, scoringEnabled, onClose, onSaved }: {
   person: Person; locale: Locale; endpoint: string; queryKey: readonly string[];
+  separateVotingRoster: boolean; scoringEnabled: boolean;
   onClose: () => void; onSaved: () => void
 }) {
   const zh = locale === 'zh'
@@ -68,12 +69,20 @@ function PersonPermissions({ person, locale, endpoint, queryKey, onClose, onSave
         </label>
         <div className="event-roles">{roles.map(role => {
           const inherited = person.workbook[role]
-          return <label key={role}><input type="checkbox" checked={admin || assigned[role] || inherited}
-            disabled={person.owner || inherited || (admin && role !== 'eventAdmin')}
+          const usesVotingRoster = separateVotingRoster && (role === 'voter' || role === 'scorer')
+          const scoringUnavailable = usesVotingRoster && role === 'scorer' && !scoringEnabled
+          const automatic = usesVotingRoster ? person.owner : admin
+          const granted = !scoringUnavailable && (automatic || assigned[role] || inherited)
+          return <label key={role}><input type="checkbox" checked={granted}
+            disabled={scoringUnavailable || inherited || (automatic && role !== 'eventAdmin') || person.owner}
             onChange={e => setAssigned({ ...assigned, [role]: e.target.checked })} />
             {' '}{labels[role][zh ? 1 : 0]}</label>
         })}</div>
-        {admin && <p>{zh ? '活动管理员自动拥有本活动的全部权限。' : 'Event administrators receive all permissions for this event.'}</p>}
+        {admin && !separateVotingRoster && <p>{zh ? '活动管理员自动拥有本活动的全部权限。' : 'Event administrators receive all permissions for this event.'}</p>}
+        {separateVotingRoster && <p>{person.owner
+          ? (zh ? '创建者可直接投票，活动启用评分后也可直接评分。' : 'The event creator can vote and can score when scoring is enabled.')
+          : (zh ? '名单提供初始权限。活动管理员可补授投票权限，以及本活动已启用的评分权限。'
+            : 'The roster provides the initial permissions. Event administrators can grant voting and, when enabled, scoring.')}</p>}
         {person.imported && <p>{zh ? '从名单导入的权限由工作簿管理。' : 'Permissions imported from the roster are managed in the workbook.'}</p>}
         {needsHead && <>
           <label className="field">{zh ? '查找本活动 HoD' : 'Find an event HoD'}
@@ -107,7 +116,9 @@ const permissionFilters = [
   ['hod', ...labels.hod], ['imported', 'Imported from XLSX', '来自 XLSX 名单'],
 ]
 
-export function EventRoster({ slug, userId, locale }: { slug: string; userId: string; locale: Locale }) {
+export function EventRoster({ slug, userId, locale, separateVotingRoster = false, scoringEnabled = true }: {
+  slug: string; userId: string; locale: Locale; separateVotingRoster?: boolean; scoringEnabled?: boolean;
+}) {
   const zh = locale === 'zh'
   const lang = zh ? 2 : 1
   const cache = useQueryClient()
@@ -167,6 +178,7 @@ export function EventRoster({ slug, userId, locale }: { slug: string; userId: st
       </div>
     </div>}
     {selected && <PersonPermissions key={selected.id} person={selected} locale={locale} endpoint={endpoint} queryKey={key}
+      separateVotingRoster={separateVotingRoster} scoringEnabled={scoringEnabled}
       onClose={() => setSelected(null)} onSaved={() => {
         setSuccess((zh ? '已保存权限 · ' : 'Permissions saved · ') + selected.name)
         setSelected(null)

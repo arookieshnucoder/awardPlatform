@@ -1,5 +1,6 @@
 package wtf.hackhub.application.award;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.tika.Tika;
@@ -79,7 +80,7 @@ public class AwardDirectory {
 
 	public record Event(UUID id, String slug, String entryType, Integer featuredOrder, int version,
 			boolean published, boolean followed, boolean canManage, AwardDefinition definition,
-			String coverUrl, String backgroundUrl, List<String> prizeImageUrls) {
+			String coverUrl, String backgroundUrl, List<String> prizeImageUrls, @JsonIgnore boolean owner) {
 	}
 	public record Page(List<Event> content, int page, int pageSize, long total) {}
 	public record Highlights(List<Event> featured, List<Event> upcoming) {}
@@ -186,6 +187,8 @@ public class AwardDirectory {
 	public Event save(UUID user, String slug, int expected, AwardDefinition definition) {
 		var row = editable(user, slug);
 		checkVersion(row, expected);
+		if (row.definition().usesSeparateVotingRoster() != definition.usesSeparateVotingRoster())
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The roster model is set when the activity is created.");
 		definition.validate();
 		definition.validateTrackDescriptions(row.definition().tracks());
 		checkImages(row.id(), definition);
@@ -319,7 +322,8 @@ public class AwardDirectory {
 				.map(id -> imageUrl(row.id(), id, "prize")).toList() : List.<String>of();
 		return new Event(row.id(), row.slug(), row.entryType(), row.featuredOrder(), row.version(), row.published(),
 				row.followed(), row.canManage(caller), row.definition(), includeImages ? imageUrl(row.id(), row.definition().coverImageId(), "cover") : null,
-				includeImages ? imageUrl(row.id(), row.definition().backgroundImageId(), "background") : null, prizeUrls);
+				includeImages ? imageUrl(row.id(), row.definition().backgroundImageId(), "background") : null, prizeUrls,
+				caller.equals(row.owner()));
 	}
 
 	private void checkImages(UUID event, AwardDefinition definition) {

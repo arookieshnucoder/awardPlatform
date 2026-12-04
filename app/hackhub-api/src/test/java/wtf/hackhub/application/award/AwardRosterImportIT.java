@@ -1,6 +1,7 @@
 package wtf.hackhub.application.award;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +12,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.server.ResponseStatusException;
 import wtf.hackhub.support.PostgresIntegrationTest;
 
+import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -21,6 +23,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static wtf.hackhub.application.award.AwardRosterWorkbookTest.disciplinaryWorkbook;
+import static wtf.hackhub.application.award.AwardRosterWorkbookTest.votingWorkbook;
 import static wtf.hackhub.application.award.AwardRosterWorkbookTest.workbook;
 import static wtf.hackhub.support.MockAuthHelper.asParticipant;
 
@@ -73,6 +76,88 @@ class AwardRosterImportIT extends PostgresIntegrationTest {
 	}
 
 	private static final ConfiguredNominations.Decision APPROVE = new ConfiguredNominations.Decision(1, "approved", "");
+
+	@Test
+	void splitsWorkflowGrantsAndUsesNtBeforeEmailForWeightedBallots() throws Exception {
+		var employee = profile("employee");
+		var manager = profile("manager");
+		var primary = profile("primary");
+		var fallback = profile("fallback");
+		var wrongEmail = profile("wrong-email");
+		var delegate = profile("delegate");
+		verified(employee, "employee@example.test");
+		verified(manager, "manager@example.test", "head01");
+		verified(primary, "primary@example.test", "voter01");
+		verified(fallback, "fallback@example.test");
+		verified(wrongEmail, "wrong-email@example.test");
+
+		var employees = disciplinaryWorkbook(
+				new String[]{"00000001", "Employee", "D1", "employee@example.test", "HEAD01", "Manager"});
+		var voters = votingWorkbook(
+				new String[]{"1-HoD", "Primary", "D2", "wrong-email@example.test", "VOTER01"},
+				new String[]{"2-LUN Representative", "Also primary", "D2", "primary@example.test", ""},
+				new String[]{"2-LUN Representative", "Fallback", "D3", "fallback@example.test", "unmatched"});
+		var event = importer.create(owner, "split-permissions", definition.withSeparateVotingRoster(), employees, voters);
+		directory.publish(owner, event.slug(), 1);
+		var creatorAccess = access.access(owner, event.slug());
+		assertThat(creatorAccess.canVote() && creatorAccess.canScore() && creatorAccess.canManage()).isTrue();
+		access.savePerson(owner, event.slug(), delegate,
+				new AwardWorkflowAccess.Roles(null, "", null, false, false, false, true, false));
+		var delegatedAccess = access.access(delegate, event.slug());
+		assertThat(delegatedAccess.canManage()).isTrue();
+		assertThat(delegatedAccess.canVote() || delegatedAccess.canScore()).isFalse();
+		assertThat(people.page(owner, event.slug(), 0, "owner@example.test", "", "voter").total()).isEqualTo(1);
+		assertThat(people.page(owner, event.slug(), 0, "owner@example.test", "", "scorer").total()).isEqualTo(1);
+		assertThat(access.access(employee, event.slug()).canVote()).isFalse();
+		assertThat(access.access(manager, event.slug()).canScore()).isFalse();
+		assertThat(access.access(wrongEmail, event.slug()).canVote()).isFalse();
+		assertThat(access.access(primary, event.slug()).canScore()).isTrue();
+		assertThat(access.access(fallback, event.slug()).canVote()).isTrue();
+
+		var nomination = nominations.submit(employee, event.slug(), entry("team"));
+		nominations.decide(manager, event.slug(), nomination.id(), APPROVE);
+		evaluations.vote(primary, event.slug(), nomination.id(), true);
+		evaluations.vote(primary, event.slug(), nomination.id(), true);
+		evaluations.vote(fallback, event.slug(), nomination.id(), true);
+		assertThat(evaluations.results(owner, event.slug()).getFirst().voteCount()).isEqualTo(3);
+
+		assertThatThrownBy(() -> evaluations.exportVotes(primary, event.slug()))
+				.isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+		try (var report = WorkbookFactory.create(new ByteArrayInputStream(evaluations.exportVotes(owner, event.slug())))) {
+			assertThat(report.getNumberOfSheets()).isEqualTo(2);
+			var teams = report.getSheet("Team");
+			assertThat(teams.getLastRowNum()).isEqualTo(2);
+			assertThat(teams.getRow(2).getCell(0).getStringCellValue()).isEqualTo(nomination.title());
+			assertThat(teams.getRow(2).getCell(1).getStringCellValue()).isEqualTo("Impact");
+			assertThat(teams.getRow(2).getCell(2).getStringCellValue()).isEqualTo("primary");
+			assertThat(teams.getRow(2).getCell(3).getNumericCellValue()).isEqualTo(2);
+			assertThat(report.getSheet("Individual").getLastRowNum()).isZero();
+		}
+		evaluations.vote(primary, event.slug(), nomination.id(), false);
+		evaluations.vote(primary, event.slug(), nomination.id(), false);
+		assertThat(evaluations.results(owner, event.slug()).getFirst().voteCount()).isEqualTo(1);
+		evaluations.vote(owner, event.slug(), nomination.id(), true);
+		evaluations.score(owner, event.slug(), nomination.id(), List.of(8), "");
+		var result = evaluations.results(owner, event.slug()).getFirst();
+		assertThat(result.voteCount()).isEqualTo(2);
+		assertThat(result.scoreCount()).isEqualTo(1);
+
+		access.savePerson(delegate, event.slug(), wrongEmail,
+				new AwardWorkflowAccess.Roles(null, "", null, false, true, false, false, false));
+		var added = access.access(wrongEmail, event.slug());
+		assertThat(added.canVote()).isTrue();
+		assertThat(added.canScore()).isFalse();
+		assertThat(people.page(owner, event.slug(), 0, "wrong-email@example.test", "", "voter").total()).isEqualTo(1);
+		evaluations.vote(wrongEmail, event.slug(), nomination.id(), true);
+		assertThat(evaluations.results(owner, event.slug()).getFirst().voteCount()).isEqualTo(3);
+
+		access.savePerson(delegate, event.slug(), wrongEmail,
+				new AwardWorkflowAccess.Roles(null, "", null, false, false, true, false, false));
+		assertThat(access.access(wrongEmail, event.slug()).canVote()).isFalse();
+		assertThat(access.access(wrongEmail, event.slug()).canScore()).isTrue();
+		evaluations.score(wrongEmail, event.slug(), nomination.id(), List.of(7), "");
+		assertThat(evaluations.results(owner, event.slug()).getFirst().scoreCount()).isEqualTo(2);
+	}
 
 	@Test
 	void disciplinaryWorkbookUnitesEmployeeAndNtRolesAndKeepsAssignmentsBeforeManagerLogin() throws Exception {

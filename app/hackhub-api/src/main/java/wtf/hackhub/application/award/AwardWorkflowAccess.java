@@ -33,14 +33,14 @@ public class AwardWorkflowAccess {
 
 	public record Member(UUID profileId, String name, String department, UUID hodId,
 			boolean nominee, boolean voter, boolean scorer, boolean eventAdmin, boolean hod,
-			boolean imported, boolean allowSelfApproval, @JsonIgnore UUID rosterHodKey) {
-		boolean canScore() { return hod || scorer; }
+			boolean imported, boolean allowSelfApproval, @JsonIgnore UUID rosterHodKey, @JsonIgnore int voteWeight) {
+		boolean canScore(AwardDefinition definition) { return scorer || (hod && !definition.usesSeparateVotingRoster()); }
 		boolean isRosterHead(UUID key) { return key != null && key.equals(rosterHodKey); }
 	}
 	public record Person(UUID profileId, String name, String department, String selectionLabel) {}
 	public record RosterRow(@JsonUnwrapped Member member, String email) {}
 	public record Access(boolean canNominate, boolean canApprove, boolean canVote, boolean canScore, boolean canManage,
-			boolean canViewResults) {}
+			boolean canViewResults, String nomineeDisplayName) {}
 	public record Roles(@Email @Size(max = 320) String email, @Size(max = 120) String department,
 			UUID hodId, boolean nominee, boolean voter, boolean scorer, boolean eventAdmin, boolean hod) {}
 
@@ -57,7 +57,7 @@ public class AwardWorkflowAccess {
 		boolean hod = r.getBoolean(9);
 		return new Member(key, r.getString(2), r.getString(3), r.getObject(4, UUID.class),
 				r.getBoolean(5), r.getBoolean(6), r.getBoolean(7), r.getBoolean(8), hod,
-				imported, r.getBoolean("allow_self_approval"), imported && hod ? key : null);
+				imported, r.getBoolean("allow_self_approval"), imported && hod ? key : null, 1);
 	};
 	// An ambiguous email or NT grants no workbook permissions for that identity.
 	static final String VERIFIED = """
@@ -86,7 +86,7 @@ public class AwardWorkflowAccess {
 	private static final RowMapper<Person> DIRECTORY_PERSON = (row, index) -> {
 		String name = row.getString("name");
 		String department = row.getString("department");
-		return new Person(row.getObject("member_key", UUID.class), name, department, coreMemberLabel(name, department));
+		return new Person(row.getObject("member_key", UUID.class), name, department, nameWithDepartment(name, department));
 	};
 
 	/** Resolve the slug and caller together. Legacy BD keeps its own controllers and roster. */
@@ -157,7 +157,7 @@ public class AwardWorkflowAccess {
 		return new Member(first.profileId(), first.name(), department, employee == null ? null : employee.hodId(),
 				employee != null, matches.stream().anyMatch(Member::voter), matches.stream().anyMatch(Member::scorer),
 				matches.stream().anyMatch(Member::eventAdmin), matches.stream().anyMatch(Member::hod),
-				first.imported(), first.allowSelfApproval(), headKey);
+				first.imported(), first.allowSelfApproval(), headKey, 1);
 	}
 
 	private String profileDepartment(UUID user) {
@@ -169,13 +169,37 @@ public class AwardWorkflowAccess {
 
 	Member member(AwardDirectory.Event event, UUID user) {
 		var member = member(event.id(), user);
-		if (!event.canManage()) return member;
-		if (member != null) {
-			return new Member(member.profileId(), member.name(), member.department(), member.hodId(),
-					true, true, true, true, true, member.imported(), member.allowSelfApproval(), member.rosterHodKey());
+		boolean split = event.definition().usesSeparateVotingRoster();
+		boolean admin = event.canManage();
+		if (!split && !admin) return member;
+		var voting = split ? votingGrant(event.id(), user) : null;
+		if (member == null) {
+			if (voting == null && !admin) return null;
+			var name = db.queryForObject("SELECT name FROM profiles WHERE id=?", String.class, user);
+			member = new Member(user, name, profileDepartment(user), null, false, false, false, false, false, false, false, null, 1);
 		}
-		var name = db.queryForObject("SELECT name FROM profiles WHERE id=?", String.class, user);
-		return new Member(user, name, profileDepartment(user), null, true, true, true, true, true, false, false, null);
+		boolean inheritedVoteOrScore = split ? event.owner() || voting != null : admin;
+		String department = member.department().isBlank() && voting != null ? voting.department() : member.department();
+		return new Member(member.profileId(), member.name(), department, member.hodId(), admin || member.nominee(),
+				inheritedVoteOrScore || member.voter(), inheritedVoteOrScore || member.scorer(),
+				admin, admin || member.hod(), member.imported(), member.allowSelfApproval(),
+				member.rosterHodKey(), voting == null ? 1 : voting.weight());
+	}
+
+	private record VotingGrant(int weight, String department) {}
+
+	// Each row can grant access to one account. A verified NT match takes precedence over the email.
+	static final String VOTING_IDENTITY = """
+			(b.nt = v.nt OR (b.email = v.email
+			    AND NOT EXISTS (SELECT 1 FROM verified preferred WHERE preferred.nt = b.nt)))
+			""";
+
+	private VotingGrant votingGrant(UUID event, UUID user) {
+		return db.query(VERIFIED + """
+				SELECT b.weight, b.department FROM award_event_voting_roster b JOIN verified v ON %s
+				WHERE b.event_id=? AND v.profile_id=? ORDER BY b.weight DESC, (b.department = ''), b.id LIMIT 1
+				""".formatted(VOTING_IDENTITY), (rs, i) -> new VotingGrant(rs.getInt("weight"), rs.getString("department")), event, user)
+				.stream().findFirst().orElse(null);
 	}
 
 	/** Resolve a directory selection, including a workbook employee who has never signed in. */
@@ -191,12 +215,12 @@ public class AwardWorkflowAccess {
 	String selectedCoreMemberLabel(UUID event, Member member) {
 		if (member.department().isBlank()) {
 			return db.query(MEMBER_DIRECTORY + " AND m.member_key=?", DIRECTORY_PERSON, event, member.profileId())
-					.stream().findFirst().map(Person::selectionLabel).orElseGet(() -> coreMemberLabel(member.name(), ""));
+					.stream().findFirst().map(Person::selectionLabel).orElseGet(() -> nameWithDepartment(member.name(), ""));
 		}
-		return coreMemberLabel(member.name(), member.department());
+		return nameWithDepartment(member.name(), member.department());
 	}
 
-	private static String coreMemberLabel(String name, String department) {
+	private static String nameWithDepartment(String name, String department) {
 		String registeredName = name.strip();
 		String org = department == null ? "" : department.strip();
 		int suffix = registeredName.lastIndexOf('(');
@@ -213,9 +237,10 @@ public class AwardWorkflowAccess {
 	public Access access(UUID user, String slug) {
 		var event = configured(user, slug);
 		var m = member(event, user);
-		return new Access(m != null && m.nominee() && (m.hodId() != null || event.canManage()), m != null && m.hod(),
-				m != null && m.voter(), event.definition().allowsScoring() && m != null && m.canScore(),
-				event.canManage(), event.canManage());
+		boolean canNominate = m != null && m.nominee() && (m.hodId() != null || event.canManage());
+		return new Access(canNominate, m != null && m.hod(),
+				m != null && m.voter(), event.definition().allowsScoring() && m != null && m.canScore(event.definition()),
+				event.canManage(), event.canManage(), canNominate ? nameWithDepartment(m.name(), m.department()) : null);
 	}
 
 	public List<Person> members(UUID user, String slug, String search) {

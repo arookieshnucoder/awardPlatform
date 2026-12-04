@@ -23,10 +23,10 @@ beforeEach(() => {
     String(url).includes('role=assigned-hod') ? response([head]) : response())
 })
 
-function open() {
+function open(options?: { separateVotingRoster?: boolean; scoringEnabled?: boolean }) {
   const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<MantineProvider env="test"><QueryClientProvider client={cache}>
-    <EventRoster slug="spring" userId="owner" locale="en" />
+    <EventRoster slug="spring" userId="owner" locale="en" {...options} />
   </QueryClientProvider></MantineProvider>)
 }
 
@@ -80,4 +80,45 @@ it('gives admins all permissions by default while retaining explicit selections'
   fireEvent.click(dialog.getByRole('checkbox', { name: 'Event administrator' }))
   expect(dialog.getByRole('checkbox', { name: 'Voting' })).toBeChecked()
   expect(dialog.getByRole('checkbox', { name: 'Committee judge' })).not.toBeChecked()
+})
+
+it.each([true, false])('applies creator permissions above the voting roster with scoring enabled=%s', async scoringEnabled => {
+  const creator = { ...person, owner: true }
+  const delegate = { ...person, id: 'delegate', profileId: 'delegate', name: 'Delegate', email: 'delegate@example.test',
+    assigned: { ...noGrants, eventAdmin: true } }
+  vi.mocked(api.get).mockResolvedValue(response([creator, delegate]))
+  open({ separateVotingRoster: true, scoringEnabled })
+
+  const creatorRow = (await screen.findByText(creator.email)).closest('tr')!
+  fireEvent.click(within(creatorRow).getByRole('button', { name: /Edit permissions/i }))
+  const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.getByRole('checkbox', { name: 'Voting' })).toBeChecked()
+  const scorer = dialog.getByRole('checkbox', { name: 'Committee judge' })
+  expect(scorer).toBeDisabled()
+  if (scoringEnabled) expect(scorer).toBeChecked()
+  else expect(scorer).not.toBeChecked()
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+  const delegateRow = (await screen.findByText(delegate.email)).closest('tr')!
+  fireEvent.click(within(delegateRow).getByRole('button', { name: /Edit permissions/i }))
+  const delegated = within(screen.getByRole('dialog'))
+  expect(delegated.getByRole('checkbox', { name: 'Event administrator' })).toBeChecked()
+  const voting = delegated.getByRole('checkbox', { name: 'Voting' })
+  expect(voting).not.toBeChecked()
+  expect(voting).toBeEnabled()
+  const judging = delegated.getByRole('checkbox', { name: 'Committee judge' })
+  expect(judging).not.toBeChecked()
+  if (scoringEnabled) expect(judging).toBeEnabled()
+  else expect(judging).toBeDisabled()
+})
+
+it('saves extra voting and scoring permissions for a user outside the voting roster', async () => {
+  open({ separateVotingRoster: true })
+  fireEvent.click(await screen.findByRole('button', { name: /Edit permissions/ }))
+  const dialog = within(screen.getByRole('dialog'))
+  fireEvent.click(dialog.getByRole('checkbox', { name: 'Voting' }))
+  fireEvent.click(dialog.getByRole('checkbox', { name: 'Committee judge' }))
+  fireEvent.click(dialog.getByRole('button', { name: 'Save permissions' }))
+  await waitFor(() => expect(api.put).toHaveBeenCalledWith(endpoint + '/employee', {
+    ...noGrants, voter: true, scorer: true, department: 'Engineering', hodId: null,
+  }))
 })

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Checkbox, NativeSelect, Textarea, TextInput, UnstyledButton } from '@mantine/core'
 import type { AwardDefinition, AwardField, Locale, NominationType } from '../../services/awardDirectoryService'
 import { savedRbcnPromptTranslation } from './rbcnRegistrationTemplate'
+import { nominationCharacterCeiling } from './registrationRules'
 
 type Tracks = AwardDefinition['tracks']
 type Forms = AwardDefinition['forms']
@@ -45,8 +46,9 @@ function NominationFieldRow({ field, locale, onChange, remove }: {
   const takesText = field.type === 'text' || field.type === 'richText'
   const options = field.options?.length ? field.options : ['']
   const changeType = (kind: AwardField['type']) => {
+    const textType = kind === 'text' || kind === 'richText'
     onChange({ ...field, type: kind, options: kind === 'select' ? [''] : undefined,
-      maxWords: kind === 'text' || kind === 'richText' ? field.maxWords : undefined })
+      maxWords: textType ? field.maxWords : undefined, maxCharacters: textType ? field.maxCharacters : undefined })
   }
   return <details className="award-rule-row" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
     <summary className="award-rule-toggle">
@@ -61,6 +63,9 @@ function NominationFieldRow({ field, locale, onChange, remove }: {
       {takesText && <TextInput className="field" label={zh ? '字数上限（可选）' : 'Word limit (optional)'}
         type="number" min={1} max={5000} value={field.maxWords ?? ''}
         onChange={(e) => onChange({ ...field, maxWords: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} />}
+      {takesText && <TextInput className="field" label={zh ? '字符上限（可选）' : 'Character limit (optional)'}
+        type="number" min={1} max={nominationCharacterCeiling(field)} value={field.maxCharacters ?? ''}
+        onChange={e => onChange({ ...field, maxCharacters: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} />}
     </div>
     {field.type === 'richText' && <div className="form-grid">
       <Textarea className="field" label={zh ? '输入框提示（中文）' : 'Input prompt (Chinese)'} rows={2} maxLength={1000}

@@ -88,11 +88,13 @@ export default function ConfiguredAwardWorkflow({ section, eventAccess, ...props
     {access.error ? <Failure error={access.error} locale={locale} retry={() => void access.refetch()} />
       : !a ? <p role="status">…</p>
         : !allowed ? <p>{zh ? '当前账号没有本届活动的这项权限。' : 'Your account does not have this permission for this event.'}</p>
-          : <StageGate event={event} stage={editId === null ? sectionStage(section) : 'resubmission'}>{section === 'nominate'
-            ? editId === null ? <ConfiguredNominationForm {...props} done={() => navigate(minePath)} />
-              : <Resubmission {...props} id={editId} done={() => navigate(minePath, { replace: true })} />
+          : <StageGate event={event} stage={editId === null ? sectionStage(section) : 'resubmission'}>
+            {section === 'results' && <WorkflowExport {...props} kind="votes" />}
+            {section === 'nominate'
+            ? editId === null ? <ConfiguredNominationForm {...props} nomineeDisplayName={a.nomineeDisplayName} done={() => navigate(minePath)} />
+              : <Resubmission {...props} nomineeDisplayName={a.nomineeDisplayName} id={editId} done={() => navigate(minePath, { replace: true })} />
             : section === 'approvals' || section === 'mine' ? <>
-                {section === 'approvals' && a.canManage && <ApprovalExport {...props} />}
+                {section === 'approvals' && a.canManage && <WorkflowExport {...props} kind="approvals" />}
                 <NominationList {...props} approvals={section === 'approvals'} canNominate={a.canNominate} />
               </>
               : section === 'manage-nominations' ? <ManageEventNominations {...props} />
@@ -100,22 +102,25 @@ export default function ConfiguredAwardWorkflow({ section, eventAccess, ...props
   </section>
 }
 
-function ApprovalExport({ event, locale }: WorkflowProps) {
+function WorkflowExport({ event, locale, kind }: WorkflowProps & { kind: 'approvals' | 'votes' }) {
   const zh = locale === 'zh'
+  const votes = kind === 'votes'
+  const label = votes ? (zh ? '导出投票明细（XLSX）' : 'Export voting details (XLSX)')
+    : (zh ? '下载审批记录（XLSX）' : 'Download HoD Approvals (XLSX)')
   const download = useMutation({
-    mutationFn: () => awardWorkflow.exportApprovals(event.slug),
+    mutationFn: () => votes ? awardWorkflow.exportVotes(event.slug) : awardWorkflow.exportApprovals(event.slug),
     onSuccess: (file) => {
       const url = URL.createObjectURL(file)
       const link = document.createElement('a')
       link.href = url
-      link.download = event.slug + '-hod-approvals.xlsx'
+      link.download = event.slug + (votes ? '-voting-details.xlsx' : '-hod-approvals.xlsx')
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     },
   })
   return <div className="workflow-actions">
     <button type="button" className="secondary" disabled={download.isPending} onClick={() => download.mutate()}>
-      {download.isPending ? (zh ? '正在导出…' : 'Exporting…') : (zh ? '下载审批记录（XLSX）' : 'Download HoD Approvals (XLSX)')}
+      {download.isPending ? (zh ? '正在导出…' : 'Exporting…') : label}
     </button>
     <Failure error={download.error} locale={locale} />
   </div>
@@ -126,7 +131,7 @@ function useNominations({ event, userId }: WorkflowProps, approvals = false) {
     queryFn: () => approvals ? awardWorkflow.approvals(event.slug) : awardWorkflow.mine(event.slug), staleTime: 0 })
 }
 
-function Resubmission({ id, done, ...props }: WorkflowProps & { id: string; done: () => void }) {
+function Resubmission({ id, done, ...props }: WorkflowProps & { id: string; done: () => void; nomineeDisplayName?: string | null }) {
   const { event, locale, userId } = props
   const detail = useQuery({ queryKey: [...workflowKey(userId, event.slug), 'detail', id],
     queryFn: () => awardWorkflow.detail(event.slug, id), staleTime: 0 })
@@ -162,7 +167,8 @@ function NominationList({ approvals, canNominate, ...props }: WorkflowProps & { 
     {!list.data.length && <p>{zh ? '暂无提名。' : 'No nominations yet.'}</p>}
     {!!list.data.length && <div className="workflow-table"><table className="workflow-review-list">
       <thead><tr>{(zh ? ['提名', '最近更新', '状态'] : ['Nomination', 'Last updated', 'Status']).map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-      <tbody>{list.data.map(row => <tr key={row.id} className={approvals ? undefined : 'workflow-review-row'}>
+      <tbody>{list.data.map(row => <tr key={row.id} className={approvals ? 'workflow-detail-row' : 'workflow-review-row'}
+        onDoubleClick={approvals ? () => setSelectedId(row.id) : undefined}>
         <td><button className="textlink workflow-record" type="button" aria-haspopup="dialog" onClick={() => setSelectedId(row.id)}>{row.title}</button>
           <div className="nomination-meta">{typeTrack(event, row.nominationType, row.trackId, locale)}{approvals && ' · ' + row.submitterName}</div>
         </td>

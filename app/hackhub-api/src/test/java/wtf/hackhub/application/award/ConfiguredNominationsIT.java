@@ -52,7 +52,11 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 	}
 
 	private String createEvent() throws Exception {
-		var definition = json.readValue("""
+		return createEvent(false);
+	}
+
+	private String createEvent(boolean multiple) throws Exception {
+		var input = (ObjectNode) json.readTree("""
 				{"title":{"en":"Workflow QA"},"organizer":"Test","timezone":"Asia/Shanghai",
 				 "nominationType":"both","poolMode":"separate","tracks":[{"id":"customer","name":{"en":"Customer"},"description":{"en":"Customer outcomes"}}],
 				 "windows":{"nomination":{"opensAt":"2020-01-01T00:00:00Z","closesAt":"2100-01-01T00:00:00Z"},
@@ -67,9 +71,15 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 				   {"key":"photo","label":"Photo","type":"image","required":false},
 				   {"key":"file","label":"Document","type":"attachment","required":false}
 				 ]}}
-				""", AwardDefinition.class);
+				""");
+		if (multiple) {
+			input.put("allowMultipleNominations", true);
+			var track = input.withArray("tracks").addObject().put("id", "innovation");
+			track.putObject("name").put("en", "Innovation");
+			track.putObject("description").put("en", "Innovation outcomes");
+		}
 		String path = "test-" + UUID.randomUUID();
-		var event = directory.create(owner, path, definition);
+		var event = directory.create(owner, path, json.treeToValue(input, AwardDefinition.class));
 		directory.publish(owner, path, event.version());
 		for (var head : new UUID[]{hod, otherHod})
 			jdbc.update("INSERT INTO award_event_members(event_id,profile_id,is_hod) VALUES(?,?,true)", event.id(), head);
@@ -104,6 +114,25 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 		misplaced.set("choice", formats.get("summary"));
 		error(HttpStatus.BAD_REQUEST, () -> nominations.submit(author, slug,
 				new Submission("team", "customer", "Team project", answers().put("choice", "Choice A"), null, misplaced)));
+	}
+
+	@Test
+	void multipleNominationsOnTheSameAndDifferentTracksStillDeduplicateRetries() throws Exception {
+		var event = createEvent(true);
+		var first = new Submission("team", "customer", "First project", answers(), null, null, UUID.randomUUID());
+		var second = new Submission("team", "customer", "Second project", answers(), null, null, UUID.randomUUID());
+		var third = new Submission("team", "innovation", "Third project", answers(), null);
+		var added = nominations.submit(author, event, first);
+		assertThat(nominations.submit(author, event, first).id()).isEqualTo(added.id());
+		var secondId = nominations.submit(author, event, second).id();
+		var thirdId = nominations.submit(author, event, third).id();
+		assertThat(nominations.approvals(hod, event)).extracting(Nomination::id)
+				.containsExactlyInAnyOrder(added.id(), secondId, thirdId);
+		error(HttpStatus.CONFLICT, () -> nominations.submit(author, event,
+				new Submission("team", "innovation", "New content", answers(), null, null, first.submissionId())));
+		nominations.softDelete(owner, event, secondId);
+		assertThat(nominations.mine(author, event)).extracting(Nomination::id).containsExactlyInAnyOrder(added.id(), thirdId);
+		assertThat(nominations.detail(author, event, added.id()).history()).hasSize(1);
 	}
 
 	@Test

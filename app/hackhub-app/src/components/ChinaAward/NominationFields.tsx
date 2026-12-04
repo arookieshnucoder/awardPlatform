@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import type { AwardDefinition, AwardField, EntryKind, Locale } from '../../services/awardDirectoryService'
 import type { Answers, NominationFormats } from '../../services/configuredAwardWorkflow'
 import type { NominationAnswer } from '../../lib/nominationFormatting'
@@ -32,6 +32,7 @@ export function NominationFields({ definition, kind, locale, editor }: {
   const fields = definition.forms[kind] ?? []
   const projectName = nominationTitleField(fields)
   const teamAward = kind === 'team' && fields.some(field => field.useTrackDescription)
+  const formId = useId()
   const [previewTrack, setPreviewTrack] = useState(definition.tracks[0]?.id ?? '')
   const trackId = editor?.trackId ?? previewTrack
   const guidance = teamAward ? definition.tracks.find(track => track.id === trackId)?.description : undefined
@@ -52,17 +53,17 @@ export function NominationFields({ definition, kind, locale, editor }: {
     </label>}
     {fields.map(field => {
       const answer = editor?.answers[field.key]
+      const fieldId = `${formId}-${field.key}`
       const value = typeof answer === 'string' ? answer : ''
       const label = field.label + (field.required ? ' *' : '')
       const format = editor?.formats[field.key]
       const maxWords = field.maxWords && <small>{zh ? '最多 ' + field.maxWords + ' 词' : 'Up to ' + field.maxWords + ' words'}</small>
-      const fieldHelp = field.type === 'richText' ? undefined : field.help
+      const remaining = field.maxCharacters == null ? null : field.maxCharacters - value.length
+      const characterCount = remaining != null && <small id={`${fieldId}-characters`} className="workflow-character-count" data-over-limit={remaining < 0}>
+        {remaining < 0 ? (zh ? `超出 ${-remaining} 个字符` : `Over the character limit by ${-remaining}`)
+          : (zh ? `还可输入 ${remaining} 个字符` : `Remaining characters · ${remaining}`)}
+      </small>
       const trackPrompt = field.useTrackDescription ? guidance : undefined
-      const trackHelp = text(trackPrompt, locale) || trackPrompt?.zh
-      const hint = (fieldHelp || trackHelp) && <div className="workflow-field-guidance">
-        {fieldHelp && <p>{fieldHelp}</p>}
-        {trackHelp && <p>{trackHelp}</p>}
-      </div>
       if (field.type === 'richText') {
         const translated = field.helpZh ?? savedRbcnPromptTranslation(field.help)
         const prompts = { zh: translated || trackPrompt?.zh, en: field.help || trackPrompt?.en || '' }
@@ -75,7 +76,7 @@ export function NominationFields({ definition, kind, locale, editor }: {
             onChange={(text, format) => editor.changeRichAnswer(field.key, text, format)} />
             : <label className="field">{label}<textarea rows={trackPrompt ? 7 : 4} required={field.required} placeholder={placeholder} readOnly /></label>}
           {maxWords}
-          {value && hint}
+          {characterCount}
         </div>
       }
       if (field.type === 'members') {
@@ -102,17 +103,25 @@ export function NominationFields({ definition, kind, locale, editor }: {
           <button type="button" className="textlink" onClick={() => editor.changeAnswer(field.key, '')}>{zh ? '移除' : 'Remove'}</button>
         </>}
       </div>
-      return <label className={teamAward && field.key === 'recommendation' ? 'field workflow-recommendation-input' : 'field'} key={field.key}>{label}
-        {field.type === 'select' ? <select required={field.required} value={editor ? value : undefined}
+      const trackHelp = text(trackPrompt, locale) || trackPrompt?.zh
+      const hint = (field.help || trackHelp) && <div className="workflow-field-guidance">
+        {field.help && <p>{field.help}</p>}
+        {trackHelp && <p>{trackHelp}</p>}
+      </div>
+      return <div className={teamAward && field.key === 'recommendation' ? 'field workflow-recommendation-input' : 'field'} key={field.key}>
+        <label htmlFor={fieldId}>{label}</label>
+        {field.type === 'select' ? <select id={fieldId} required={field.required} value={editor ? value : undefined}
           onChange={e => editor?.changeAnswer(field.key, e.target.value)}>
           <option value="">{zh ? '请选择' : 'Select…'}</option>
           {field.options?.map((option, index) => <option key={index} value={option}>{option}</option>)}
         </select>
-          : <input required={field.required} readOnly={!editor} value={value} maxLength={projectName?.key === field.key ? 200 : undefined}
+          : <input id={fieldId} aria-describedby={remaining == null ? undefined : `${fieldId}-characters`}
+              required={field.required} readOnly={!editor} value={value} maxLength={projectName?.key === field.key ? 200 : undefined}
               onChange={e => editor?.changeAnswer(field.key, e.target.value)} />}
         {maxWords}
+        {characterCount}
         {hint}
-      </label>
+      </div>
     })}
   </>
 }
