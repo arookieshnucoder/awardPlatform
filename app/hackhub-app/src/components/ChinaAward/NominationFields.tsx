@@ -5,6 +5,7 @@ import type { NominationAnswer } from '../../lib/nominationFormatting'
 import { NominationAnswerEditor } from '../DigitalPioneer/NominationAnswer'
 import { PHOTO_ACCEPT } from '../../services/storageService'
 import { text } from './awardPresentation'
+import { nominationFieldLabel } from './registrationRules'
 import { nominationTitleField } from './workflowStage'
 import { savedRbcnPromptTranslation } from './rbcnRegistrationTemplate'
 
@@ -55,7 +56,8 @@ export function NominationFields({ definition, kind, locale, editor }: {
       const answer = editor?.answers[field.key]
       const fieldId = `${formId}-${field.key}`
       const value = typeof answer === 'string' ? answer : ''
-      const label = field.label + (field.required ? ' *' : '')
+      const fieldLabel = nominationFieldLabel(field, trackId, locale)
+      const label = fieldLabel + (field.required ? ' *' : '')
       const format = editor?.formats[field.key]
       const maxWords = field.maxWords && <small>{zh ? '最多 ' + field.maxWords + ' 词' : 'Up to ' + field.maxWords + ' words'}</small>
       const remaining = field.maxCharacters == null ? null : field.maxCharacters - value.length
@@ -67,11 +69,14 @@ export function NominationFields({ definition, kind, locale, editor }: {
       if (field.type === 'richText') {
         const translated = field.helpZh ?? savedRbcnPromptTranslation(field.help)
         const prompts = { zh: translated || trackPrompt?.zh, en: field.help || trackPrompt?.en || '' }
-        const writingHelp = teamAward ? text(prompts, locale) || prompts.zh
+        const defaultHelp = teamAward ? text(prompts, locale) || prompts.zh
           : [prompts[locale], prompts[zh ? 'en' : 'zh']].filter(Boolean).join('\n')
+        const guide = field.guidanceByTrack?.[trackId]
+        const writingHelp = (zh ? guide?.helpZh : guide?.help)?.trim() || defaultHelp
+          || (zh ? guide?.help : guide?.helpZh)?.trim()
         const placeholder = writingHelp || (zh ? '输入文本，点击上方按钮设置格式' : 'Enter text and use the toolbar to format it')
         return <div key={field.key} className="field workflow-rich-field">
-          {editor ? <NominationAnswerEditor label={field.label} value={value} format={Array.isArray(format) ? format : undefined}
+          {editor ? <NominationAnswerEditor label={fieldLabel} value={value} format={Array.isArray(format) ? format : undefined}
             required={field.required} disabled={editor.disabled} placeholder={placeholder}
             onChange={(text, format) => editor.changeRichAnswer(field.key, text, format)} />
             : <label className="field">{label}<textarea rows={trackPrompt ? 7 : 4} required={field.required} placeholder={placeholder} readOnly /></label>}

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Checkbox, NativeSelect, Textarea, TextInput, UnstyledButton } from '@mantine/core'
-import type { AwardDefinition, AwardField, Locale, NominationType } from '../../services/awardDirectoryService'
+import type { AwardDefinition, AwardField, Locale, NominationType, TrackFieldGuidance } from '../../services/awardDirectoryService'
+import { text } from './awardPresentation'
 import { savedRbcnPromptTranslation } from './rbcnRegistrationTemplate'
 import { nominationCharacterCeiling } from './registrationRules'
 
@@ -38,17 +39,24 @@ function replaceAt<T>(rows: T[], index: number, value: T) {
   return rows.map((row, i) => i === index ? value : row)
 }
 
-function NominationFieldRow({ field, locale, onChange, remove }: {
-  field: AwardField; locale: Locale; onChange: (field: AwardField) => void; remove: () => void
+function NominationFieldRow({ field, locale, tracks, onChange, remove }: {
+  field: AwardField; locale: Locale; tracks: Tracks; onChange: (field: AwardField) => void; remove: () => void
 }) {
   const zh = locale === 'zh'
   const [open, setOpen] = useState(!field.label)
+  const [selectedTrack, setSelectedTrack] = useState('')
+  const track = tracks.find(row => row.id === selectedTrack) ?? tracks[0]
+  const guide = track && field.guidanceByTrack?.[track.id]
   const takesText = field.type === 'text' || field.type === 'richText'
   const options = field.options?.length ? field.options : ['']
   const changeType = (kind: AwardField['type']) => {
     const textType = kind === 'text' || kind === 'richText'
     onChange({ ...field, type: kind, options: kind === 'select' ? [''] : undefined,
-      maxWords: textType ? field.maxWords : undefined, maxCharacters: textType ? field.maxCharacters : undefined })
+      maxWords: textType ? field.maxWords : undefined, maxCharacters: textType ? field.maxCharacters : undefined,
+      guidanceByTrack: kind === 'richText' ? field.guidanceByTrack : undefined })
+  }
+  const changeGuidance = (key: keyof TrackFieldGuidance, value: string) => {
+    if (track) onChange({ ...field, guidanceByTrack: { ...field.guidanceByTrack, [track.id]: { ...guide, [key]: value } } })
   }
   return <details className="award-rule-row" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
     <summary className="award-rule-toggle">
@@ -76,6 +84,24 @@ function NominationFieldRow({ field, locale, onChange, remove }: {
         onChange={e => onChange({ ...field, help: e.currentTarget.value,
           helpZh: field.helpZh ?? savedRbcnPromptTranslation(field.help) })} />
     </div>}
+    {field.type === 'richText' && track && <details className="award-rule-row">
+      <summary className="award-rule-toggle">{zh ? '按赛道设置说明（可选）' : 'Track-specific guidance (optional)'}</summary>
+      <p>{zh ? '为所选赛道设置字段名的括号说明和输入框提示。留空时沿用默认内容。'
+        : 'Set the text in parentheses and the input prompt for the selected track. Leave a field blank to use the default.'}</p>
+      <NativeSelect className="field" label={zh ? '配置赛道' : 'Track to configure'} value={track.id}
+        data={tracks.map((row, i) => ({ value: row.id, label: text(row.name, locale) || (zh ? '赛道 ' : 'Track ') + (i + 1) }))}
+        onChange={e => setSelectedTrack(e.currentTarget.value)} />
+      <div className="form-grid">
+        <TextInput className="field" label={zh ? '括号说明（英文）' : 'Parenthetical label (English)'} maxLength={150}
+          value={guide?.labelSuffix ?? ''} onChange={e => changeGuidance('labelSuffix', e.currentTarget.value)} />
+        <TextInput className="field" label={zh ? '括号说明（中文）' : 'Parenthetical label (Chinese)'} maxLength={150}
+          value={guide?.labelSuffixZh ?? ''} onChange={e => changeGuidance('labelSuffixZh', e.currentTarget.value)} />
+        <Textarea className="field" label={zh ? '赛道输入框提示（英文）' : 'Track input prompt (English)'} rows={3} maxLength={1000}
+          value={guide?.help ?? ''} onChange={e => changeGuidance('help', e.currentTarget.value)} />
+        <Textarea className="field" label={zh ? '赛道输入框提示（中文）' : 'Track input prompt (Chinese)'} rows={3} maxLength={1000}
+          value={guide?.helpZh ?? ''} onChange={e => changeGuidance('helpZh', e.currentTarget.value)} />
+      </div>
+    </details>}
     {field.type === 'select' && <fieldset>
       <legend>{zh ? '选项' : 'Choices'}</legend>
       {options.map((value, i) => <div key={i} className="award-rule-actions">
@@ -129,7 +155,7 @@ export function AwardRuleFields({ locale, type, tracks, onTracksChange, forms, o
       const update = (next: AwardField[]) => onFormsChange({ ...forms, [name]: next })
       return <fieldset className="award-rule-list" key={name}>
         <legend>{name === 'team' ? (zh ? '团队提名表单' : 'Team nomination form') : (zh ? '个人提名表单' : 'Individual nomination form')}</legend>
-        {rows.map((field, i) => <NominationFieldRow key={field.key} field={field} locale={locale}
+        {rows.map((field, i) => <NominationFieldRow key={field.key} field={field} locale={locale} tracks={tracks}
           onChange={(next) => update(replaceAt(rows, i, next))} remove={() => update(rows.filter((_, index) => index !== i))} />)}
         <UnstyledButton type="button" className="quiet" disabled={rows.length >= 40}
           onClick={() => update([...rows, { key: newKey('field'), label: '', type: 'text', required: false }])}>{zh ? '添加字段' : 'Add field'}</UnstyledButton>

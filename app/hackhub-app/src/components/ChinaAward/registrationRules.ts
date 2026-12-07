@@ -1,4 +1,4 @@
-import type { AwardDefinition, AwardField, EntryKind, Locale, NominationType, ScoreCriterion } from '../../services/awardDirectoryService'
+import type { AwardDefinition, AwardField, EntryKind, Locale, NominationType, ScoreCriterion, TrackFieldGuidance } from '../../services/awardDirectoryService'
 
 export type RegistrationRules = Pick<AwardDefinition, 'nominationType' | 'allowMultipleNominations' | 'poolMode' | 'tracks' | 'forms' | 'voting' | 'scoringEnabled' | 'criteria' | 'votingByType'>
 export class RegistrationIssue extends Error {
@@ -11,6 +11,30 @@ export const kindLabel = (type: EntryKind, locale: Locale) =>
 
 export function nominationCharacterCeiling(field: AwardField) {
   return field.type === 'text' && (field.key === 'project_name' || field.key === 'team_name') ? 170 : 27_200
+}
+
+export function nominationFieldLabel(field: AwardField, trackId: string, locale: Locale) {
+  const guidance = field.type === 'richText' ? field.guidanceByTrack?.[trackId] : undefined
+  const suffix = (locale === 'zh' ? guidance?.labelSuffixZh || guidance?.labelSuffix : guidance?.labelSuffix || guidance?.labelSuffixZh)?.trim()
+  if (!suffix) return field.label
+  const label = field.label.replace(/\s*(?:\([^()]*\)|（[^（）]*）)\s*$/u, '').trimEnd()
+  return locale === 'zh' ? `${label}（${suffix}）` : `${label} (${suffix})`
+}
+
+function prepareTrackGuidance(field: AwardField, tracks: RegistrationRules['tracks']) {
+  if (field.type !== 'richText' || !field.guidanceByTrack) return undefined
+  const entries = tracks.flatMap(({ id }) => {
+    const guide = field.guidanceByTrack?.[id]
+    if (!guide) return []
+    const cleaned: TrackFieldGuidance = {
+      labelSuffix: guide.labelSuffix?.trim() || undefined,
+      labelSuffixZh: guide.labelSuffixZh?.trim() || undefined,
+      help: guide.help?.trim() || undefined,
+      helpZh: guide.helpZh?.trim() || undefined,
+    }
+    return Object.values(cleaned).some(Boolean) ? [[id, cleaned] as const] : []
+  })
+  return entries.length ? Object.fromEntries(entries) : undefined
 }
 
 export interface LegacyRubricGroup {
@@ -89,7 +113,7 @@ export function prepareRules(input: RegistrationRules, locale: Locale, previousT
       }
     }
     if (fields.length) forms[kind] = fields.map(field => ({ ...field, label: field.label.trim(), options: field.options?.map(option => option.trim()),
-      help: field.help?.trim() || undefined, helpZh: field.helpZh?.trim() }))
+      help: field.help?.trim() || undefined, helpZh: field.helpZh?.trim(), guidanceByTrack: prepareTrackGuidance(field, tracks) }))
     const quota = input.votingByType?.[kind]
     if (quota) votingByType[kind] = quota
   }

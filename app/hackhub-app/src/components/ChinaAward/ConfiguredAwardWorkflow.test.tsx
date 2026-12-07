@@ -215,16 +215,23 @@ it('localizes guidance in the live RBCN form without changing the selected track
   const view = render(form(client, 'en'), { wrapper: WorkflowTestProvider })
   fireEvent.change(await screen.findByLabelText('Award Category'), { target: { value: 'delivery' } })
   const answer = screen.getByRole('textbox', { name: /Values in Action/ })
+  expect(answer).toHaveAccessibleName(/Values in Action \(Deliver Mission \/ Commitment\)/)
   expect(answer).toHaveAttribute('data-placeholder', guidance.en)
   answer.innerHTML = '<strong>Delivered</strong> on schedule'
   fireEvent.input(answer)
   const field = within(answer.closest('.workflow-rich-field') as HTMLElement)
   expect(answer).toHaveAttribute('data-empty', 'false')
   expect(field.queryByText(/Actual actions demonstrating entrepreneurial spirit/)).not.toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('Award Category'), { target: { value: 'customer' } })
+  expect(answer).toHaveAccessibleName(/Values in Action \(Customer Values & Win-win\)/)
+  expect(answer).toHaveAttribute('data-placeholder', definition.tracks[0].description?.en)
+  expect(answer.querySelector('strong')).toHaveTextContent('Delivered')
+  fireEvent.change(screen.getByLabelText('Award Category'), { target: { value: 'delivery' } })
   click('Save draft')
 
   view.rerender(form(client, 'zh'))
   expect(screen.getByLabelText('提名赛道')).toHaveValue('delivery')
+  expect(answer).toHaveAccessibleName(/Values in Action（使命必达）/)
   expect(answer).toHaveAttribute('data-placeholder', guidance.zh)
   expect(answer.querySelector('strong')).toHaveTextContent('Delivered')
   expect(field.queryByText(/面对困难和高难度挑战/)).not.toBeInTheDocument()
@@ -573,15 +580,24 @@ it('switches vote quotas and records when two events share a track and candidate
   api.candidates.mockImplementation(async slug => [{ ...candidate, voted: votes.has(slug) }])
   api.vote.mockImplementation(async slug => { votes.add(slug) })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
-  const page = (current: AwardEvent) => <QueryClientProvider client={client}><MemoryRouter>
-    <ConfiguredAwardWorkflow section="browse" event={current} userId="user-1" locale="en" />
+  const page = (current: AwardEvent, locale: Locale = 'en') => <QueryClientProvider client={client}><MemoryRouter>
+    <ConfiguredAwardWorkflow section="browse" event={current} userId="user-1" locale={locale} />
   </MemoryRouter></QueryClientProvider>
 
   const view = render(page(event), { wrapper: WorkflowTestProvider })
   expect(await screen.findByText('Votes used in this pool: 1 / 3')).toBeVisible()
+  expect(screen.getByText('Up to 3 votes per track.', { selector: 'strong' })).toBeVisible()
+  expect(screen.getByText('Withdrawal allowed.', { selector: 'strong' })).toBeVisible()
   expect(screen.getByRole('button', { name: 'Withdraw vote' })).toBeEnabled()
   view.rerender(page(second))
   expect(await screen.findByText('Votes used in this pool: 0 / 1')).toBeVisible()
+  expect(screen.getByText('Up to 1 vote per track.', { selector: 'strong' })).toBeVisible()
+  expect(screen.getByText('Withdrawal disabled.', { selector: 'strong' })).toBeVisible()
+  expect(screen.queryByText('Withdrawal allowed.')).not.toBeInTheDocument()
+  view.rerender(page(second, 'zh'))
+  expect(screen.getByText('每条赛道最多 1 票。', { selector: 'strong' })).toBeVisible()
+  expect(screen.getByText('不可撤票。', { selector: 'strong' })).toBeVisible()
+  view.rerender(page(second))
   click('My votes (0)')
   expect(screen.getByText('No submitted votes yet.')).toBeVisible()
   click('Close my votes')

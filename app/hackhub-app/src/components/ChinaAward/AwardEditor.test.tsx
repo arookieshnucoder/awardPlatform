@@ -111,6 +111,18 @@ it('creates an RBCN team-only draft with four bilingual tracks and the preset pi
     expect(screen.getByLabelText('Event name')).toHaveValue('2026 RBCN Excellent Team Award')
     expect(screen.getByLabelText('Nomination type')).toHaveValue('team')
     expect(screen.getByRole('img', { name: 'Event card cover preview' })).toBeVisible()
+    fireEvent.click(screen.getByText('Nomination forms', { selector: 'summary' }))
+    const valuesSummary = screen.getByText(/Values in Action.*Long text/, { selector: 'summary' })
+    fireEvent.click(valuesSummary)
+    const values = within(valuesSummary.closest('details')!)
+    fireEvent.click(values.getByText('Track-specific guidance (optional)', { selector: 'summary' }))
+    expect(values.getByLabelText('Parenthetical label (English)')).toHaveValue('Customer Values & Win-win')
+    setValue(values.getByLabelText('Parenthetical label (English)'), '  Customer outcomes  ')
+    setValue(values.getByLabelText('Track input prompt (English)'), '  Describe customer outcomes.  ')
+    setValue(values.getByLabelText('Track to configure'), 'delivery')
+    expect(values.getByLabelText('Parenthetical label (English)')).toHaveValue('Deliver Mission / Commitment')
+    setValue(values.getByLabelText('Parenthetical label (Chinese)'), '交付承诺')
+    setValue(values.getByLabelText('Track input prompt (Chinese)'), '举例说明如何兑现交付承诺。')
     submit()
     expect(await screen.findByLabelText('Preview path', undefined, { timeout: 5000 })).toBeVisible()
     const [, definition, roster] = vi.mocked(awardDirectory.create).mock.calls[0]
@@ -120,7 +132,10 @@ it('creates an RBCN team-only draft with four bilingual tracks and the preset pi
     expect(definition.forms.team).toEqual(expect.arrayContaining([
       expect.objectContaining({ key: 'background', maxWords: 300, help: expect.stringContaining('Please briefly describe'),
         helpZh: expect.stringContaining('请简要描述项目背景') }),
-      expect.objectContaining({ key: 'values', maxWords: 500, useTrackDescription: true }),
+      expect.objectContaining({ key: 'values', maxWords: 500, useTrackDescription: true, guidanceByTrack: expect.objectContaining({
+        customer: expect.objectContaining({ labelSuffix: 'Customer outcomes', help: 'Describe customer outcomes.' }),
+        delivery: expect.objectContaining({ labelSuffixZh: '交付承诺', helpZh: '举例说明如何兑现交付承诺。' }),
+      }) }),
       expect.objectContaining({ key: 'attachment', maxFileMiB: 20, allowArchives: false }),
     ]))
     expect(definition.prizes).toBeUndefined()
@@ -238,7 +253,8 @@ it('lists incomplete fields, opens a collapsed section from the alert and saves 
   openEditor()
   fillIdentity()
   const form = screen.getByLabelText('Event settings').closest('form')!
-  const track = screen.getByDisplayValue('Customer Values')
+  const tracks = within(form.querySelector('details[data-registration-section="tracks"]')!)
+  const track = tracks.getByDisplayValue('Customer Values')
   const fieldLabel = form.querySelector<HTMLInputElement>('details.award-rule-row input[required]')!
   setValue(track, '')
   setValue(fieldLabel, '')
@@ -409,7 +425,8 @@ it('registers a blank event with just its own track and preserves a manually sel
   setValue(screen.getByLabelText('Chinese track description'), '  表彰改善区域生产流程的项目。  ')
   await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   setValue(template, screen.getByRole<HTMLOptionElement>('option', { name: 'BD Digital Pioneer Award' }).value)
-  expect(screen.getByDisplayValue('Customer Values')).toBeInTheDocument()
+  const tracks = within(screen.getByText(/^Award tracks /, { selector: 'summary' }).closest('details')!)
+  expect(tracks.getByDisplayValue('Customer Values')).toBeInTheDocument()
   expect(screen.queryByDisplayValue('East China')).not.toBeInTheDocument()
   setValue(template, blankOption.value)
   expect(screen.getByDisplayValue('East China')).toBeInTheDocument()

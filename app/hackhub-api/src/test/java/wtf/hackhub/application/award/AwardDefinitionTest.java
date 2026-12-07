@@ -55,6 +55,24 @@ class AwardDefinitionTest {
 	}
 
 	@Test
+	void trackGuidanceRoundTripsOnlyForLongTextAndRegisteredTracks() throws Exception {
+		var draft = read("""
+				{"forms":{"team":[{"key":"values","label":"Values in Action","type":"richText","required":true,
+				 "guidanceByTrack":{"customer":{"labelSuffix":"Customer outcomes","labelSuffixZh":"客户成果",
+				 "help":"Describe the outcome.","helpZh":"请描述成果。"}}}]}}
+				""");
+		assertThat(VALIDATION.getValidator().validate(draft)).isEmpty();
+		assertDoesNotThrow(draft::validate);
+		assertThat(JSON.readValue(JSON.writeValueAsBytes(draft), AwardDefinition.class)).isEqualTo(draft);
+
+		var json = JSON.writeValueAsString(draft);
+		var wrongType = JSON.readValue(json.replace("\"richText\"", "\"text\""), AwardDefinition.class);
+		var wrongTrack = JSON.readValue(json.replace("\"customer\":", "\"missing\":"), AwardDefinition.class);
+		assertThrows(ResponseStatusException.class, wrongType::validate);
+		assertThrows(ResponseStatusException.class, wrongTrack::validate);
+	}
+
+	@Test
 	void readsHistoricalTrackRubricsButRequiresOneSharedRubricForNewWrites() throws Exception {
 		var draft = read("""
 				{"votingByType":{"team":{"scope":"track","limit":5,"allowWithdrawal":true},

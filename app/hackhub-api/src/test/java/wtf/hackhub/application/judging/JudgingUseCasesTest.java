@@ -7,6 +7,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.util.ReflectionTestUtils;
 import wtf.hackhub.domain.Hackathon;
 import wtf.hackhub.domain.HackathonJudge;
@@ -368,6 +369,32 @@ class JudgingUseCasesTest {
 		when(ideaRepository.findById(ideaId)).thenReturn(Optional.of(idea));
 		when(scoreRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 		assertThat(submitScore.execute(campaign, ideaId, judge, null, 8, "").getJudgeId()).isEqualTo(judge);
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void bd_committee_cannot_submit_scores_for_its_own_nomination(boolean team) {
+		UUID award = UUID.randomUUID(), judge = UUID.randomUUID();
+		UUID ownId = UUID.randomUUID(), otherId = UUID.randomUUID();
+		var own = new Idea("Own case", "Evidence", award, team ? UUID.randomUUID() : null, judge, "Customer Values");
+		var other = pendingNomination(award, true);
+		own.update("Own case", "Evidence", "Customer Values", List.of(), Idea.Status.SUBMITTED, null, null, null);
+		own.submitForApproval("owner-hod@example.test", "Owner HoD");
+		own.decideApproval("approved", "", "Owner HoD");
+		other.decideApproval("approved", "", "Owner HoD");
+		ReflectionTestUtils.setField(own, "id", ownId);
+		ReflectionTestUtils.setField(other, "id", otherId);
+		when(hackathonRepository.findDigitalPioneerCampaignId()).thenReturn(Optional.of(award));
+		when(judgeRepository.existsByHackathonIdAndUserId(award, judge)).thenReturn(true);
+		when(ideaRepository.findById(ownId)).thenReturn(Optional.of(own));
+		when(ideaRepository.findAllByHackathonId(award)).thenReturn(List.of(own, other));
+
+		assertThat(submitScore.eligibleNominations(award, judge)).containsExactly(otherId);
+		assertThatThrownBy(() -> submitScore.execute(award, ownId, judge, null, 8, ""))
+				.isInstanceOf(AccessDeniedException.class);
+		assertThatThrownBy(() -> submitScore.submitEvaluation(award, ownId, judge, List.of(), ""))
+				.isInstanceOf(AccessDeniedException.class);
+		verifyNoInteractions(scoreRepository);
 	}
 
 	@ParameterizedTest

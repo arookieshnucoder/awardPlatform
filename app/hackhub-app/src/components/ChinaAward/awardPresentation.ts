@@ -30,13 +30,13 @@ export function theme(event: AwardEvent) {
 
 export type Milestone = { at: number; label: Localized }
 
-export function unscheduledStages(event: AwardEvent): Localized[] {
+export function unscheduledStages(event: AwardEvent, visibleStages: readonly Stage[]): Localized[] {
   if (event.entryType === 'legacy') return []
-  return stageIds.filter(stage => (stage !== 'scoring' || event.definition.scoringEnabled !== false)
+  return visibleStages.filter(stage => (stage !== 'scoring' || event.definition.scoringEnabled !== false)
     && !event.definition.windows[stage]).map(stage => stages[stage])
 }
 
-export function milestones(event: AwardEvent): Milestone[] {
+export function milestones(event: AwardEvent, visibleStages: readonly Stage[] = stageIds): Milestone[] {
   if (event.entryType === 'legacy') {
     return [
       { at: nominationClosesAt, label: { en: 'New nomination entry closes', zh: '新提名入口关闭' } },
@@ -45,7 +45,7 @@ export function milestones(event: AwardEvent): Milestone[] {
       { at: votingEndsAt, label: { en: 'Public voting closes', zh: '大众投票结束' } },
     ]
   }
-  return stageIds.flatMap((stage) => {
+  return visibleStages.flatMap((stage) => {
     if (stage === 'scoring' && event.definition.scoringEnabled === false) return []
     const window = event.definition.windows[stage]
     return window ? [

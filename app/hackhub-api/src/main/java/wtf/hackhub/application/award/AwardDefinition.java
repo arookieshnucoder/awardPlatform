@@ -55,13 +55,18 @@ public record AwardDefinition(
 	public record Window(@NotNull OffsetDateTime opensAt, @NotNull OffsetDateTime closesAt) {
 	}
 
+	public record TrackFieldGuidance(@Size(max = 150) String labelSuffix, @Size(max = 150) String labelSuffixZh,
+			@Size(max = 1000) String help, @Size(max = 1000) String helpZh) {
+	}
+
 	public record Field(@NotNull @Pattern(regexp = "[a-z][a-z0-9_]{0,63}") String key,
 			@NotBlank @Size(max = 150) String label,
 			@NotNull @Pattern(regexp = "text|richText|members|select|image|attachment") String type, boolean required,
 			@Min(1) @Max(5000) Integer maxWords, @Size(max = 30) List<@NotBlank @Size(max = 120) String> options,
 			@Size(max = 1000) String help, @Min(1) @Max(20) Integer maxFileMiB, Boolean allowArchives,
 			Boolean useTrackDescription, @Size(max = 1000) String helpZh,
-			@JsonInclude(JsonInclude.Include.NON_NULL) @Min(1) Integer maxCharacters) {
+			@JsonInclude(JsonInclude.Include.NON_NULL) @Min(1) Integer maxCharacters,
+			@JsonInclude(JsonInclude.Include.NON_EMPTY) @Size(max = 24) Map<String, @NotNull @Valid TrackFieldGuidance> guidanceByTrack) {
 		boolean isNominationTitle() {
 			return "text".equals(type) && ("project_name".equals(key) || "team_name".equals(key));
 		}
@@ -181,6 +186,11 @@ public record AwardDefinition(
 				if (field.maxCharacters() != null && (!("text".equals(field.type()) || "richText".equals(field.type()))
 						|| field.maxCharacters() < 1 || field.maxCharacters() > field.characterLimitCeiling())) {
 					throw badRequest("Set a valid text character limit for " + field.label() + " (up to " + field.characterLimitCeiling() + ").");
+				}
+				var guidance = field.guidanceByTrack();
+				if (guidance != null && !guidance.isEmpty()
+						&& (!"richText".equals(field.type()) || !trackIds.containsAll(guidance.keySet()))) {
+					throw badRequest("Track-specific guidance requires a long-text field and registered tracks.");
 				}
 			}
 		}

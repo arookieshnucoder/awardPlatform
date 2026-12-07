@@ -27,12 +27,13 @@ export async function loadAllNominations(hackathonId: string) {
   return getAllPages((page) => IdeaService.getIdeas(hackathonId, page, 100))
 }
 
-export function rankCommitteeScores(scores: ScoreSummary[], useVoteFallback = false) {
+export function rankCommitteeScores(scores: ScoreSummary[], includeVotes = false) {
   const sorted = scores.map((score) => ({ ...score, panelScore: score.judgeCount === 0 ? null : score.panelScore }))
-  const rankByVotes = useVoteFallback && sorted.every((score) => score.panelScore === null)
-  const rankValue = (score: ScoreSummary) => rankByVotes ? score.voteCount : score.panelScore
+  // Compare integer hundredths, matching the API's two-decimal committee score.
+  const rankValue = (score: ScoreSummary) => includeVotes
+    ? score.voteCount * 100 + Math.round((score.panelScore ?? 0) * 100)
+    : score.panelScore
   sorted.sort((a, b) => (rankValue(b) ?? -1) - (rankValue(a) ?? -1)
-    || (useVoteFallback && a.panelScore === null && b.panelScore === null ? b.voteCount - a.voteCount : 0)
     || a.ideaTitle.localeCompare(b.ideaTitle))
   let rank = 0
   return sorted.map((score, index) => {

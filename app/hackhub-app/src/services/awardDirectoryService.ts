@@ -10,6 +10,7 @@ export type AssetPurpose = 'cover' | 'background' | 'prize'
 export type EntryKind = Exclude<NominationType, 'both'>
 export type VoteQuota = { scope: 'track' | 'event'; limit: number; allowWithdrawal: boolean }
 export type ScoreCriterion = { label: string; weight: number; labelZh?: string | null; description?: Localized | null }
+export type TrackFieldGuidance = { labelSuffix?: string; labelSuffixZh?: string; help?: string; helpZh?: string }
 export type AwardField = {
   key: string
   label: string
@@ -23,6 +24,7 @@ export type AwardField = {
   maxFileMiB?: number
   allowArchives?: boolean
   useTrackDescription?: boolean
+  guidanceByTrack?: Record<string, TrackFieldGuidance>
 }
 
 export type AwardDefinition = {

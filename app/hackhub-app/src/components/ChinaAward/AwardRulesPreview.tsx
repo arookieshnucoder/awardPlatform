@@ -27,7 +27,6 @@ export function AwardRulesPreview({ definition: d, locale }: { definition: Award
     {(d.voting || kinds.some(kind => d.votingByType?.[kind])) && <section className="chapter registration-preview">
       <h2>{zh ? '投票规则' : 'Voting rules'}</h2>
       {d.voting && <p>{zh ? '每组最多 ' + d.voting.votesPerPool + ' 票' : 'Up to ' + d.voting.votesPerPool + ' votes per pool'}
-        {d.voting.sameDepartmentLimit != null && (zh ? ' · 同部门最多 ' + d.voting.sameDepartmentLimit + ' 票' : ' · Same-department limit ' + d.voting.sameDepartmentLimit)}
         {' · ' + withdrawal(d.voting.allowWithdrawal)}</p>}
       {kinds.map(kind => {
         const quota = d.votingByType?.[kind]

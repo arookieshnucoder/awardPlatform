@@ -50,8 +50,11 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
   const window = useStageWindow(event, scoring ? 'scoring' : 'voting')
   const quota = event.definition.votingByType?.[kind]
   const shared = event.definition.voting
-  const canWithdraw = (candidate: Candidate) =>
-    event.definition.votingByType?.[candidate.nominationType]?.allowWithdrawal ?? shared?.allowWithdrawal ?? false
+  const voteLimit = quota?.limit ?? shared?.votesPerPool
+  const votingScope = quota?.scope === 'track' ? (zh ? '每条赛道' : 'per track')
+    : quota ? (zh ? '本类型所有赛道合计' : 'across all tracks of this type') : (zh ? '每组' : 'per pool')
+  const canWithdraw = (nominationType: EntryKind) =>
+    event.definition.votingByType?.[nominationType]?.allowWithdrawal ?? shared?.allowWithdrawal ?? false
   const poolKey = (candidate: Candidate) => {
     const byType = event.definition.votingByType?.[candidate.nominationType]
     if (byType?.scope === 'event') return candidate.nominationType
@@ -121,10 +124,13 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
       </div>
     </div>
     {!window.open && !results && <p role="status">{window.reason}</p>}
-    {browse && (quota ? <p>{zh ? (quota.scope === 'track' ? '每条赛道' : '本类型所有赛道合计') + '最多 ' + quota.limit + ' 票。'
-      : 'Up to ' + quota.limit + (quota.scope === 'track' ? ' votes per track.' : ' votes across all tracks of this type.')}</p>
-      : shared && <p>{zh ? '每组最多 ' + shared.votesPerPool + ' 票。' : 'Up to ' + shared.votesPerPool + ' votes per pool.'}
-        {shared.sameDepartmentLimit != null && (zh ? ' 同部门最多 ' + shared.sameDepartmentLimit + ' 票。' : ' Same-department limit: ' + shared.sameDepartmentLimit + '.')}</p>)}
+    {browse && voteLimit != null && <p className="workflow-voting-rules">
+      <strong>{zh ? votingScope + '最多 ' + voteLimit + ' 票。'
+        : 'Up to ' + voteLimit + (voteLimit === 1 ? ' vote ' : ' votes ') + votingScope + '.'}
+        {!quota && shared?.sameDepartmentLimit != null && (zh ? ' 同部门最多 ' + shared.sameDepartmentLimit + ' 票。' : ' Same-department limit: ' + shared.sameDepartmentLimit + '.')}</strong>
+      {' '}
+      <strong>{canWithdraw(kind) ? (zh ? '可撤票。' : 'Withdrawal allowed.') : (zh ? '不可撤票。' : 'Withdrawal disabled.')}</strong>
+    </p>}
     {!cartOpened && <Failure error={vote.error} locale={locale} />}
     {query.isPending && <p role="status">…</p>}{notice && <p role="status">{notice}</p>}
     {rubricMissing && <p role="status">{zh ? '本活动尚未配置评分标准。已通过的提名可查看，配置评分标准后可提交评分。'
@@ -133,14 +139,14 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
       ? (zh ? '暂无已通过审批的提名。' : 'No approved nominations yet.')
       : (zh ? '当前筛选条件下暂无记录。' : 'No entries match these filters.')}</p>}
     {browse && <div className="candidate-grid">{candidates.data?.filter(row => shown.has(row.id)).map(candidate => {
-      const limit = quota?.limit ?? shared?.votesPerPool
+      const limit = voteLimit
       const used = usage.get(poolKey(candidate)) ?? 0
-      const allowed = access.canVote && limit != null && (candidate.voted ? canWithdraw(candidate) : used < limit)
+      const allowed = access.canVote && limit != null && (candidate.voted ? canWithdraw(candidate.nominationType) : used < limit)
       return <AwardCandidateCard key={candidate.id} {...props} candidate={candidate} onView={setViewedCandidate}>
         {access.canVote && limit != null && <p>{zh ? '该票池已用 ' : 'Votes used in this pool: '}{used} / {limit}</p>}
         {access.canVote && <button type="button" className="secondary" aria-pressed={candidate.voted} disabled={!allowed || vote.isPending}
           onClick={() => changeVote(candidate)}>{candidate.voted
-          ? (canWithdraw(candidate) ? (zh ? '撤票' : 'Withdraw vote') : (zh ? '已投票' : 'Voted'))
+          ? (canWithdraw(candidate.nominationType) ? (zh ? '撤票' : 'Withdraw vote') : (zh ? '已投票' : 'Voted'))
           : (zh ? '投票' : 'Vote')}</button>}
       </AwardCandidateCard>
     })}</div>}
@@ -156,7 +162,7 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
           <Button type="button" variant="subtle" size="xs" onClick={() => setViewedCandidate(candidate)}>
             {zh ? '查看详情' : 'View details'}
           </Button>
-          {canWithdraw(candidate) && <Button type="button" variant="light" color="red" size="xs" leftSection={<IconTrash size={15} />}
+          {canWithdraw(candidate.nominationType) && <Button type="button" variant="light" color="red" size="xs" leftSection={<IconTrash size={15} />}
             aria-label={zh ? `撤销对 ${candidate.title} 的投票` : `Withdraw vote for ${candidate.title}`}
             disabled={vote.isPending} onClick={() => changeVote(candidate)}>{zh ? '撤票' : 'Withdraw vote'}</Button>}
         </VoteCartItem>)}

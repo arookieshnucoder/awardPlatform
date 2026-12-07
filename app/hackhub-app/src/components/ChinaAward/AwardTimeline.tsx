@@ -3,9 +3,11 @@ import type { AwardEvent, Locale } from '../../services/awardDirectoryService'
 import { formatDate, milestones, text, unscheduledStages } from './awardPresentation'
 import './AwardTimeline.css'
 
+const overviewStages = ['nomination', 'approval', 'voting', 'scoring'] as const
+
 export function AwardTimeline({ event, locale }: { event: AwardEvent; locale: Locale }) {
-  const stops = milestones(event)
-  const unscheduled = unscheduledStages(event)
+  const stops = milestones(event, overviewStages)
+  const unscheduled = unscheduledStages(event, overviewStages)
   const columns = Math.min(3, stops.length)
   const zone = event.definition.timezone
   const zh = locale === 'zh'

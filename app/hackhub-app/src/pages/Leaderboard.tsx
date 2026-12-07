@@ -122,7 +122,7 @@ export function Leaderboard({ hackathonId: propHackathonId }: LeaderboardProps =
     <Group justify="space-between" align="flex-end">
       <div><Group gap="xs" mb="md"><ActionIcon variant="subtle" aria-label="Back to award event" onClick={() => navigate(`/awards/${hackathonId}`)}><IconArrowLeft size={18} /></ActionIcon><Text className="dp-section-label" mb={0} c="white">Committee view · Live totals</Text></Group>
         <h1 className="dp-section-title">Committee Ranking</h1><Text className="dp-section-copy" mt="md" c="white">{isDigitalPioneer
-          ? 'Team nominations rank within each category. Individual nominations share one ranking across all categories. Each ranking uses associate votes until it has a completed evaluation, then ranks scored nominations by average weighted score.'
+          ? 'Team nominations rank within each category. Individual nominations share one ranking across all categories. Rank is based on associate votes plus the average weighted committee score. Unscored nominations contribute zero committee points.'
           : 'Rankings use the average weighted score from completed evaluations for each award category. Equal totals share a rank. Associate votes do not affect committee totals.'}</Text></div>
       <Button variant="light" color="grape" leftSection={<IconDownload size={17} />} disabled={!rows.length || Boolean(error)} onClick={() => downloadCsv(exportRows)}>Export CSV</Button>
     </Group>

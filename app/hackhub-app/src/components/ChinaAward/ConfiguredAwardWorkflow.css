@@ -48,6 +48,10 @@
 .china-award .approval-activity li[data-status="rejected"]::before { background: #b32636; }
 .china-award .approval-activity time { color: var(--muted); font-size: .875rem; margin-inline-start: .4rem; }
 .china-award .approval-activity p { margin: .3rem 0 0; white-space: pre-wrap; }
+.china-award .workflow-voting-rules strong {
+  font-family: var(--china-award-font-family);
+  font-weight: 700;
+}
 .china-award .candidate-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

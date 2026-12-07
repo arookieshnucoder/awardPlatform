@@ -264,7 +264,7 @@ it('shows a Chinese-only track description in the English preview', async () => 
   expect(await screen.findByText('表彰改善流程的团队。')).toBeInTheDocument()
   const timeline = within(screen.getByRole('region', { name: 'Timeline' }))
   expect(timeline.getByText('Event dates have not been set.')).toBeVisible()
-  expect(timeline.getByText('Not scheduled: Nomination, Resubmission, HoD approval, Voting, Scoring')).toBeVisible()
+  expect(timeline.getByText('Not scheduled: Nomination, HoD approval, Voting, Scoring')).toBeVisible()
   expect(timeline.queryByRole('listitem')).not.toBeInTheDocument()
 })
 
@@ -283,13 +283,13 @@ it('places every phase boundary on the timeline in chronological order using the
     'Nomination opens', 'Nomination closes', 'Voting opens', 'Voting closes',
   ])
   expect(timeline.getByText('Asia/Tokyo')).toBeVisible()
-  expect(timeline.getByText('Not scheduled: Resubmission, HoD approval, Scoring')).toBeVisible()
+  expect(timeline.getByText('Not scheduled: HoD approval, Scoring')).toBeVisible()
   expect(stops[1].querySelector('time')).toHaveAttribute('datetime', '2027-01-01T15:30:00.000Z')
   expect(stops[1].querySelector('time')).toHaveTextContent('2 Jan 2027, 00:30')
   expect(stops[2].querySelector('time')).toHaveTextContent('2 Jan 2027, 00:30')
 })
 
-it('shows ten separate endpoints when all five stages are scheduled, including simultaneous starts and ends', async () => {
+it('shows eight public endpoints even when resubmission shares the same schedule', async () => {
   const window = { opensAt: '2026-12-06T10:00:00+08:00', closesAt: '2026-12-07T18:00:00+08:00' }
   vi.mocked(awardDirectory.get).mockResolvedValue({ ...published, definition: {
     ...event.definition, windows: { scoring: window, voting: window, approval: window, resubmission: window, nomination: window },
@@ -297,7 +297,7 @@ it('shows ten separate endpoints when all five stages are scheduled, including s
   open('/award-events/e/quality#timeline')
   const timeline = within(await screen.findByRole('region', { name: 'Timeline' }))
   const stops = timeline.getAllByRole('listitem')
-  const stages = ['Nomination', 'Resubmission', 'HoD approval', 'Voting', 'Scoring']
+  const stages = ['Nomination', 'HoD approval', 'Voting', 'Scoring']
   expect(stops.map(stop => stop.querySelector('strong')?.textContent)).toEqual([
     ...stages.map(stage => stage + ' opens'), ...stages.map(stage => stage + ' closes'),
   ])

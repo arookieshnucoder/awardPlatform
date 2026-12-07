@@ -120,6 +120,7 @@ function otherCoreTeamMembers(value: string, ...nominatorNames: string[]): strin
 
 interface Project {
   id: string
+  createdBy?: string
   title: string
   description: string
   nominee_name: string
@@ -646,6 +647,17 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
     return () => { active = false }
   }, [editId, user, canStartNomination, resubmissionClosed])
   const [assignedJudgeHackathons, setAssignedJudgeHackathons] = useState<Set<string>>(new Set())
+  const projectAwardId = selectedProject?.hackathon_id
+  const canOpenScoring = Boolean(user && projectAwardId && (
+    user.role === 'admin' || user.role === 'manager' || assignedJudgeHackathons.has(projectAwardId)
+  ))
+  const checkOwnScoring = Boolean(canOpenScoring && selectedProject?.createdBy === user?.id
+    && hackathons.some((award) => award.id === projectAwardId && award.votingRules?.digitalPioneer))
+  const { data: eligibleScoringIds } = useQuery({
+    queryKey: ['eligible-scoring-nominations', projectAwardId, user?.id],
+    queryFn: () => JudgingService.getEligibleNominations(projectAwardId!),
+    enabled: modalOpened && checkOwnScoring,
+  })
   const [filters, setFilters] = useState<NominationFilterValues>({
     search: '',
     category: '',
@@ -721,6 +733,7 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
 
             return {
               id: idea.id,
+              createdBy: idea.createdBy,
               nomination_type: nominationType,
               documents: idea.projectAttachments?.filter((item) => item.type === 'document') ?? [],
               formattedAnswers: nomination?.formattedAnswers,
@@ -1819,8 +1832,7 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
                     Additional evidence
                   </Button>
                 )}
-                {(user?.role === 'admin' || user?.role === 'manager'
-                  || assignedJudgeHackathons.has(selectedProject.hackathon_id)) && (
+                {canOpenScoring && (!checkOwnScoring || eligibleScoringIds?.includes(selectedProject.id)) && (
                   <Button
                     leftSection={<IconGavel size={16} />}
                     variant="light"

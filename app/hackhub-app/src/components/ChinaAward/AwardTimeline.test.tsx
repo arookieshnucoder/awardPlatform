@@ -10,6 +10,7 @@ const event: AwardEvent = {
     title: { en: 'Quality award' }, organizer: 'Quality', nominationType: 'both', poolMode: 'combined',
     timezone: 'Asia/Shanghai', tracks: [], forms: {}, windows: {
       nomination: { opensAt: '2026-12-01T01:00:00Z', closesAt: '2026-12-02T01:00:00Z' },
+      resubmission: { opensAt: '2026-12-01T02:00:00Z', closesAt: '2026-12-02T02:00:00Z' },
       scoring: { opensAt: '2026-12-02T01:00:00Z', closesAt: '2026-12-03T01:00:00Z' },
     },
   },
@@ -60,10 +61,11 @@ it('draws each consecutive segment on entry and resets on exit or a change of ev
   expect(disconnect).toHaveBeenCalledTimes(2)
 })
 
-it('provides a complete static timeline when visibility observation is unavailable', () => {
+it('provides a static timeline without resubmission milestones when visibility observation is unavailable', () => {
   vi.stubGlobal('IntersectionObserver', undefined)
   render(<AwardTimeline event={event} locale="en" />)
   expect(screen.getByRole('list')).not.toHaveAttribute('data-draw')
   expect(screen.getAllByRole('listitem')).toHaveLength(4)
   expect(screen.getByRole('list').querySelectorAll('time')).toHaveLength(4)
+  expect(screen.queryByText(/Resubmission/)).not.toBeInTheDocument()
 })

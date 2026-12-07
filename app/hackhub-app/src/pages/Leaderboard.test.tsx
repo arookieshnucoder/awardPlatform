@@ -55,7 +55,7 @@ beforeEach(() => {
     { ideaId: 'value', ideaTitle: 'Value nominee', panelScore: 7.1, judgeCount: 1, voteCount: 20 },
     { ideaId: 'innovation', ideaTitle: 'Innovation nominee', panelScore: 9, judgeCount: 1, voteCount: 2 },
     { ideaId: 'collaboration', ideaTitle: 'Collaboration nominee', panelScore: 6, judgeCount: 1, voteCount: 4 },
-    { ideaId: 'tie', ideaTitle: 'Tied nominee', panelScore: 7.1, judgeCount: 1, voteCount: 0 },
+    { ideaId: 'tie', ideaTitle: 'Tied nominee', panelScore: 7.1, judgeCount: 1, voteCount: 20 },
     { ideaId: 'unscored', ideaTitle: 'Unscored nominee', panelScore: 0, judgeCount: 0, voteCount: 100 },
     { ideaId: 'team', ideaTitle: 'Team initiative', panelScore: 4.2, judgeCount: 1, voteCount: 17 },
   ])
@@ -78,23 +78,23 @@ function visibleRanks(region: HTMLElement) {
   })
 }
 
-it('combines BD Individual categories and ranks completed scores together', async () => {
+it('ranks BD Individual nominations across categories by votes plus committee score', async () => {
   show()
   const ranking = await screen.findByRole('region', { name: 'Individual overall ranking' })
   expect(screen.getByRole('button', { name: 'Team' })).toBeInTheDocument()
   expect(screen.queryByRole('columnheader', { name: 'Completed judges' })).not.toBeInTheDocument()
   expect(screen.getAllByRole('table')).toHaveLength(1)
   expect(visibleRanks(ranking)).toEqual([
-    ['#1', 'Innovation nominee'], ['#2', 'Tied nominee'], ['#2', 'Value nominee'],
-    ['#4', 'Collaboration nominee'], ['—', 'Unscored nominee'],
+    ['#1', 'Unscored nominee'], ['#2', 'Tied nominee'], ['#2', 'Value nominee'],
+    ['#4', 'Innovation nominee'], ['#5', 'Collaboration nominee'],
   ])
   const innovation = within(ranking).getByText('Innovation nominee').closest('tr')!
   expect(within(innovation).getByText('Innovation Breakthrough')).toBeInTheDocument()
 })
 
-it('updates the provisional Individual ranking with live votes and preserves ranks when filtering', async () => {
+it('updates the Individual ranking with live votes even after scoring and preserves ranks when filtering', async () => {
   mocks.getScoreSummary.mockResolvedValue([
-    { ideaId: 'value', ideaTitle: 'Value nominee', panelScore: null, judgeCount: 0, voteCount: 10 },
+    { ideaId: 'value', ideaTitle: 'Value nominee', panelScore: 8, judgeCount: 1, voteCount: 10 },
     { ideaId: 'innovation', ideaTitle: 'Innovation nominee', panelScore: 0, judgeCount: 0, voteCount: 20 },
     { ideaId: 'collaboration', ideaTitle: 'Collaboration nominee', panelScore: null, judgeCount: 0, voteCount: 40 },
   ])
@@ -108,7 +108,7 @@ it('updates the provisional Individual ranking with live votes and preserves ran
   expect(visibleRanks(ranking)).toEqual([['#3', 'Innovation nominee']])
 })
 
-it('keeps three independent Team rankings and switches only the scored category to scores', async () => {
+it('keeps three independent Team rankings and counts votes in scored categories', async () => {
   mocks.getScoreSummary.mockResolvedValue([
     { ideaId: 'team-customer-low', ideaTitle: 'Customer Team A', panelScore: null, judgeCount: 0, voteCount: 10 },
     { ideaId: 'team-customer-high', ideaTitle: 'Customer Team B', panelScore: null, judgeCount: 0, voteCount: 20 },
@@ -120,7 +120,7 @@ it('keeps three independent Team rankings and switches only the scored category 
   await userEvent.click(screen.getByRole('button', { name: 'Team' }))
   expect(visibleRanks(await screen.findByRole('region', { name: 'Customer Values' }))).toEqual([['#1', 'Customer Team B'], ['#2', 'Customer Team A']])
   expect(visibleRanks(screen.getByRole('region', { name: 'Innovation Breakthrough' }))).toEqual([['#1', 'Innovation Team']])
-  expect(visibleRanks(screen.getByRole('region', { name: 'Collaboration to Win' }))).toEqual([['#1', 'Team initiative'], ['—', 'Unscored Team']])
+  expect(visibleRanks(screen.getByRole('region', { name: 'Collaboration to Win' }))).toEqual([['#1', 'Unscored Team'], ['#2', 'Team initiative']])
 })
 
 it('preserves the separate score-only categories for other legacy awards', async () => {
@@ -176,7 +176,7 @@ it('refreshes the average, rank and open details when another judge submits', as
   expect(mocks.subscribe.mock.calls[0][0]).toBe('award-1')
   mocks.getScoreSummary.mockResolvedValue([
     { ideaId: 'value', ideaTitle: 'Value nominee', panelScore: 6.5, judgeCount: 2, voteCount: 20 },
-    { ideaId: 'tie', ideaTitle: 'Tied nominee', panelScore: 7.1, judgeCount: 1, voteCount: 0 },
+    { ideaId: 'tie', ideaTitle: 'Tied nominee', panelScore: 7.1, judgeCount: 1, voteCount: 20 },
   ])
   mocks.getAllScores.mockResolvedValue([
     { ideaId: 'value', judgeId: 'judge-1', criterionId: 'behavior', score: 6 },

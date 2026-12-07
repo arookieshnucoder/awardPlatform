@@ -45,8 +45,10 @@ it('shows RBCN writing guidance only in the selected language and updates it wit
   expect(background).toHaveValue('')
   expect(form.getByText('Up to 300 words')).toBeVisible()
   const values = form.getByRole('textbox', { name: /Values in Action/ })
+  expect(values).toHaveAccessibleName('Values in Action (Customer Values & Win-win) *')
   expect(values).toHaveAttribute('placeholder', customer.en)
   fireEvent.change(form.getByLabelText('Award Category'), { target: { value: 'delivery' } })
+  expect(values).toHaveAccessibleName('Values in Action (Deliver Mission / Commitment) *')
   expect(values).toHaveAttribute('placeholder', delivery.en)
   expect(form.getByLabelText('Supporting Attachment')).toHaveAttribute('accept', '.pdf,.md,.txt')
 
@@ -57,6 +59,12 @@ it('shows RBCN writing guidance only in the selected language and updates it wit
   expect(form.getByLabelText('提名赛道')).toHaveValue('delivery')
   expect(background).toHaveAttribute('placeholder', backgroundField.helpZh)
   expect(achievements).toHaveAttribute('placeholder', achievementsField.helpZh)
+  expect(values).toHaveAccessibleName('Values in Action（使命必达） *')
+  expect(values).toHaveAttribute('placeholder', delivery.zh)
+
+  const legacyForm = { ...savedDefinition, forms: { team: fields.map(field => ({ ...field, guidanceByTrack: undefined })) } }
+  view.rerender(<AwardRulesPreview definition={legacyForm} locale="zh" />)
+  expect(values).toHaveAccessibleName(/Concrete cases demonstrating the core culture/)
   expect(values).toHaveAttribute('placeholder', delivery.zh)
 })
 
@@ -121,7 +129,7 @@ it('renders an older draft without inventing rules, and still displays its exist
     criteria: [{ label: 'Project impact', weight: 100 }],
     forms: { team: [{ key: 'proof', label: 'Evidence source', type: 'select', options: ['Design', 'Process'], required: false }] },
   }} locale="en" />)
-  expect(screen.getByText(/Up to 4 votes per pool/)).toHaveTextContent('Same-department limit 0 · Withdrawal disabled')
+  expect(screen.getByText('Up to 4 votes per pool · Withdrawal disabled')).toBeVisible()
   expect(screen.getByText('100%')).toBeVisible()
   expect(screen.queryByRole('button', { name: /Individual/ })).not.toBeInTheDocument()
   const form = preview(/Team.*Preview form/)
