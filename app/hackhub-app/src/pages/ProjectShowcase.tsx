@@ -86,6 +86,7 @@ import './DigitalPioneer.css'
 
 const BD_VOTING_MESSAGE = 'Only folks from the BD department can vote.'
 const BD_NOMINATION_MESSAGE = 'Only associates from the BD China can submit'
+const BD_NOMINATION_DELETION_ENABLED = false
 
 function votingAward<T extends AwardSummary>(awards: T[], requestedId: string | null) {
   return awards.find(award => requestedId === null ? award.votingRules?.digitalPioneer : award.id === requestedId)
@@ -452,7 +453,8 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
   const revisionSource = loadedRevision?.id === editId ? loadedRevision : null
   const [editError, setEditError] = useState<string | null>(null)
   const [submittedNomination, setSubmittedNomination] = useState<Idea | null>(null)
-  const canDelete = managementMode && user?.role === 'admin'
+  const canManageNominees = managementMode && user?.role === 'admin'
+  const canDelete = canManageNominees && BD_NOMINATION_DELETION_ENABLED
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [pendingDeletion, setPendingDeletion] = useState<Project[] | 'all' | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -700,7 +702,7 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
         }
         const visible = awardsToLoad(loadedHackathons, votingPage, requestedAwardId)
         const hackathonData = await Promise.all(visible.map(async (hackathon) => {
-          const ideasPage = await getAllPages((page) => canDelete
+          const ideasPage = await getAllPages((page) => canManageNominees
             ? IdeaService.getManagedNominations(hackathon.id, page)
             : IdeaService.getIdeas(hackathon.id, page, 100, !managementMode))
           const usedTeamIds = new Set(ideasPage.filter((idea) => !idea.projectAttachments?.some((item) => item.type === 'nomination' && item.name != null)).map((idea) => idea.teamId).filter(Boolean))
@@ -776,7 +778,7 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
       } finally {
         if (sequence === loadSequence.current) setLoading(false)
       }
-  }, [user, nominationMode, managementMode, canDelete, requestedAwardId, votingPage])
+  }, [user, nominationMode, managementMode, canManageNominees, requestedAwardId, votingPage])
 
   useEffect(() => {
     setRecordToDelete(null)
@@ -1046,9 +1048,9 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
       const matchesCategory = !filters.category || project.category === filters.category
       const matchesDepartment = !filters.department || project.nominee_org_code.split('-')[0] === filters.department
       
-      return (canDelete || project.nomination_type === votingType) && matchesSearch && matchesCategory && matchesDepartment
+      return (canManageNominees || project.nomination_type === votingType) && matchesSearch && matchesCategory && matchesDepartment
     })
-  }, [projects, filters, canDelete, votingType])
+  }, [projects, filters, canManageNominees, votingType])
 
   const submittedProjects = projects.filter((project) => project.user_vote)
   const currentTypeVoteCount = submittedProjects.filter((project) => project.nomination_type === votingType).length
@@ -1067,7 +1069,7 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
     card.focus({ preventScroll: true })
     setLocateRequest(null)
   }, [locateRequest, filteredProjects, loading])
-  const typeProjects = canDelete ? projects : projects.filter((project) => project.nomination_type === votingType)
+  const typeProjects = canManageNominees ? projects : projects.filter((project) => project.nomination_type === votingType)
   const departments = useMemo(
     () => [...new Set(projects.map((project) => project.nominee_org_code.split('-')[0]).filter(Boolean))].sort(),
     [projects]
@@ -1454,14 +1456,14 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
         <div className="dp-selection-header">
           <div className="dp-category-heading">
             <div>
-              <h1 className="dp-section-title dp-selection-title">{canDelete ? (language === 'zh' ? '提名管理' : 'Manage Nominees') : <>Meet This Year&apos;s Nominees</>}</h1>
+              <h1 className="dp-section-title dp-selection-title">{canManageNominees ? (language === 'zh' ? '提名管理' : 'Manage Nominees') : <>Meet This Year&apos;s Nominees</>}</h1>
             </div>
-            {!canDelete && <NominationTypeSwitch label="Voting nomination type" value={votingType}
+            {!canManageNominees && <NominationTypeSwitch label="Voting nomination type" value={votingType}
               onChange={(type) => { setVotingType(type); setFilters((current) => ({ ...current, department: '' })) }} />}
           </div>
         </div>
 
-        {!canDelete && voteRules && <section className="dp-voting-rules" aria-label="Voting rules" lang="en" translate="no">
+        {!canManageNominees && voteRules && <section className="dp-voting-rules" aria-label="Voting rules" lang="en" translate="no">
           <Text fw={700}>{votingType === 'team' ? 'Team Awards — Voting Rules' : 'Individual Awards — Voting Rules'}</Text>
           <ol style={{ paddingLeft: 22 }}>
             <li>{votingLimitText(voteRules, votingType, 'en')}</li>
@@ -1477,7 +1479,7 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
         </section>}
 
         <NominationFilters filters={filters} onChange={setFilters} nominations={typeProjects} departments={departments} />
-        {canDelete && <Stack gap="sm">
+        {canManageNominees && <Stack gap="sm">
           <Group justify="space-between">
             <Checkbox
               label={language === 'zh' ? `全选当前结果（${filteredProjects.length}）` : `Select all results (${filteredProjects.length})`}
@@ -1495,11 +1497,11 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
               }}
             />
             <Group gap="sm">
-              <Button color="red" variant="outline" disabled={loading || loadError || deleting || !selectedIds.size}
+              <Button className="dp-nomination-delete" color="red" variant="outline" disabled={!canDelete || loading || loadError || deleting || !selectedIds.size}
                 onClick={() => requestDeletion(projects.filter((project) => selectedIds.has(project.id)))}>
                 {language === 'zh' ? `删除选中（${selectedIds.size}）` : `Delete selected (${selectedIds.size})`}
               </Button>
-              <Button color="red" leftSection={<IconTrash size={16} />} disabled={loading || deleting}
+              <Button className="dp-nomination-delete" color="red" leftSection={<IconTrash size={16} />} disabled={!canDelete || loading || deleting}
                 onClick={() => requestDeletion('all')}>
                 {language === 'zh' ? `一键删除全部（${projects.length}）` : `Delete all (${projects.length})`}
               </Button>
@@ -1550,7 +1552,7 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
 
                   <div className="dp-candidate-info">
                   <div className="dp-candidate-scroll" tabIndex={0} role="region" aria-label={language === 'zh' ? `${project.nominee_name} 的报名信息` : `Nomination information for ${project.nominee_name}`}>
-                  {canDelete && <Checkbox mb="sm" checked={selectedIds.has(project.id)} disabled={deleting}
+                  {canManageNominees && <Checkbox mb="sm" checked={selectedIds.has(project.id)} disabled={deleting}
                     styles={{ label: { color: 'inherit' } }}
                     label={language === 'zh' ? `选择 ${project.title}` : `Select ${project.title}`}
                     onChange={(event) => {
@@ -1562,7 +1564,7 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
                       })
                     }} />}
                   <Title order={3} translate="no">{project.title}</Title>
-                  {canDelete && <Badge variant="light" mt="xs">{language === 'zh'
+                  {canManageNominees && <Badge variant="light" mt="xs">{language === 'zh'
                     ? (project.approvalStatus ? nominationStateZh[project.approvalStatus] : '已提交')
                     : nominationState(project)}</Badge>}
                   <Text className="dp-candidate-summary-title" fw={700} mt="md">Summary</Text>
@@ -1577,7 +1579,7 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
                   </Group>
 
                   </div>
-                  {!canDelete && <NominationTrackBadge project={project} language={language} />}
+                  {!canManageNominees && <NominationTrackBadge project={project} language={language} />}
                   <Group className="dp-candidate-actions" justify="space-between" align="center" wrap="wrap">
                     <Group gap={6}>
                       {project.github_url && (
@@ -1607,7 +1609,7 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
                         </ActionIcon>
                       )}
                     </Group>
-                    {canDelete ? <Button color="red" leftSection={<IconTrash size={16} />} disabled={deleting || loading || loadError}
+                    {canManageNominees ? <Button className="dp-nomination-delete" color="red" leftSection={<IconTrash size={16} />} disabled={!canDelete || deleting || loading || loadError}
                       aria-label={language === 'zh' ? `删除 ${project.title}` : `Delete ${project.title}`}
                       onClick={() => requestDeletion([project])}>
                       {language === 'zh' ? '删除' : 'Delete'}
@@ -1649,7 +1651,7 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
           )}
         </SimpleGrid>
 
-        {!canDelete && <VoteCart opened={cartOpened} onChange={setCartOpened} count={currentTypeVoteCount}
+        {!canManageNominees && <VoteCart opened={cartOpened} onChange={setCartOpened} count={currentTypeVoteCount}
           total={submittedProjects.length} locale={language} triggerLabel={language === 'zh' ? '我的点赞' : undefined}>
             <Text size="sm">Each successful click is saved immediately. All your submitted Individual and Team votes appear here.</Text>
             {!user ? <Text>Sign in to view your votes.</Text>

@@ -1109,7 +1109,7 @@ describe('Nominee deletion', () => {
   afterEach(() => { currentUser.role = 'participant'; vi.clearAllMocks() })
 
   function renderManagement() {
-    return render(<MantineProvider><MemoryRouter initialEntries={["/projects?type=individual"]}><ProjectShowcase managementMode /></MemoryRouter></MantineProvider>)
+    return render(<MantineProvider env="test"><MemoryRouter initialEntries={['/admin/nominees?type=individual']}><ProjectShowcase managementMode /></MemoryRouter></MantineProvider>)
   }
 
   it.each(['participant', 'manager'] as const)('does not expose deletion to %s', async (role) => {
@@ -1120,23 +1120,7 @@ describe('Nominee deletion', () => {
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
   })
 
-  it('requires confirmation, allows cancellation, then removes a committed deletion and updates counts', async () => {
-    currentUser.role = 'admin'
-    renderManagement()
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete Customer Portal Renewal' }))
-    let dialog = await screen.findByRole('dialog', { name: 'Confirm Nomination Deletion' })
-    expect(deleteIdea).not.toHaveBeenCalled()
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-    expect(screen.getByText('Customer Portal Renewal')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Delete Customer Portal Renewal' }))
-    dialog = await screen.findByRole('dialog', { name: 'Confirm Nomination Deletion' })
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm delete' }))
-    await waitFor(() => expect(screen.queryByText('Customer Portal Renewal')).not.toBeInTheDocument())
-    expect(deleteIdea).toHaveBeenCalledExactlyOnceWith('idea-1')
-    expect(screen.getByRole('button', { name: /All nominees\s*0/ })).toBeInTheDocument()
-  })
-
-  it.each(['selected', 'all'])('deletes %s nominations in one batch after confirmation', async (mode) => {
+  it('disables every deletion action while keeping selection, filtering and details available', async () => {
     currentUser.role = 'admin'
     const original = await getIdeas()
     getIdeas.mockClear()
@@ -1146,55 +1130,44 @@ describe('Nominee deletion', () => {
     ] })
     renderManagement()
     await screen.findByText('Second nomination')
+    expect(screen.getByRole('heading', { name: 'Manage Nominees' })).toBeVisible()
     expect(getIdeas).toHaveBeenCalledWith('hackathon-1', 0)
     expect(screen.getByText('In approval')).toBeVisible()
     expect(screen.getByText('Rejected — revise')).toBeVisible()
-    if (mode === 'selected') await userEvent.click(screen.getByRole('checkbox', { name: 'Select all results (2)' }))
-    await userEvent.click(screen.getByRole('button', { name: mode === 'selected' ? 'Delete selected (2)' : 'Delete all (2)' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Confirm Nomination Deletion' })
-    expect(deleteIdeas).not.toHaveBeenCalled()
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm delete' }))
-    await waitFor(() => expect(screen.queryByText('Second nomination')).not.toBeInTheDocument())
-    if (mode === 'selected') {
-      expect(deleteIdeas).toHaveBeenCalledExactlyOnceWith(['idea-1', 'idea-2'])
-      expect(deleteAllNominations).not.toHaveBeenCalled()
-    } else {
-      expect(deleteIdeas).not.toHaveBeenCalled()
-      expect(deleteAllNominations).toHaveBeenCalledTimes(1)
-      expect(clearEarlierGenerations).toHaveBeenCalledWith(1)
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select all results (2)' }))
+    const buttons = [
+      screen.getByRole('button', { name: 'Delete selected (2)' }),
+      screen.getByRole('button', { name: 'Delete all (2)' }),
+      screen.getByRole('button', { name: 'Delete Customer Portal Renewal' }),
+      screen.getByRole('button', { name: 'Delete Second nomination' }),
+    ]
+    for (const button of buttons) {
+      expect(button).toBeDisabled()
+      await userEvent.click(button)
     }
-    expect(screen.getByRole('button', { name: 'Delete all (0)' })).toBeEnabled()
+    expect(screen.queryByRole('dialog', { name: 'Confirm Nomination Deletion' })).not.toBeInTheDocument()
+    expect(deleteIdea).not.toHaveBeenCalled()
+    expect(deleteIdeas).not.toHaveBeenCalled()
+    expect(deleteAllNominations).not.toHaveBeenCalled()
+    expect(clearEarlierGenerations).not.toHaveBeenCalled()
+    expect(screen.getByText('Customer Portal Renewal')).toBeVisible()
+
+    await userEvent.type(screen.getByRole('textbox', { name: 'Search nominees' }), 'Second')
+    expect(screen.queryByText('Customer Portal Renewal')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'View details' }))
+    expect(await screen.findByRole('dialog', { name: 'Second nomination' })).toBeVisible()
   })
 
-  it('offers global cleanup when only browser drafts may remain', async () => {
+  it('keeps global deletion disabled when there are no nominations', async () => {
     currentUser.role = 'admin'
     getIdeas.mockResolvedValueOnce({ content: [] })
-    deleteAllNominations.mockResolvedValueOnce({ deletedCount: 0, generation: 7 })
     renderManagement()
     const button = await screen.findByRole('button', { name: 'Delete all (0)' })
-    await waitFor(() => expect(button).toBeEnabled())
+    await screen.findByText('No nominations match these filters.')
+    expect(button).toBeDisabled()
     await userEvent.click(button)
-    const dialog = await screen.findByRole('dialog', { name: 'Confirm Nomination Deletion' })
-    expect(dialog).toHaveTextContent(/all saved drafts/i)
+    expect(screen.queryByRole('dialog', { name: 'Confirm Nomination Deletion' })).not.toBeInTheDocument()
     expect(deleteAllNominations).not.toHaveBeenCalled()
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm delete' }))
-    expect(await screen.findByText(/Saved drafts will be cleared/)).toBeInTheDocument()
-    expect(clearEarlierGenerations).toHaveBeenCalledWith(7)
-  })
-
-  it('preserves nominations and selection on failure and allows retry', async () => {
-    currentUser.role = 'admin'
-    deleteIdea.mockRejectedValueOnce(new Error('Deletion failed'))
-    renderManagement()
-    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Customer Portal Renewal' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Delete selected (1)' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Confirm Nomination Deletion' })
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm delete' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Deletion failed')
-    expect(screen.getByRole('checkbox', { name: 'Select Customer Portal Renewal' })).toBeChecked()
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm delete' }))
-    await waitFor(() => expect(screen.queryByText('Customer Portal Renewal')).not.toBeInTheDocument())
-    expect(deleteIdea).toHaveBeenCalledTimes(2)
   })
 })
 

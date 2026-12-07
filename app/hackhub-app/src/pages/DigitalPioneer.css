@@ -1664,6 +1664,12 @@
 .dp-management-page .mantine-Button-root[data-variant='outline'],
 .dp-management-page .mantine-Button-root[data-variant='light'] { color: #e6baff; }
 
+.dp-page .dp-nomination-delete:disabled {
+  background-color: var(--mantine-color-dark-5);
+  border-color: var(--mantine-color-dark-3);
+  color: var(--mantine-color-gray-4);
+}
+
 /* Overview and voting controls: show the event background without a glass fill. */
 .dp-timeline, .dp-timeline-item,
 :is(.dp-voting-page, .dp-committee-page) .dp-category-tabs,
