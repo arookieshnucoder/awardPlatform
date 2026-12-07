@@ -50,8 +50,8 @@ final class AwardVotingWorkbook {
 			var roleCell = row.getCell(columns.get("Voting Role"));
 			var role = roleCell == null || roleCell.getCellType() == CellType.FORMULA ? "" : formatter.formatCellValue(roleCell);
 			var weight = switch (role.strip().toLowerCase(Locale.ROOT)) {
-				case "1", "1-hod" -> 2;
-				case "2", "2-lun representative" -> 1;
+				case "1", "1-hod" -> 1;
+				case "2", "2-lun representative" -> 2;
 				default -> throw invalid("Voting row " + (row.getRowNum() + 1) + ": use 1-HoD or 2-LUN Representative.");
 			};
 			if ((email.isEmpty() && nt.isEmpty()) || (!email.isEmpty() && !AwardRosterWorkbook.validEmail(email))

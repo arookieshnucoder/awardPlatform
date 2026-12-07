@@ -377,8 +377,8 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
           </div>{separateVotingRoster && <div>
             <h3>{zh ? '投票与评分名单' : 'Voting and scoring roster'}</h3>
             <p id="voting-roster-hint">{zh
-              ? '优先匹配企业 SSO 的 NT，匹配不到时使用 SSO 邮箱。名单用于授予投票权限以及已开启的评分权限。1-HoD 投一票计两票，2-LUN Representative 投一票计一票。兼任取较高权重。'
-              : 'Match the verified SSO NT first, then the verified SSO email if no NT matches. This roster grants voting and, when enabled, scoring. A 1-HoD ballot counts twice and a 2-LUN Representative ballot once. The higher weight applies to dual roles.'}</p>
+              ? '优先匹配企业 SSO 的 NT，匹配不到时使用 SSO 邮箱。名单用于授予投票权限以及已开启的评分权限。1-HoD 投一票计一票，2-LUN Representative 投一票计两票。兼任取较高权重。'
+              : 'Match the verified SSO NT first, then the verified SSO email if no NT matches. This roster grants voting and, when enabled, scoring. A 1-HoD ballot counts once and a 2-LUN Representative ballot twice. The higher weight applies to dual roles.'}</p>
             <a className="textlink" href="/templates/award-voting-roster.xlsx" download>
               {zh ? '下载投票与评分名单模板（.xlsx）' : 'Download the voting and scoring roster template (.xlsx)'}
             </a>

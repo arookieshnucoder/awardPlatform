@@ -95,8 +95,9 @@ class AwardRosterImportIT extends PostgresIntegrationTest {
 				new String[]{"00000001", "Employee", "D1", "employee@example.test", "HEAD01", "Manager"});
 		var voters = votingWorkbook(
 				new String[]{"1-HoD", "Primary", "D2", "wrong-email@example.test", "VOTER01"},
+				new String[]{"1-HoD", "Also primary", "D2", "primary@example.test", ""},
 				new String[]{"2-LUN Representative", "Also primary", "D2", "primary@example.test", ""},
-				new String[]{"2-LUN Representative", "Fallback", "D3", "fallback@example.test", "unmatched"});
+				new String[]{"1-HoD", "Fallback", "D3", "fallback@example.test", "unmatched"});
 		var event = importer.create(owner, "split-permissions", definition.withSeparateVotingRoster(), employees, voters);
 		directory.publish(owner, event.slug(), 1);
 		var creatorAccess = access.access(owner, event.slug());
@@ -118,6 +119,7 @@ class AwardRosterImportIT extends PostgresIntegrationTest {
 		nominations.decide(manager, event.slug(), nomination.id(), APPROVE);
 		evaluations.vote(primary, event.slug(), nomination.id(), true);
 		evaluations.vote(primary, event.slug(), nomination.id(), true);
+		assertThat(evaluations.results(owner, event.slug()).getFirst().voteCount()).isEqualTo(2);
 		evaluations.vote(fallback, event.slug(), nomination.id(), true);
 		assertThat(evaluations.results(owner, event.slug()).getFirst().voteCount()).isEqualTo(3);
 
