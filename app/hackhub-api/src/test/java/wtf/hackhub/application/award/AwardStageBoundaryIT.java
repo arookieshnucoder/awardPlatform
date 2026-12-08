@@ -74,6 +74,7 @@ class AwardStageBoundaryIT extends PostgresIntegrationTest {
 	void enforcesEachStageAtTheHttpBoundary(Boundary boundary) throws Exception {
 		when(clock.instant()).thenReturn(boundary.now);
 		var owner = person("owner");
+		grantAwardCreation(owner);
 		var author = person("author");
 		var head = person("head");
 		var control = person("ordinary");

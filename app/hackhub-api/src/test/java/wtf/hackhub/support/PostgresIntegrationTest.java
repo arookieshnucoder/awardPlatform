@@ -53,9 +53,17 @@ public abstract class PostgresIntegrationTest {
 				    voting_criteria, chat_messages, notifications,
 				    team_members, teams,
 				    hackathons, organization_members, organizations,
-				    refresh_tokens, profiles
+				    refresh_tokens, profiles, award_event_creators
 				RESTART IDENTITY CASCADE
 				""");
+	}
+
+	protected void grantAwardCreation(UUID profileId) {
+		jdbc.update("""
+				INSERT INTO sso_identities(tenant_id,object_id,profile_id,verified_email)
+				SELECT gen_random_uuid(),gen_random_uuid(),id,lower(email) FROM profiles WHERE id=?
+				""", profileId);
+		jdbc.update("INSERT INTO award_event_creators(email) SELECT lower(email) FROM profiles WHERE id=?", profileId);
 	}
 
 	protected void bindDigitalPioneerCampaign(UUID campaign) {

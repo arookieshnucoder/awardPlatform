@@ -42,6 +42,9 @@ public class AwardDirectoryController {
 	public record Image(UUID id) {
 	}
 
+	public record CreationAccess(boolean canCreate) {
+	}
+
 	@ExceptionHandler(AwardRosterImport.InvalidRoster.class)
 	public ProblemDetail invalidRoster(AwardRosterImport.InvalidRoster error) {
 		return ProblemDetail.forStatusAndDetail(error.getStatusCode(), error.getReason());
@@ -62,6 +65,11 @@ public class AwardDirectoryController {
 	@GetMapping(params = "highlights")
 	public AwardDirectory.Highlights highlights(@AuthenticationPrincipal UUID user) {
 		return directory.highlights(user);
+	}
+
+	@GetMapping("/creation/access")
+	public CreationAccess creationAccess(@AuthenticationPrincipal UUID user) {
+		return new CreationAccess(directory.canCreate(user));
 	}
 
 	@GetMapping("/{slug}")

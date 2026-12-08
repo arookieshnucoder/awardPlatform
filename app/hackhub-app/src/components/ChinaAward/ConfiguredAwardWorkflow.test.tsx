@@ -6,7 +6,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@te
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { AwardEvent, Locale } from '../../services/awardDirectoryService'
-import { awardWorkflow, type Candidate, type Evaluation, type EventNomination } from '../../services/configuredAwardWorkflow'
+import { awardWorkflow, type Candidate, type Evaluation, type EventNomination, type NominationDraftPayload } from '../../services/configuredAwardWorkflow'
 import ConfiguredAwardWorkflow from './ConfiguredAwardWorkflow'
 import { createRbcnRegistrationTemplate } from './rbcnRegistrationTemplate'
 import { useStageWindow } from './workflowStage'
@@ -17,7 +17,7 @@ vi.mock('../../services/configuredAwardWorkflow', async importOriginal => ({
   ...await importOriginal<typeof import('../../services/configuredAwardWorkflow')>(),
   awardWorkflow: {
     access: vi.fn(), submit: vi.fn(), mine: vi.fn(), submissionSlots: vi.fn(), manageNominations: vi.fn(), deleteNomination: vi.fn(),
-    members: vi.fn(), file: vi.fn(), fileUrl: vi.fn(), detail: vi.fn(),
+    members: vi.fn(), file: vi.fn(), fileUrl: vi.fn(), detail: vi.fn(), draft: vi.fn(), saveDraft: vi.fn(),
     resubmit: vi.fn(), approvals: vi.fn(), decide: vi.fn(), vote: vi.fn(), myVotes: vi.fn(), candidates: vi.fn(),
     evaluations: vi.fn(), evaluate: vi.fn(), results: vi.fn(), resultDetails: vi.fn(), exportVotes: vi.fn(),
   },
@@ -50,6 +50,14 @@ beforeEach(() => {
   localStorage.clear()
   api.access.mockResolvedValue(fullAccess)
   api.submissionSlots.mockResolvedValue([])
+  const drafts = new Map<string, NominationDraftPayload>()
+  api.draft.mockImplementation(async (slug, type, track, source) => ({
+    payload: drafts.get(JSON.stringify([slug, type, source?.id ?? track, source?.revision])) ?? null,
+  }))
+  api.saveDraft.mockImplementation(async (slug, type, _version, payload, source) => {
+    drafts.set(JSON.stringify([slug, type, source?.id ?? payload.trackId, source?.revision]), payload)
+    return { payload }
+  })
 })
 function open(section: string, selectedEvent = event, userId = 'user-1', path = '/start') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
@@ -160,6 +168,7 @@ it('preserves selected core members and manual names through draft restore and r
   const edited = 'Second Member (Quality); First Member (Sales); Ethan Jiang (HRL-CN)'
   fireEvent.change(members, { target: { value: edited } })
   click('Save draft')
+  expect(await screen.findByText('Draft saved.')).toBeVisible()
   view.unmount()
   open('nominate', teamEvent, 'user-1', editPath)
   fireEvent.click(await screen.findByRole('button', { name: 'Restore draft' }))
@@ -182,6 +191,7 @@ it('preserves long-text formatting when saving a draft, previewing, returning to
   editor.innerHTML = '<div><strong>Measured</strong> impact</div>'
   fireEvent.input(editor)
   click('Save draft')
+  expect(await screen.findByText('Draft saved.')).toBeVisible()
   view.unmount()
   view = open('nominate', richEvent)
   fireEvent.click(await screen.findByRole('button', { name: 'Restore draft' }))
@@ -230,6 +240,7 @@ it('localizes guidance in the live RBCN form without changing the selected track
   expect(answer.querySelector('strong')).toHaveTextContent('Delivered')
   fireEvent.change(screen.getByLabelText('Award Category'), { target: { value: 'delivery' } })
   click('Save draft')
+  expect(await screen.findByText('Draft saved.')).toBeVisible()
 
   view.rerender(form(client, 'zh'))
   expect(screen.getByLabelText('提名赛道')).toHaveValue('delivery')
@@ -243,6 +254,10 @@ it('localizes guidance in the live RBCN form without changing the selected track
 
   view.unmount()
   render(form(new QueryClient(), 'zh'), { wrapper: WorkflowTestProvider })
+  const restoredTrack = await screen.findByLabelText('提名赛道')
+  expect(restoredTrack).toHaveValue('customer')
+  expect(screen.queryByRole('button', { name: '恢复草稿' })).not.toBeInTheDocument()
+  fireEvent.change(restoredTrack, { target: { value: 'delivery' } })
   fireEvent.click(await screen.findByRole('button', { name: '恢复草稿' }))
   expect(screen.getByLabelText('提名赛道')).toHaveValue('delivery')
   const restored = screen.getByRole('textbox', { name: /Values in Action/ })
@@ -311,12 +326,10 @@ it('shows uploaded images immediately in the nomination form and its submission 
   expect(api.submit).not.toHaveBeenCalled()
 })
 
-it('restores a saved draft only for the same event and employee', async () => {
-  let view = open('nominate')
-  fireEvent.change(await screen.findByLabelText('Project name *'), { target: { value: 'Local draft' } })
-  click('Save draft')
-  view.unmount()
-  view = open('nominate', { ...event, id: 'event-B', slug: 'other-event' })
+it('retains the ability to restore an older browser draft only for the same event and employee', async () => {
+  localStorage.setItem(JSON.stringify(['award-nomination', 'user-1', event.id, event.version, 'team', null, null]),
+    JSON.stringify({ title: '', trackId: 'quality', answers: { project_name: 'Local draft' }, fileNames: {}, memberNames: {} }))
+  let view = open('nominate', { ...event, id: 'event-B', slug: 'other-event' })
   await screen.findByLabelText('Project name *')
   expect(screen.queryByRole('button', { name: 'Restore draft' })).not.toBeInTheDocument()
   view.unmount()
@@ -325,8 +338,53 @@ it('restores a saved draft only for the same event and employee', async () => {
   expect(screen.queryByRole('button', { name: 'Restore draft' })).not.toBeInTheDocument()
   view.unmount()
   open('nominate')
-  fireEvent.click(await screen.findByRole('button', { name: 'Restore draft' }))
+  const restore = await screen.findByRole('button', { name: 'Restore draft' })
+  await waitFor(() => expect(restore).toBeEnabled())
+  fireEvent.click(restore)
   expect(screen.getByLabelText('Project name *')).toHaveValue('Local draft')
+  click('Save draft')
+  expect(await screen.findByText('Draft saved.')).toBeVisible()
+  expect(api.saveDraft).toHaveBeenCalledWith(event.slug, 'team', event.version,
+    expect.objectContaining({ answers: { project_name: 'Local draft' } }), undefined)
+  expect(localStorage.length).toBe(0)
+})
+
+it('saves and restores independent drafts for the selected track', async () => {
+  const twoTracks = { ...event, definition: { ...event.definition,
+    tracks: [...event.definition.tracks, { id: 'delivery', name: { en: 'Delivery' } }],
+  } }
+  open('nominate', twoTracks)
+  const name = await screen.findByLabelText('Project name *')
+  const track = screen.getByLabelText('Award track')
+  fireEvent.change(name, { target: { value: 'Quality draft' } })
+  click('Save draft')
+  expect(await screen.findByText('Draft saved.')).toBeVisible()
+
+  fireEvent.change(track, { target: { value: 'delivery' } })
+  expect(screen.queryByRole('button', { name: 'Restore draft' })).not.toBeInTheDocument()
+  fireEvent.change(name, { target: { value: 'Delivery draft' } })
+  click('Save draft')
+  expect(await screen.findByText('Draft saved.')).toBeVisible()
+
+  fireEvent.change(track, { target: { value: 'quality' } })
+  fireEvent.click(await screen.findByRole('button', { name: 'Restore draft' }))
+  expect(name).toHaveValue('Quality draft')
+  fireEvent.change(track, { target: { value: 'delivery' } })
+  fireEvent.click(await screen.findByRole('button', { name: 'Restore draft' }))
+  expect(name).toHaveValue('Delivery draft')
+})
+
+it('reports a server draft save failure and keeps the form editable', async () => {
+  api.saveDraft.mockRejectedValueOnce(new Error('Connection interrupted'))
+  open('nominate')
+  const title = await screen.findByLabelText('Project name *')
+  fireEvent.change(title, { target: { value: 'Unsubmitted form' } })
+  click('Save draft')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Connection interrupted')
+  expect(title).toHaveValue('Unsubmitted form')
+  expect(title).toBeEnabled()
+  expect(screen.queryByText('Draft saved.')).not.toBeInTheDocument()
+  expect(api.submit).not.toHaveBeenCalled()
 })
 
 it('shows only the submitted notice and My Nominations link for the occupied type', async () => {

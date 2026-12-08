@@ -4,7 +4,7 @@ import { useDebouncedValue } from '@mantine/hooks'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AwardField, EntryKind } from '../../services/awardDirectoryService'
-import { awardWorkflow, workflowKey, type Answers, type EventNomination, type NominationFormats, type NominationInput } from '../../services/configuredAwardWorkflow'
+import { awardWorkflow, workflowKey, type DraftMemberInput as MemberInput, type EventNomination, type NominationDraftPayload as FormState, type NominationInput } from '../../services/configuredAwardWorkflow'
 import type { NominationAnswer } from '../../lib/nominationFormatting'
 import { validatePersonalPhoto } from '../../services/storageService'
 import { useAuthStore } from '../../store/authStore'
@@ -90,16 +90,6 @@ function MemberPicker({ value, names, update, field, event, userId, locale }: Wo
   </fieldset>
 }
 
-interface MemberInput {
-  text: string
-  labels: Record<string, string>
-}
-
-interface FormState {
-  title: string; trackId: string; answers: Answers; formats: NominationFormats
-  memberNames: Record<string, string>; fileNames: Record<string, string>
-  memberInputs?: Record<string, MemberInput>
-}
 type Props = WorkflowProps & { original?: EventNomination; done: () => void; nomineeDisplayName?: string | null }
 
 function uniqueLabel(name: string, used: string[]) {
@@ -192,13 +182,35 @@ function NominationEditor({ kind, original, done, nomineeDisplayName, ...props }
     memberNames: original?.memberNames ?? {}, fileNames: original?.fileNames ?? {},
   }))
   const draftKey = JSON.stringify(['award-nomination', userId, event.id, event.version, kind, original?.id, original?.revision])
-  const [hasDraft, setHasDraft] = useState(() => { try { return !!localStorage.getItem(draftKey) } catch { return false } })
+  const [legacyDraft, setLegacyDraft] = useState<FormState | null>(() => {
+    try { return JSON.parse(localStorage.getItem(draftKey) ?? 'null') } catch { return null }
+  })
   const [message, setMessage] = useState('')
   const [problem, setProblem] = useState('')
   const [review, setReview] = useState(false)
   const lastSubmission = useRef<{ payload: string; id: string } | null>(null)
   const cache = useQueryClient()
   const window = useStageWindow(event, original ? 'resubmission' : 'nomination')
+  const draftTrack = original ? undefined : form.trackId
+  const localDraft = original || legacyDraft?.trackId === draftTrack ? legacyDraft : null
+  const clearLocalDraft = () => {
+    if (!localDraft) return
+    try { localStorage.removeItem(draftKey) } catch { /* The server has already saved the draft or submission. */ }
+    setLegacyDraft(null)
+  }
+  const draftQueryKey = [...workflowKey(userId, event.slug), 'nomination-draft', event.id, event.version, kind, draftTrack, original?.id, original?.revision]
+  const savedDraft = useQuery({ queryKey: draftQueryKey,
+    queryFn: ({ signal }) => awardWorkflow.draft(event.slug, kind, draftTrack, original, signal),
+    enabled: Boolean(original || draftTrack), retry: false })
+  const saveDraft = useMutation({
+    onMutate: () => cache.cancelQueries({ queryKey: draftQueryKey }),
+    mutationFn: () => awardWorkflow.saveDraft(event.slug, kind, event.version, form, original),
+    onSuccess: saved => {
+      cache.setQueryData(draftQueryKey, saved)
+      clearLocalDraft()
+      setMessage(zh ? '草稿已保存。' : 'Draft saved.')
+    },
+  })
   const projectName = nominationTitleField(fields)
   const title = (projectName ? String(form.answers[projectName.key] ?? '') : form.title).trim()
   const setAnswer = (key: string, value: string | string[]) => setForm(old => ({ ...old, answers: { ...old.answers, [key]: value } }))
@@ -238,11 +250,11 @@ function NominationEditor({ kind, original, done, nomineeDisplayName, ...props }
     if (lastSubmission.current?.payload !== payload) lastSubmission.current = { payload, id: crypto.randomUUID() }
     return awardWorkflow.submit(event.slug, { ...data, submissionId: lastSubmission.current.id })
   }, onSuccess: () => {
-    try { localStorage.removeItem(draftKey) } catch { /* Submission is already recorded. */ }
+    clearLocalDraft()
     void cache.invalidateQueries({ queryKey: workflowKey(userId, event.slug) })
     done()
   } })
-  const blocked = !window.open || send.isPending || upload.isPending
+  const blocked = !window.open || send.isPending || upload.isPending || saveDraft.isPending
   const preview = (e: FormEvent) => {
     e.preventDefault()
     if (blocked || review) return
@@ -267,37 +279,37 @@ function NominationEditor({ kind, original, done, nomineeDisplayName, ...props }
     send.reset()
     setReview(false)
   }
-  const draft = (save: boolean) => {
+  const restoreDraft = () => {
     setProblem('')
     try {
-      if (save) { localStorage.setItem(draftKey, JSON.stringify(form)); setHasDraft(true) }
-      else {
-        const raw = localStorage.getItem(draftKey)
-        if (!raw) throw new Error()
-        const stored: FormState = JSON.parse(raw)
-        if (typeof stored.title !== 'string' || !event.definition.tracks.some(t => t.id === stored.trackId) || !stored.answers || !stored.fileNames || !stored.memberNames ||
-            !Object.values(stored.answers).every(v => typeof v === 'string' || Array.isArray(v) && v.every(s => typeof s === 'string')) ||
-            !Object.values(stored.formats ?? {}).every(Array.isArray) ||
-            !Object.values(stored.memberInputs ?? {}).every(input => typeof input?.text === 'string' &&
-              input.labels && Object.values(input.labels).every(label => typeof label === 'string'))) throw new Error()
-        const coreMembers = kind === 'team' && stored.memberInputs?.core_members
-        setForm({ ...stored, formats: stored.formats ?? {}, answers: coreMembers
-          ? { ...stored.answers, core_members: memberAnswers(coreMembers) } : stored.answers })
-      }
-      setMessage(save ? (zh ? '草稿已保存在此浏览器。' : 'Draft saved in this browser.') : (zh ? '已恢复草稿。' : 'Draft restored.'))
-    } catch { setProblem(zh ? '无法访问此浏览器中的草稿。' : 'Could not access the draft in this browser.') }
+      const stored = savedDraft.data?.payload ?? localDraft
+      if (!stored || typeof stored.title !== 'string' || !event.definition.tracks.some(t => t.id === stored.trackId) || !stored.answers || !stored.fileNames || !stored.memberNames ||
+          !Object.values(stored.answers).every(v => typeof v === 'string' || Array.isArray(v) && v.every(s => typeof s === 'string')) ||
+          !Object.values(stored.formats ?? {}).every(Array.isArray) ||
+          !Object.values(stored.memberInputs ?? {}).every(input => typeof input?.text === 'string' &&
+            input.labels && Object.values(input.labels).every(label => typeof label === 'string'))) throw new Error()
+      const coreMembers = kind === 'team' && stored.memberInputs?.core_members
+      setForm({ ...stored, formats: stored.formats ?? {}, answers: coreMembers
+        ? { ...stored.answers, core_members: memberAnswers(coreMembers) } : stored.answers })
+      setMessage(zh ? '已恢复草稿。' : 'Draft restored.')
+    } catch { setProblem(zh ? '无法恢复这份提名草稿。' : 'Could not restore this nomination draft.') }
   }
   return <form className="workflow-form" onSubmit={preview}>
     {!window.open && <p role="status">{window.reason}</p>}
     <fieldset disabled={blocked || review}>
-      {hasDraft && <div className="workflow-draft" role="group" aria-label={zh ? '本地草稿' : 'Local draft'}>
-        <strong>{zh ? '此浏览器中有已保存的提名草稿' : 'A saved nomination draft is available in this browser'}</strong>
-        <button type="button" className="secondary" onClick={() => draft(false)}>{zh ? '恢复草稿' : 'Restore draft'}</button>
+      {(savedDraft.data?.payload || localDraft) && <div className="workflow-draft" role="group" aria-label={zh ? '提名草稿' : 'Nomination draft'}>
+        <strong>{zh ? '有已保存的提名草稿' : 'A saved nomination draft is available'}</strong>
+        <button type="button" className="secondary" disabled={savedDraft.isPending} onClick={restoreDraft}>{zh ? '恢复草稿' : 'Restore draft'}</button>
       </div>}
       <NominationFields definition={event.definition} kind={kind} locale={locale} editor={{
         coordinator,
         disabled: blocked || review,
-        ...form, changeTitle: title => setForm({ ...form, title }), changeTrack: trackId => setForm({ ...form, trackId }),
+        ...form, changeTitle: title => setForm({ ...form, title }), changeTrack: trackId => {
+          setForm(old => ({ ...old, trackId }))
+          setMessage('')
+          setProblem('')
+          saveDraft.reset()
+        },
         changeAnswer: setAnswer, changeRichAnswer: setRichAnswer, upload: (field, selected) => upload.mutate({ field, selected }),
         filePreview: (field, id) => <UploadedNominationFile key={id} {...props} id={id} name={form.fileNames[id] ?? field.label} autoPreview
           image={field.type === 'image'} />,
@@ -312,9 +324,12 @@ function NominationEditor({ kind, original, done, nomineeDisplayName, ...props }
     </fieldset>
     {problem && <p role="alert" className="form-error">{problem}</p>}
     <Failure error={upload.error} locale={locale} />
+    <Failure error={saveDraft.error} locale={locale} />
     {(upload.isPending || message) && <p role="status">{upload.isPending ? (zh ? '正在上传…' : 'Uploading…') : message}</p>}
     <div className="workflow-actions">
-      <button type="button" className="textlink" disabled={blocked || review} onClick={() => draft(true)}>{zh ? '保存草稿' : 'Save draft'}</button>
+      <button type="button" className="textlink" disabled={blocked || review} onClick={() => { setProblem(''); setMessage(''); saveDraft.mutate() }}>
+        {saveDraft.isPending ? (zh ? '正在保存…' : 'Saving…') : (zh ? '保存草稿' : 'Save draft')}
+      </button>
       <button type="submit" className="secondary" disabled={blocked || review}>{zh ? '预览提名' : 'Review nomination'}</button>
     </div>
     <WorkflowDialog title={review ? (zh ? '预览提名' : 'Nomination preview') : undefined}

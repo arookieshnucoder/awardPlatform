@@ -10,6 +10,12 @@ export interface WorkflowAccess {
 export interface EventMember { profileId: string; name: string; department?: string; selectionLabel?: string }
 export type Answers = Record<string, string | string[]>
 export type NominationFormats = Record<string, NominationAnswer>
+export interface DraftMemberInput { text: string; labels: Record<string, string> }
+export interface NominationDraftPayload {
+  title: string; trackId: string; answers: Answers; formats: NominationFormats
+  memberNames: Record<string, string>; fileNames: Record<string, string>
+  memberInputs?: Record<string, DraftMemberInput>
+}
 export type NominationStatus = 'pending' | 'approved' | 'rejected'
 export interface NominationInput { nominationType: EntryKind; trackId: string; title: string; answers: Answers; formats?: NominationFormats; submissionId?: string }
 export interface EventNomination extends NominationInput {
@@ -34,11 +40,24 @@ export interface RankingDetails {
 
 const base = (slug: string) => '/api/v1/award-events/' + encodeURIComponent(slug)
 const nomination = (slug: string, id: string) => base(slug) + '/nominations/' + encodeURIComponent(id)
+type DraftSource = { id: string; revision: number }
+function draftEndpoint(slug: string, nominationType: EntryKind, trackId: string | undefined, source?: DraftSource) {
+  const params = new URLSearchParams({ nominationType })
+  if (source) {
+    params.set('nominationId', source.id)
+    params.set('revision', String(source.revision))
+  } else if (trackId) params.set('trackId', trackId)
+  return base(slug) + '/nominations/draft?' + params.toString()
+}
 export const workflowKey = (userId: string, slug: string) => ['award-workflow', userId, slug] as const
 
 export const awardWorkflow = {
   access: (slug: string) => api.get<WorkflowAccess>(base(slug) + '/workflow/access'),
   members: (slug: string, q: string, signal?: AbortSignal) => api.get<EventMember[]>(base(slug) + '/workflow/members?q=' + encodeURIComponent(q), { signal }),
+  draft: (slug: string, type: EntryKind, trackId: string | undefined, source?: DraftSource, signal?: AbortSignal) =>
+    api.get<{ payload: NominationDraftPayload | null }>(draftEndpoint(slug, type, trackId, source), { signal }),
+  saveDraft: (slug: string, type: EntryKind, eventVersion: number, payload: NominationDraftPayload, source?: DraftSource) =>
+    api.put<{ payload: NominationDraftPayload }>(draftEndpoint(slug, type, payload.trackId, source), { eventVersion, payload }),
   submit: (slug: string, data: NominationInput) => api.post<EventNomination>(base(slug) + '/nominations', data),
   resubmit: (slug: string, id: string, revision: number, data: NominationInput) =>
     api.put<EventNomination>(nomination(slug, id) + '/resubmit', { ...data, revision }),

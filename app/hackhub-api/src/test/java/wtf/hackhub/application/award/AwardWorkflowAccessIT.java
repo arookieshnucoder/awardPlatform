@@ -33,6 +33,8 @@ class AwardWorkflowAccessIT extends PostgresIntegrationTest {
 	void createIndependentEvents() throws Exception {
 		ownerA = profile("owner-a", "manager");
 		ownerB = profile("owner-b", "manager");
+		grantAwardCreation(ownerA);
+		grantAwardCreation(ownerB);
 		globalAdmin = profile("platform-admin", "admin");
 		worker = profile("employee", "participant");
 		hod = profile("head", "participant");
@@ -94,6 +96,7 @@ class AwardWorkflowAccessIT extends PostgresIntegrationTest {
 
 	@Test
 	void publicDirectoryPagesByStatusAndSearchBeforeReturningContent() throws Exception {
+		grantAwardCreation(worker);
 		var definition = """
 				{"title":{"en":"Directory pagination test","zh":"目录分页测试"},"organizer":"Local directory",
 				 "timezone":"Asia/Shanghai","nominationType":"individual","poolMode":"separate",

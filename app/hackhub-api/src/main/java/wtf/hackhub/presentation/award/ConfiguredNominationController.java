@@ -39,6 +39,21 @@ public class ConfiguredNominationController {
 		return nominations.submissionSlots(user, slug);
 	}
 
+	@GetMapping("/nominations/draft")
+	public Draft draft(@AuthenticationPrincipal UUID user, @PathVariable String slug, @RequestParam String nominationType,
+			@RequestParam(required = false) String trackId,
+			@RequestParam(required = false) UUID nominationId, @RequestParam(required = false) Integer revision) {
+		return nominations.draft(user, slug, nominationType, trackId, nominationId, revision);
+	}
+
+	@PutMapping("/nominations/draft")
+	public Draft saveDraft(@AuthenticationPrincipal UUID user, @PathVariable String slug, @RequestParam String nominationType,
+			@RequestParam(required = false) String trackId,
+			@RequestParam(required = false) UUID nominationId, @RequestParam(required = false) Integer revision,
+			@Valid @RequestBody DraftInput input) {
+		return nominations.saveDraft(user, slug, nominationType, trackId, nominationId, revision, input);
+	}
+
 	@GetMapping("/nominations/manage")
 	public List<ManagedNomination> manage(@AuthenticationPrincipal UUID user, @PathVariable String slug) {
 		return nominations.manage(user, slug);

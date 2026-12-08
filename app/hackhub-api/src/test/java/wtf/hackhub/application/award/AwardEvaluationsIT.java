@@ -33,6 +33,7 @@ class AwardEvaluationsIT extends PostgresIntegrationTest {
 	}
 
 	private AwardDirectory.Event event(UUID admin, boolean closed, String settings) throws Exception {
+		if (!directory.canCreate(admin)) grantAwardCreation(admin);
 		String window = closed ? """
 				{"opensAt":"2010-01-01T00:00:00Z","closesAt":"2011-01-01T00:00:00Z"}
 				""" : """

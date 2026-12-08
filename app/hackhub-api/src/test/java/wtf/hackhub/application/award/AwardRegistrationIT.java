@@ -6,10 +6,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import wtf.hackhub.support.PostgresIntegrationTest;
 
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,6 +27,12 @@ class AwardRegistrationIT extends PostgresIntegrationTest {
 
 	private UUID participant(String name) {
 		return UUID.fromString(insertProfile(name + "@example.test", name, "participant"));
+	}
+
+	private UUID creator(String name) {
+		var user = participant(name);
+		grantAwardCreation(user);
+		return user;
 	}
 
 	private ObjectNode definition() throws Exception {
@@ -51,9 +59,9 @@ class AwardRegistrationIT extends PostgresIntegrationTest {
 	}
 
 	@Test
-	void authenticatedParticipantsCanCreateAndManageOnlyTheirOwnAward() throws Exception {
-		var creator = participant("creator");
-		var other = participant("other");
+	void listedParticipantsCanCreateAndManageOnlyTheirOwnAward() throws Exception {
+		var creator = creator("creator");
+		var other = creator("other");
 		var definition = definition();
 		mvc.perform(create("first", definition).with(asParticipant(creator)))
 				.andExpect(status().isCreated()).andExpect(jsonPath("$.canManage").value(true))
@@ -75,7 +83,7 @@ class AwardRegistrationIT extends PostgresIntegrationTest {
 
 	@Test
 	void softDeletesOnlyTheManagedDraftAtTheCurrentVersionAndRetainsItsConfiguration() throws Exception {
-		var owner = participant("draft-owner");
+		var owner = creator("draft-owner");
 		var other = participant("another-organizer");
 		var config = definition();
 		config.putObject("forms").putArray("team").addObject().put("key", "background").put("label", "Background & Goals")
@@ -113,7 +121,7 @@ class AwardRegistrationIT extends PostgresIntegrationTest {
 
 	@Test
 	void validatesAndPreservesTheOptionalActivityContactsThroughPublication() throws Exception {
-		var creator = participant("creator");
+		var creator = creator("creator");
 		var reader = participant("reader");
 		var config = definition();
 		var contacts = config.putObject("contacts").put("coordinatorEmail", "creator@example.test").put("departmentEmail", "invalid");
@@ -138,8 +146,47 @@ class AwardRegistrationIT extends PostgresIntegrationTest {
 	}
 
 	@Test
+	void requiresVerifiedIdentityForBothCreationRequestsAndRetainsDraftOwnershipAfterRevocation() throws Exception {
+		var outside = UUID.fromString(insertProfile("outside@example.test", "Outside", "admin"));
+		var ntCreator = participant("nt-creator");
+		var emailCreator = participant("email-creator");
+		jdbc.update("INSERT INTO award_event_creators(nt,email) VALUES ('nt101',NULL),('different-nt','verified@example.test'),(NULL,'outside@example.test')");
+		jdbc.update("""
+				INSERT INTO sso_identities(tenant_id,object_id,profile_id,verified_email,nt) VALUES
+				  (gen_random_uuid(),gen_random_uuid(),?,'different@example.test','NT101'),
+				  (gen_random_uuid(),gen_random_uuid(),?,'VERIFIED@example.test','unlisted-nt')
+				""", ntCreator, emailCreator);
+
+		mvc.perform(get(AWARDS + "/creation/access")).andExpect(status().isUnauthorized());
+		mvc.perform(get(AWARDS + "/creation/access").with(asParticipant(outside)))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.canCreate").value(false));
+		mvc.perform(create("denied-json", definition()).with(asParticipant(outside))).andExpect(status().isForbidden());
+		var payload = json.createObjectNode().put("slug", "multipart-created").set("definition", definition());
+		var request = new MockMultipartFile("request", "", MediaType.APPLICATION_JSON_VALUE,
+				payload.toString().getBytes(StandardCharsets.UTF_8));
+		mvc.perform(multipart(AWARDS).file(request).with(asParticipant(outside))).andExpect(status().isForbidden());
+		for (UUID user : new UUID[]{ntCreator, emailCreator}) {
+			mvc.perform(get(AWARDS + "/creation/access").with(asParticipant(user)))
+					.andExpect(status().isOk()).andExpect(jsonPath("$.canCreate").value(true));
+		}
+		mvc.perform(create("nt-created", definition()).with(asParticipant(ntCreator))).andExpect(status().isCreated());
+		mvc.perform(multipart(AWARDS).file(request).with(asParticipant(emailCreator))).andExpect(status().isCreated());
+
+		jdbc.update("DELETE FROM award_event_creators WHERE nt='nt101'");
+		mvc.perform(get(AWARDS + "/creation/access").with(asParticipant(ntCreator)))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.canCreate").value(false));
+		mvc.perform(create("denied-after-revocation", definition()).with(asParticipant(ntCreator))).andExpect(status().isForbidden());
+		mvc.perform(save("nt-created", 1, definition()).with(asParticipant(ntCreator)))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.version").value(2));
+		mvc.perform(post(AWARDS + "/nt-created/publish").with(asParticipant(ntCreator)).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"version\":2}")).andExpect(status().isOk());
+		mvc.perform(get(AWARDS + "/nt-created").with(asParticipant(outside)))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.published").value(true));
+	}
+
+	@Test
 	void allNewTracksNeedAtLeastOneNonblankDescriptionAndOtherEnglishRequirementsRemain() throws Exception {
-		var user = participant("creator");
+		var user = creator("creator");
 		var config = definition();
 		var second = config.withArray("tracks").addObject().put("id", "quality");
 		second.putObject("name").put("en", "Quality");
@@ -157,7 +204,7 @@ class AwardRegistrationIT extends PostgresIntegrationTest {
 
 	@Test
 	void oldDraftMustSaveOneEventRubricBeforePublication() throws Exception {
-		var owner = participant("rubric-owner");
+		var owner = creator("rubric-owner");
 		var config = definition();
 		config.putObject("criteriaByType").putObject("team").putArray("impact").addObject().put("label", "Impact").put("weight", 100);
 		mvc.perform(create("by-track", config).with(asParticipant(owner))).andExpect(status().isBadRequest());

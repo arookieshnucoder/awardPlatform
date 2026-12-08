@@ -46,6 +46,7 @@ class AwardRosterImportIT extends PostgresIntegrationTest {
 	@BeforeEach
 	void setUp() throws Exception {
 		owner = profile("owner");
+		grantAwardCreation(owner);
 		String open = "{\"opensAt\":\"2020-01-01T00:00:00Z\",\"closesAt\":\"2100-01-01T00:00:00Z\"}";
 		definition = json.readValue("""
 				{"title":{"en":"Workbook test"},"organizer":"Local","timezone":"Asia/Shanghai","nominationType":"both",

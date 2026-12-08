@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import wtf.hackhub.application.award.ConfiguredNominations.Decision;
+import wtf.hackhub.application.award.ConfiguredNominations.DraftInput;
 import wtf.hackhub.application.award.ConfiguredNominations.Nomination;
 import wtf.hackhub.application.award.ConfiguredNominations.Submission;
 import wtf.hackhub.application.storage.StoragePort;
@@ -40,6 +41,7 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 	@BeforeEach
 	void setUpNominationEvent() throws Exception {
 		owner = profile("owner", "admin");
+		grantAwardCreation(owner);
 		author = profile("author", "participant");
 		hod = profile("hod", "participant");
 		otherHod = profile("otherhod", "participant");
@@ -95,6 +97,40 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 	}
 	private void error(HttpStatus status, org.junit.jupiter.api.function.Executable action) {
 		assertThat(assertThrows(ResponseStatusException.class, action).getStatusCode()).isEqualTo(status);
+	}
+
+	@Test
+	void privateDraftsSurviveFailedSubmissionAndAreConsumedOnlyOnTheMatchingSuccessfulSubmission() {
+		slug = createEvent(true);
+		var draft = json.createObjectNode().put("title", "Unfinished").put("trackId", "customer");
+		draft.putObject("answers");
+		var otherDraft = draft.deepCopy().put("title", "Second draft").put("trackId", "innovation");
+		int version = directory.get(author, slug).version();
+		var input = new DraftInput(version, draft);
+		assertThat(nominations.saveDraft(author, slug, "team", "customer", null, null, input).payload()).isEqualTo(draft);
+		assertThat(nominations.saveDraft(author, slug, "team", "innovation", null, null, new DraftInput(version, otherDraft)).payload()).isEqualTo(otherDraft);
+		error(HttpStatus.BAD_REQUEST, () -> nominations.saveDraft(author, slug, "team", "innovation", null, null, input));
+		assertThat(nominations.draft(author, slug, "team", "customer", null, null).payload()).isEqualTo(draft);
+		assertThat(nominations.draft(owner, slug, "team", "customer", null, null).payload()).isNull();
+		assertThat(nominations.draft(author, slug, "individual", "customer", null, null).payload()).isNull();
+		assertThat(nominations.mine(author, slug)).isEmpty();
+		assertThat(nominations.approvals(hod, slug)).isEmpty();
+		assertThat(nominations.manage(owner, slug)).isEmpty();
+		error(HttpStatus.BAD_REQUEST, () -> nominations.submit(author, slug, team(json.createObjectNode(), null)));
+		assertThat(nominations.draft(author, slug, "team", "customer", null, null).payload()).isEqualTo(draft);
+		var submitted = nominations.submit(author, slug, team(answers(), null));
+		assertThat(submitted.status()).isEqualTo("pending");
+		assertThat(nominations.draft(author, slug, "team", "customer", null, null).payload()).isNull();
+		assertThat(nominations.draft(author, slug, "team", "innovation", null, null).payload()).isEqualTo(otherDraft);
+
+		nominations.decide(hod, slug, submitted.id(), new Decision(1, "rejected", "Please update"));
+		nominations.saveDraft(author, slug, "team", null, submitted.id(), 1, new DraftInput(version, otherDraft));
+		assertThat(nominations.draft(author, slug, "team", null, submitted.id(), 1).payload()).isEqualTo(otherDraft);
+		assertThat(nominations.detail(hod, slug, submitted.id()).answers()).isEqualTo(answers());
+		error(HttpStatus.NOT_FOUND, () -> nominations.draft(owner, slug, "team", null, submitted.id(), 1));
+		assertThat(nominations.resubmit(author, slug, submitted.id(), team(answers(), 1)).revision()).isEqualTo(2);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM award_nomination_drafts WHERE source_id=?", Integer.class, submitted.id())).isZero();
+		assertThat(nominations.draft(author, slug, "team", "innovation", null, null).payload()).isEqualTo(otherDraft);
 	}
 
 	@Test

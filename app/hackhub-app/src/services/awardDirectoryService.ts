@@ -89,6 +89,7 @@ export const awardDirectory = {
     return api.get<AwardPage>(`${endpoint}?${params}`)
   },
   highlights: () => api.get<AwardHighlights>(`${endpoint}?highlights`),
+  creationAccess: () => api.get<{ canCreate: boolean }>(`${endpoint}/creation/access`),
   get: (slug: string) => api.get<AwardEvent>(eventEndpoint(slug)),
   create: (slug: string, definition: AwardDefinition, roster?: File, votingRoster?: File) =>
     api.post<AwardEvent>(endpoint, draftRequest({ slug, definition }, roster, votingRoster)),

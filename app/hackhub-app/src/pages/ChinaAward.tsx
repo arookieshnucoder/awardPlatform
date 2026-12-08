@@ -61,6 +61,15 @@ function Bookmark({ event, locale, userId }: { event: AwardEvent; locale: Locale
   </>
 }
 
+function useCreationAccess(userId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['award-directory', userId, 'creation-access'],
+    queryFn: awardDirectory.creationAccess,
+    enabled,
+    retry: false,
+  })
+}
+
 function Directory({ view, home = false, locale, userId }: {
   view: AwardView; home?: boolean; locale: Locale; userId: string
 }) {
@@ -79,6 +88,7 @@ function Directory({ view, home = false, locale, userId }: {
     enabled: home,
   })
   const zh = locale === 'zh'
+  const creationAccess = useCreationAccess(userId, view !== 'following')
   const matches = events.data?.content ?? []
   const featured = highlights.data?.featured ?? []
   const pageCount = events.data ? Math.ceil(events.data.total / events.data.pageSize) : 0
@@ -110,7 +120,8 @@ function Directory({ view, home = false, locale, userId }: {
             {(Object.keys(statusNames) as (keyof typeof statusNames)[]).filter((key) => key !== 'draft' || view === 'organized')
               .map((key) => <option key={key} value={key}>{text(statusNames[key], locale)}</option>)}
           </select>
-          {view !== 'following' && <Link className="secondary" to={directoryPath + '/manage'}>{zh ? '＋ 创建活动' : '+ Create event'}</Link>}
+          {view !== 'following' && !creationAccess.isError && creationAccess.data?.canCreate === true &&
+            <Link className="secondary" to={directoryPath + '/manage'}>{zh ? '＋ 创建活动' : '+ Create event'}</Link>}
         </div>
       </div>
       {loading && <p role="status">{zh ? '正在加载活动…' : 'Loading events…'}</p>}
@@ -330,6 +341,7 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
 function Manage({ locale, userId, creatorEmail }: { locale: Locale; userId: string; creatorEmail: string }) {
   const [search] = useSearchParams()
   const slug = search.get('edit')
+  const creationAccess = useCreationAccess(userId, !slug)
   const event = useQuery({
     queryKey: ['award-directory', userId, 'event', slug],
     queryFn: () => awardDirectory.get(slug ?? ''),
@@ -337,6 +349,8 @@ function Manage({ locale, userId, creatorEmail }: { locale: Locale; userId: stri
   })
   if (slug && event.isPending) return <p className="wrap" role="status">{locale === 'zh' ? '正在加载草稿…' : 'Loading draft…'}</p>
   if (slug && (!event.data?.canManage || event.data.published)) return <Navigate to={viewPaths.organized} replace />
+  if (!slug && creationAccess.isPending) return <p className="wrap" role="status">{locale === 'zh' ? '正在加载活动权限…' : 'Loading event permissions…'}</p>
+  if (!slug && (creationAccess.isError || creationAccess.data?.canCreate !== true)) return <Navigate to={viewPaths.organized} replace />
   return <>
     <Directory view="organized" {...{ locale, userId }} />
     <Suspense fallback={<p className="wrap" role="status">{locale === 'zh' ? '正在加载活动表单…' : 'Loading event form…'}</p>}>

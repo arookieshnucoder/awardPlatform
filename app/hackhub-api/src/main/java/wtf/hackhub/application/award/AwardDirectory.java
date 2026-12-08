@@ -164,9 +164,19 @@ public class AwardDirectory {
 		return event(row, caller, includeImages, includeImages);
 	}
 
+	public boolean canCreate(UUID user) {
+		return Boolean.TRUE.equals(db.queryForObject(AwardWorkflowAccess.VERIFIED + """
+				SELECT EXISTS (
+				    SELECT 1 FROM verified v WHERE v.profile_id = ? AND
+				        CASE WHEN EXISTS (SELECT 1 FROM award_event_creators c WHERE c.nt = lower(v.nt)) THEN true
+				             ELSE EXISTS (SELECT 1 FROM award_event_creators c WHERE c.email = v.email) END
+				)
+				""", Boolean.class, user));
+	}
+
 	@Transactional
 	public Event create(UUID user, String slug, AwardDefinition definition) {
-		caller(user);
+		if (!canCreate(user)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Activity creation access is required.");
 		definition.validate();
 		definition.validateTrackDescriptions(List.of());
 		var id = UUID.randomUUID();

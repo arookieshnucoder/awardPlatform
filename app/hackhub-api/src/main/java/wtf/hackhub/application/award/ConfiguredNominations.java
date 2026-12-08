@@ -39,7 +39,12 @@ public class ConfiguredNominations {
 	private static final Pattern INVISIBLE_TEXT = Pattern.compile("(?U)[\\s\\p{Cf}]*");
 	private static final Pattern UUID_TEXT = Pattern.compile("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", Pattern.CASE_INSENSITIVE);
 	private static final String FORMATS_KEY = "_formats";
+	private static final String DRAFT_SCOPE = """
+			WHERE event_id=? AND submitter_id=? AND nomination_type=?
+			  AND track_id IS NOT DISTINCT FROM ? AND source_id IS NOT DISTINCT FROM ? AND source_revision IS NOT DISTINCT FROM ?
+			""";
 	private static final long MIB = 1024L * 1024;
+	private static final long MAX_DRAFT_CHARACTERS = 16 * MIB;
 	private static final Set<String> IMAGES = Set.of("image/jpeg", "image/png", "image/webp");
 	private static final Set<String> TEAM_DOCUMENTS = Set.of("application/pdf", "text/plain", "text/markdown", "application/zip");
 	private final AwardWorkflowAccess access;
@@ -73,6 +78,9 @@ public class ConfiguredNominations {
 	public record Decision(@Positive int revision,
 			@jakarta.validation.constraints.Pattern(regexp = "approved|rejected") @NotNull String decision,
 			@Size(max = 5000) String comment) {}
+
+	public record DraftInput(@Positive int eventVersion, @NotNull ObjectNode payload) {}
+	public record Draft(JsonNode payload) {}
 
 	public record Nomination(UUID id, String nominationType, String trackId, String title, String department,
 			UUID submitterId, String submitterName, UUID hodId, String status, int revision, JsonNode answers,
@@ -178,6 +186,66 @@ public class ConfiguredNominations {
 		throw missing();
 	}
 
+	public Draft draft(UUID user, String slug, String type, String trackId, UUID source, Integer revision) {
+		var event = access.event(user, slug);
+		var track = draftScopeTrack(user, event, type, trackId, source, revision);
+		var payload = db.queryForList("SELECT payload::text FROM award_nomination_drafts " + DRAFT_SCOPE + " AND config_version=?",
+				String.class, event.id(), user, type, track, source, revision, event.version()).stream().findFirst();
+		try {
+			return new Draft(payload.isPresent() ? json.readTree(payload.get()) : null);
+		} catch (JsonProcessingException e) {
+			throw new IllegalStateException("Invalid stored nomination draft.", e);
+		}
+	}
+
+	@Transactional
+	public Draft saveDraft(UUID user, String slug, String type, String trackId, UUID source, Integer revision, DraftInput input) {
+		var event = access.eventForWrite(user, slug);
+		lockDraft(event.id(), user, type);
+		var track = draftScopeTrack(user, event, type, trackId, source, revision);
+		if (track != null && !track.equals(input.payload().path("trackId").textValue()))
+			throw bad("The draft track must match the selected track.");
+		access.requireOpen(event, source == null ? "nomination" : "resubmission");
+		if (input.eventVersion() != event.version()) throw conflict("The event form changed. Reopen it before saving.");
+		if (source == null && !Boolean.TRUE.equals(event.definition().allowMultipleNominations())
+				&& submissionSlots(user, slug).stream().anyMatch(slot -> type.equals(slot.nominationType())))
+			throw conflict("You already submitted this nomination type for this event.");
+		var payload = input.payload().toString();
+		if (payload.length() > MAX_DRAFT_CHARACTERS) throw bad("This nomination draft is too large.");
+		db.update("""
+				INSERT INTO award_nomination_drafts(event_id,submitter_id,nomination_type,track_id,source_id,source_revision,config_version,payload)
+				VALUES(?,?,?,?,?,?,?,?::jsonb)
+				ON CONFLICT ON CONSTRAINT award_nomination_drafts_scope_key
+				DO UPDATE SET config_version=excluded.config_version,payload=excluded.payload,updated_at=now()
+				""", event.id(), user, type, track, source, revision, event.version(), payload);
+		return new Draft(input.payload());
+	}
+
+	private String draftScopeTrack(UUID user, AwardDirectory.Event event, String type, String trackId, UUID source, Integer revision) {
+		fields(event.definition(), type);
+		author(event, user);
+		if ((source == null) != (revision == null) || (revision != null && revision < 1))
+			throw bad("Use a nomination ID and its current revision together.");
+		if (source == null) {
+			requireTrack(event, trackId);
+			return trackId;
+		}
+		var current = load(event.id(), source);
+		if (!user.equals(current.submitterId())) throw missing();
+		if (!type.equals(current.nominationType()) || current.revision() != revision || !"rejected".equals(current.status()))
+			throw conflict("Only the current rejected revision can be edited.");
+		return null;
+	}
+
+	private void lockDraft(UUID event, UUID user, String type) {
+		db.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", rs -> {},
+				"award-nomination-draft:" + event + ":" + user + ":" + type);
+	}
+
+	private void clearDraft(UUID event, UUID user, String type, String track, UUID source, Integer revision) {
+		db.update("DELETE FROM award_nomination_drafts " + DRAFT_SCOPE, event, user, type, track, source, revision);
+	}
+
 	@Transactional
 	public Nomination submit(UUID user, String slug, Submission input) {
 		var event = access.eventForWrite(user, slug);
@@ -186,6 +254,7 @@ public class ConfiguredNominations {
 		var member = assignment.employee();
 		var evidence = validate(event, user, input);
 		access.requireOpen(event, "nomination");
+		lockDraft(event.id(), user, input.nominationType());
 		boolean singleSlot = !Boolean.TRUE.equals(event.definition().allowMultipleNominations());
 		var id = !singleSlot && input.submissionId() != null ? input.submissionId() : UUID.randomUUID();
 		int added = db.update("""
@@ -206,12 +275,14 @@ public class ConfiguredNominations {
 					: "This submission identifier is already in use.");
 		}
 		recordSubmission(event.id(), id, user);
+		clearDraft(event.id(), user, input.nominationType(), input.trackId(), null, null);
 		return load(event.id(), id);
 	}
 
 	@Transactional
 	public Nomination resubmit(UUID user, String slug, UUID id, Submission input) {
 		var event = access.eventForWrite(user, slug);
+		lockDraft(event.id(), user, input.nominationType());
 		lock(event.id(), id);
 		var current = load(event.id(), id);
 		if (!user.equals(current.submitterId())) throw missing();
@@ -231,6 +302,7 @@ public class ConfiguredNominations {
 				""", input.trackId(), input.title().strip(), evidence.storedAnswers().toString(), evidence.members().toString(),
 				evidence.files().toString(), event.version(), assignment.profileHead(), assignment.workbookHead(), member.name(), member.department(), event.id(), id);
 		recordSubmission(event.id(), id, user);
+		clearDraft(event.id(), user, input.nominationType(), null, id, input.revision());
 		return load(event.id(), id);
 	}
 
@@ -307,14 +379,18 @@ public class ConfiguredNominations {
 		return d.forms().getOrDefault(type, List.of());
 	}
 
+	private void requireTrack(AwardDirectory.Event event, String trackId) {
+		if (event.definition().tracks().stream().noneMatch(t -> t.id().equals(trackId)))
+			throw bad("Choose a track from this event.");
+	}
+
 	private Evidence validate(AwardDirectory.Event event, UUID user, Submission input) {
 		if (INVISIBLE_TEXT.matcher(input.title()).matches()) throw bad("Enter a nomination title.");
 		var fields = fields(event.definition(), input.nominationType());
 		var titleField = fields.stream().filter(AwardDefinition.Field::isNominationTitle).findFirst().orElse(null);
 		if (titleField != null && titleField.maxCharacters() != null && input.title().length() > titleField.maxCharacters())
 			throw bad("Character limit exceeded for " + titleField.label());
-		if (event.definition().tracks().stream().noneMatch(t -> t.id().equals(input.trackId())))
-			throw bad("Choose a track from this event.");
+		requireTrack(event, input.trackId());
 		var answers = input.answers();
 		var validKeys = new HashSet<String>();
 		var formats = input.formats();

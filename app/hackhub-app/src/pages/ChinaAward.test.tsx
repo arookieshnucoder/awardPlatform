@@ -10,7 +10,9 @@ import { useAuthStore } from '../store/authStore'
 import ChinaAward from './ChinaAward'
 
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }))
-vi.mock('../services/awardDirectoryService', () => ({ awardDirectory: { get: vi.fn(), list: vi.fn(), highlights: vi.fn(), follow: vi.fn(), deleteDraft: vi.fn() } }))
+vi.mock('../services/awardDirectoryService', () => ({
+  awardDirectory: { get: vi.fn(), list: vi.fn(), highlights: vi.fn(), follow: vi.fn(), deleteDraft: vi.fn(), creationAccess: vi.fn() },
+}))
 vi.mock('../services/configuredAwardWorkflow', async (importOriginal) => ({
   ...await importOriginal<typeof import('../services/configuredAwardWorkflow')>(),
   awardWorkflow: { access: vi.fn(), mine: vi.fn() },
@@ -27,6 +29,7 @@ beforeEach(() => {
   vi.mocked(awardWorkflow.mine).mockResolvedValue([])
   vi.mocked(awardDirectory.list).mockResolvedValue(awardPage([]))
   vi.mocked(awardDirectory.highlights).mockResolvedValue({ featured: [], upcoming: [] })
+  vi.mocked(awardDirectory.creationAccess).mockResolvedValue({ canCreate: false })
   useAuthStore.setState({ user: { id: 'employee', name: 'Employee', email: 'employee@example.test', role: 'participant', skills: [] } })
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); useAuthStore.setState({ user: null }) })
@@ -41,12 +44,25 @@ function awardPage(content: AwardEvent[], page = 0, total = content.length) {
   return { content, page, pageSize: 12, total }
 }
 
-it('lets an employee with no existing events create their first award from the homepage', async () => {
+it('lets a listed employee create their first award from the homepage', async () => {
+  vi.mocked(awardDirectory.creationAccess).mockResolvedValue({ canCreate: true })
   open('/')
   fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
   expect(screen.getByRole('link', { name: 'Organized Events' })).toHaveAttribute('href', '/award-events/organized')
-  fireEvent.click(screen.getByRole('link', { name: '+ Create event' }))
+  fireEvent.click(await screen.findByRole('link', { name: '+ Create event' }))
   expect(await screen.findByRole('heading', { name: 'Create a draft' })).toBeInTheDocument()
+})
+
+it.each(['/', '/award-events', '/award-events/organized'])('hides event creation for an unlisted user at %s', async path => {
+  open(path)
+  expect(await screen.findByText('No matching events.')).toBeVisible()
+  expect(screen.queryByRole('link', { name: '+ Create event' })).not.toBeInTheDocument()
+})
+
+it('blocks direct creation for an unlisted user while keeping Organized Events available', async () => {
+  open('/award-events/manage')
+  expect(await screen.findByRole('heading', { name: 'Organized Events' })).toBeVisible()
+  expect(screen.queryByRole('heading', { name: 'Create a draft' })).not.toBeInTheDocument()
 })
 
 it('keeps the navigation, language switch and accessible menu in the same platform banner', () => {
@@ -74,6 +90,13 @@ const event: AwardEvent = {
 }
 
 const published: AwardEvent = { ...event, published: true }
+
+it('lets an unlisted owner edit an existing draft', async () => {
+  vi.mocked(awardDirectory.get).mockResolvedValue({ ...event, canManage: true })
+  open('/award-events/manage?edit=quality')
+  expect(await screen.findByRole('heading', { name: 'Create a draft' })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: '+ Create event' })).not.toBeInTheDocument()
+})
 
 it('displays prize photos in the overview even when there is no prize description', async () => {
   const url = 'https://storage.example.test/prize.jpg'
