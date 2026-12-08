@@ -100,7 +100,7 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 	}
 
 	@Test
-	void privateDraftsSurviveFailedSubmissionAndAreConsumedOnlyOnTheMatchingSuccessfulSubmission() {
+	void privateDraftsSurviveFailedSubmissionAndAreConsumedOnlyOnTheMatchingSuccessfulSubmission() throws Exception {
 		slug = createEvent(true);
 		var draft = json.createObjectNode().put("title", "Unfinished").put("trackId", "customer");
 		draft.putObject("answers");
