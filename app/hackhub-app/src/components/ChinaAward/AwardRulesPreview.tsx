@@ -21,19 +21,18 @@ export function AwardRulesPreview({ definition: d, locale }: { definition: Award
   const ratios = new Set(rubrics.filter(rows => rows.length > 0).map(weightRatio))
   const [ratio] = ratios
   const mixed = ratios.size > 1 || rubrics.some(rows => !rows.length)
-  const withdrawal = (allowed: boolean) => allowed ? (zh ? '可撤票' : 'Withdrawal allowed') : (zh ? '不可撤票' : 'Withdrawal disabled')
+  const voteQuota = (limit: number, scope: 'track' | 'event') => zh
+    ? (scope === 'track' ? '每个赛道' : '所有赛道合计') + '最多 ' + limit + ' 票'
+    : 'Up to ' + limit + (limit === 1 ? ' vote ' : ' votes ') + (scope === 'track' ? 'per track' : 'across all tracks')
   return <>
     <NominationRequirements definition={d} locale={locale} />
     {(d.voting || kinds.some(kind => d.votingByType?.[kind])) && <section className="chapter registration-preview">
       <h2>{zh ? '投票规则' : 'Voting rules'}</h2>
-      {d.voting && <p>{zh ? '每组最多 ' + d.voting.votesPerPool + ' 票' : 'Up to ' + d.voting.votesPerPool + ' votes per pool'}
-        {' · ' + withdrawal(d.voting.allowWithdrawal)}</p>}
+      {d.voting && <p>{voteQuota(d.voting.votesPerPool, 'track')}</p>}
       {kinds.map(kind => {
         const quota = d.votingByType?.[kind]
         if (!quota) return null
-        const scope = quota.scope === 'track' ? (zh ? '每条赛道' : 'per track') : (zh ? '所有赛道合计' : 'across all tracks')
-        return <p key={kind}><b>{kindLabel(kind, locale)}</b> · {zh ? scope + '最多 ' + quota.limit + ' 票' : 'Up to ' + quota.limit + ' votes ' + scope}
-          {' · ' + withdrawal(quota.allowWithdrawal)}</p>
+        return <p key={kind}><b>{kindLabel(kind, locale)}</b> · {voteQuota(quota.limit, quota.scope)}</p>
       })}
     </section>}
     {d.scoringEnabled !== false && ratio &&

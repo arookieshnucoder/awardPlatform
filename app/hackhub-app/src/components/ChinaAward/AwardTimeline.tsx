@@ -3,7 +3,7 @@ import type { AwardEvent, Locale } from '../../services/awardDirectoryService'
 import { formatDate, milestones, text, unscheduledStages } from './awardPresentation'
 import './AwardTimeline.css'
 
-const overviewStages = ['nomination', 'approval', 'voting', 'scoring'] as const
+const overviewStages = ['nomination', 'voting', 'scoring'] as const
 
 export function AwardTimeline({ event, locale }: { event: AwardEvent; locale: Locale }) {
   const stops = milestones(event, overviewStages)

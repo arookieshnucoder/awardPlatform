@@ -128,9 +128,10 @@ function memberAnswers(input: MemberInput) {
   return [...new Set(entries.map(entry => idsByLabel.get(entry) ?? entry))]
 }
 
-function TeamMemberPicker({ field, input, update, event, locale }: WorkflowProps & {
+function TeamMemberPicker({ field, input, update, event, locale, placeholder }: WorkflowProps & {
   field: AwardField
   input: MemberInput
+  placeholder?: string
   update: (value: MemberInput, selected?: { id: string; name: string }) => void
 }) {
   const { slug } = event
@@ -141,8 +142,8 @@ function TeamMemberPicker({ field, input, update, event, locale }: WorkflowProps
   return <CoreTeamMembersInput value={input.text} onChange={text => update({ ...input, text })} scoped={{
     label: field.label,
     required: field.required,
-    placeholder: locale === 'zh' ? '输入 @ 选择成员，或按「英文名 (部门)」直接输入，例如 Ethan Jiang (HRL-CN)。多人用分号分隔。'
-      : 'Use @ to choose a member or enter a name directly, e.g. Ethan Jiang (HRL-CN). Separate members with semicolons.',
+    placeholder: placeholder ?? (locale === 'zh' ? '输入 @ 选择成员，或按「英文名 (部门)」直接输入，例如 Ethan Jiang (HRL-CN)。多人用分号分隔。'
+      : 'Use @ to choose a member or enter a name directly, e.g. Ethan Jiang (HRL-CN). Separate members with semicolons.'),
     search,
     memberLabel: person => uniqueLabel(person.selectionLabel ?? (person.orgUnit ? `${person.name} (${person.orgUnit})` : person.name),
       Object.entries(input.labels).filter(([id]) => id !== person.id).map(([, label]) => label)),
@@ -300,8 +301,8 @@ function NominationEditor({ kind, original, done, nomineeDisplayName, ...props }
         changeAnswer: setAnswer, changeRichAnswer: setRichAnswer, upload: (field, selected) => upload.mutate({ field, selected }),
         filePreview: (field, id) => <UploadedNominationFile key={id} {...props} id={id} name={form.fileNames[id] ?? field.label} autoPreview
           image={field.type === 'image'} />,
-        memberPicker: field => {
-          if (kind === 'team' && field.key === 'core_members') return <TeamMemberPicker {...props} field={field}
+        memberPicker: (field, placeholder) => {
+          if (kind === 'team' && field.key === 'core_members') return <TeamMemberPicker {...props} field={field} placeholder={placeholder}
             input={readMemberInput(form, field.key)} update={(value, selected) => setTeamMembers(field.key, value, selected)} />
           const ids = form.answers[field.key]
           return <MemberPicker {...props} field={field} value={Array.isArray(ids) ? ids : []} names={form.memberNames}

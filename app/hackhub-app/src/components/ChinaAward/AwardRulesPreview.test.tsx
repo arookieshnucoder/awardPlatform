@@ -38,6 +38,8 @@ it('shows RBCN writing guidance only in the selected language and updates it wit
   const view = render(<AwardRulesPreview definition={definition} locale="en" />)
   const form = preview(/team.*preview form/i)
   expect(form.getByLabelText('Team Coordinator')).toHaveAttribute('readonly')
+  expect(form.getByLabelText('Core Team Members *')).toHaveAttribute('placeholder',
+    'Type @ to search for RBCN associates. Separate multiple members with ";", or enter names and departments directly.')
   const background = form.getByRole('textbox', { name: /Background & Goals/ })
   const achievements = form.getByRole('textbox', { name: /Key Achievements/ })
   expect(background).toHaveAttribute('placeholder', backgroundField.help)
@@ -57,6 +59,8 @@ it('shows RBCN writing guidance only in the selected language and updates it wit
     field.key === 'background' ? { ...field, helpZh: undefined } : field) } }
   view.rerender(<AwardRulesPreview definition={savedDefinition} locale="zh" />)
   expect(form.getByLabelText('提名赛道')).toHaveValue('delivery')
+  expect(form.getByLabelText('Core Team Members *')).toHaveAttribute('placeholder',
+    '输入 @ 搜索 RBCN 员工，多位成员用 “;” 分隔，或直接输入姓名和部门。')
   expect(background).toHaveAttribute('placeholder', backgroundField.helpZh)
   expect(achievements).toHaveAttribute('placeholder', achievementsField.helpZh)
   expect(values).toHaveAccessibleName('Values in Action（使命必达） *')
@@ -70,8 +74,8 @@ it('shows RBCN writing guidance only in the selected language and updates it wit
 
 it('distinguishes the two BD voting pools and attaches required and optional materials to the right form', () => {
   render(<AwardRulesPreview definition={{ ...legacyDraft, ...createBdRegistrationTemplate() }} locale="zh" />)
-  expect(screen.getByText('团队', { selector: 'b' }).parentElement).toHaveTextContent('团队 · 每条赛道最多 5 票 · 可撤票')
-  expect(screen.getByText('个人', { selector: 'b' }).parentElement).toHaveTextContent('个人 · 所有赛道合计最多 5 票 · 可撤票')
+  expect(screen.getByText('团队', { selector: 'b' }).parentElement).toHaveTextContent(/^团队 · 每个赛道最多 5 票$/)
+  expect(screen.getByText('个人', { selector: 'b' }).parentElement).toHaveTextContent(/^个人 · 所有赛道合计最多 5 票$/)
   const team = preview(/团队.*预览表单/)
   expect(team.getByLabelText('Project Name *')).toBeRequired()
   expect(team.getByLabelText(/Achievement Summary/)).toHaveAttribute('readonly')
@@ -125,11 +129,12 @@ it('renders an older draft without inventing rules, and still displays its exist
   expect(screen.getByRole('heading', { name: 'Nomination requirements' })).toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: 'Scoring criteria' })).not.toBeInTheDocument()
   view.rerender(<AwardRulesPreview definition={{
-    ...legacyDraft, voting: { votesPerPool: 4, allowWithdrawal: false, sameDepartmentLimit: 0 },
+    ...legacyDraft, voting: { votesPerPool: 1, allowWithdrawal: false, sameDepartmentLimit: 0 },
     criteria: [{ label: 'Project impact', weight: 100 }],
     forms: { team: [{ key: 'proof', label: 'Evidence source', type: 'select', options: ['Design', 'Process'], required: false }] },
   }} locale="en" />)
-  expect(screen.getByText('Up to 4 votes per pool · Withdrawal disabled')).toBeVisible()
+  expect(screen.getByText('Up to 1 vote per track')).toBeVisible()
+  expect(screen.queryByText(/withdrawal/i)).not.toBeInTheDocument()
   expect(screen.getByText('100%')).toBeVisible()
   expect(screen.queryByRole('button', { name: /Individual/ })).not.toBeInTheDocument()
   const form = preview(/Team.*Preview form/)

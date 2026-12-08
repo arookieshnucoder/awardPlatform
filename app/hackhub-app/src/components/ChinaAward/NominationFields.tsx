@@ -9,6 +9,11 @@ import { nominationFieldLabel } from './registrationRules'
 import { nominationTitleField } from './workflowStage'
 import { savedRbcnPromptTranslation } from './rbcnRegistrationTemplate'
 
+const rbcnTeamMemberPrompt = {
+  en: 'Type @ to search for RBCN associates. Separate multiple members with ";", or enter names and departments directly.',
+  zh: '输入 @ 搜索 RBCN 员工，多位成员用 “;” 分隔，或直接输入姓名和部门。',
+}
+
 interface FormEditor {
   title: string
   coordinator: string
@@ -22,7 +27,7 @@ interface FormEditor {
   changeRichAnswer: (key: string, value: string, format?: NominationAnswer) => void
   upload: (field: AwardField, file: File) => void
   filePreview: (field: AwardField, id: string) => ReactNode
-  memberPicker: (field: AwardField) => ReactNode
+  memberPicker: (field: AwardField, placeholder?: string) => ReactNode
 }
 
 /** Both the live form and its preview render the same activity definition in field order. */
@@ -85,10 +90,12 @@ export function NominationFields({ definition, kind, locale, editor }: {
         </div>
       }
       if (field.type === 'members') {
-        if (editor) return <div key={field.key}>{editor.memberPicker(field)}</div>
+        const coreTeam = kind === 'team' && field.key === 'core_members'
+        const placeholder = coreTeam && teamAward ? rbcnTeamMemberPrompt[locale] : undefined
+        if (editor) return <div key={field.key}>{editor.memberPicker(field, placeholder)}</div>
         return <label className="field" key={field.key}>{label}
-          {kind === 'team' && field.key === 'core_members'
-            ? <textarea rows={3} disabled placeholder={zh ? '输入 @ 搜索本届成员，多位成员用分号分隔' : 'Type @ to search event members and separate them with semicolons'} />
+          {coreTeam
+            ? <textarea rows={3} disabled placeholder={placeholder ?? (zh ? '输入 @ 搜索本届成员，多位成员用分号分隔' : 'Type @ to search event members and separate them with semicolons')} />
             : <input type="search" disabled placeholder={zh ? '输入 @ 搜索本届成员' : 'Type @ to search for event members'} />}
         </label>
       }
