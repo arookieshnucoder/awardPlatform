@@ -209,6 +209,7 @@
 .china-award .criterion-heading { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 15px; }
 .china-award .criterion-heading > :last-child { grid-column: span 2; }
 .china-award .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: 14px; font-weight: 600; }
+.china-award .workflow-field-guidance { display: grid; gap: .5rem; white-space: pre-line; color: var(--muted); font-size: .875rem; }
 .china-award .field :is(input, select, textarea) { min-width: 0; width: 100%; padding: 8px 10px; color: var(--ink); background: #fff; border: 1px solid #b6cbda; border-radius: 5px; }
 .china-award .field textarea { resize: vertical; }
 .china-award .event-form fieldset { margin: 12px 0; padding: 10px 14px 0; border: 1px solid #cfdee8; border-radius: 9px; }

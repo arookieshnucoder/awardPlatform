@@ -4,7 +4,7 @@ import { IconArrowDown, IconArrowUp } from '@tabler/icons-react'
 import type { AwardDefinition, AwardField, Locale, NominationType, TrackFieldGuidance } from '../../services/awardDirectoryService'
 import { text } from './awardPresentation'
 import { savedRbcnPromptTranslation } from './rbcnRegistrationTemplate'
-import { nominationCharacterCeiling } from './registrationRules'
+import { nominationCharacterCeiling, supportsFieldPrompts } from './registrationRules'
 
 type Tracks = AwardDefinition['tracks']
 type Forms = AwardDefinition['forms']
@@ -48,13 +48,16 @@ function NominationFieldRow({ field, locale, tracks, onChange, remove }: {
   const [selectedTrack, setSelectedTrack] = useState('')
   const track = tracks.find(row => row.id === selectedTrack) ?? tracks[0]
   const guide = track && field.guidanceByTrack?.[track.id]
-  const takesText = field.type === 'text' || field.type === 'richText'
+  const isLongText = field.type === 'richText'
+  const takesText = field.type === 'text' || isLongText
+  const hasPrompts = supportsFieldPrompts(field.type)
+  const legacyPromptTranslation = isLongText ? savedRbcnPromptTranslation(field.help) : undefined
   const options = field.options?.length ? field.options : ['']
   const changeType = (kind: AwardField['type']) => {
     const textType = kind === 'text' || kind === 'richText'
     onChange({ ...field, type: kind, options: kind === 'select' ? [''] : undefined,
       maxWords: textType ? field.maxWords : undefined, maxCharacters: textType ? field.maxCharacters : undefined,
-      guidanceByTrack: kind === 'richText' ? field.guidanceByTrack : undefined })
+      guidanceByTrack: supportsFieldPrompts(kind) ? field.guidanceByTrack : undefined })
   }
   const changeGuidance = (key: keyof TrackFieldGuidance, value: string) => {
     if (track) onChange({ ...field, guidanceByTrack: { ...field.guidanceByTrack, [track.id]: { ...guide, [key]: value } } })
@@ -76,27 +79,32 @@ function NominationFieldRow({ field, locale, tracks, onChange, remove }: {
         type="number" min={1} max={nominationCharacterCeiling(field)} value={field.maxCharacters ?? ''}
         onChange={e => onChange({ ...field, maxCharacters: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} />}
     </div>
-    {field.type === 'richText' && <div className="form-grid">
+    {hasPrompts && <div className="form-grid">
       <Textarea className="field" label={zh ? '输入框提示（中文）' : 'Input prompt (Chinese)'} rows={2} maxLength={1000}
-        value={field.helpZh ?? savedRbcnPromptTranslation(field.help) ?? ''}
+        value={field.helpZh ?? legacyPromptTranslation ?? ''}
         onChange={e => onChange({ ...field, helpZh: e.currentTarget.value })} />
       <Textarea className="field" label={zh ? '输入框提示（英文）' : 'Input prompt (English)'} rows={2} maxLength={1000}
         value={field.help ?? ''}
         onChange={e => onChange({ ...field, help: e.currentTarget.value,
-          helpZh: field.helpZh ?? savedRbcnPromptTranslation(field.help) })} />
+          helpZh: field.helpZh ?? legacyPromptTranslation })} />
     </div>}
-    {field.type === 'richText' && track && <details className="award-rule-row">
+    {hasPrompts && track && <details className="award-rule-row">
       <summary className="award-rule-toggle">{zh ? '按赛道设置说明（可选）' : 'Track-specific guidance (optional)'}</summary>
-      <p>{zh ? '为所选赛道设置字段名的括号说明和输入框提示。留空时沿用默认内容。'
-        : 'Set the text in parentheses and the input prompt for the selected track. Leave a field blank to use the default.'}</p>
+      <p>{isLongText
+        ? (zh ? '为所选赛道设置字段名的括号说明和输入框提示。留空时沿用默认内容。'
+          : 'Set the text in parentheses and the input prompt for the selected track. Leave a field blank to use the default.')
+        : (zh ? '为所选赛道设置附件提示。留空时沿用默认提示。'
+          : 'Set the attachment prompt for the selected track. Leave it blank to use the default.')}</p>
       <NativeSelect className="field" label={zh ? '配置赛道' : 'Track to configure'} value={track.id}
         data={tracks.map((row, i) => ({ value: row.id, label: text(row.name, locale) || (zh ? '赛道 ' : 'Track ') + (i + 1) }))}
         onChange={e => setSelectedTrack(e.currentTarget.value)} />
       <div className="form-grid">
-        <TextInput className="field" label={zh ? '括号说明（英文）' : 'Parenthetical label (English)'} maxLength={150}
-          value={guide?.labelSuffix ?? ''} onChange={e => changeGuidance('labelSuffix', e.currentTarget.value)} />
-        <TextInput className="field" label={zh ? '括号说明（中文）' : 'Parenthetical label (Chinese)'} maxLength={150}
-          value={guide?.labelSuffixZh ?? ''} onChange={e => changeGuidance('labelSuffixZh', e.currentTarget.value)} />
+        {isLongText && <>
+          <TextInput className="field" label={zh ? '括号说明（英文）' : 'Parenthetical label (English)'} maxLength={150}
+            value={guide?.labelSuffix ?? ''} onChange={e => changeGuidance('labelSuffix', e.currentTarget.value)} />
+          <TextInput className="field" label={zh ? '括号说明（中文）' : 'Parenthetical label (Chinese)'} maxLength={150}
+            value={guide?.labelSuffixZh ?? ''} onChange={e => changeGuidance('labelSuffixZh', e.currentTarget.value)} />
+        </>}
         <Textarea className="field" label={zh ? '赛道输入框提示（英文）' : 'Track input prompt (English)'} rows={3} maxLength={1000}
           value={guide?.help ?? ''} onChange={e => changeGuidance('help', e.currentTarget.value)} />
         <Textarea className="field" label={zh ? '赛道输入框提示（中文）' : 'Track input prompt (Chinese)'} rows={3} maxLength={1000}

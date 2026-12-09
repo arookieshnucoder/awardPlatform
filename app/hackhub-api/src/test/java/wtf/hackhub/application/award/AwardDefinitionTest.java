@@ -55,11 +55,14 @@ class AwardDefinitionTest {
 	}
 
 	@Test
-	void trackGuidanceRoundTripsOnlyForLongTextAndRegisteredTracks() throws Exception {
+	void trackGuidanceRoundTripsForLongTextAndAttachmentsOnRegisteredTracks() throws Exception {
 		var draft = read("""
 				{"forms":{"team":[{"key":"values","label":"Values in Action","type":"richText","required":true,
 				 "guidanceByTrack":{"customer":{"labelSuffix":"Customer outcomes","labelSuffixZh":"客户成果",
-				 "help":"Describe the outcome.","helpZh":"请描述成果。"}}}]}}
+				 "help":"Describe the outcome.","helpZh":"请描述成果。"}}},
+				 {"key":"attachment","label":"Supporting Attachment","type":"attachment","required":false,
+				 "help":"Upload a summary.","helpZh":"请上传摘要。",
+				 "guidanceByTrack":{"customer":{"help":"Include customer evidence.","helpZh":"请附上客户资料。"}}}]}}
 				""");
 		assertThat(VALIDATION.getValidator().validate(draft)).isEmpty();
 		assertDoesNotThrow(draft::validate);
@@ -67,8 +70,10 @@ class AwardDefinitionTest {
 
 		var json = JSON.writeValueAsString(draft);
 		var wrongType = JSON.readValue(json.replace("\"richText\"", "\"text\""), AwardDefinition.class);
+		var imageGuidance = JSON.readValue(json.replace("\"type\":\"attachment\"", "\"type\":\"image\""), AwardDefinition.class);
 		var wrongTrack = JSON.readValue(json.replace("\"customer\":", "\"missing\":"), AwardDefinition.class);
 		assertThrows(ResponseStatusException.class, wrongType::validate);
+		assertThrows(ResponseStatusException.class, imageGuidance::validate);
 		assertThrows(ResponseStatusException.class, wrongTrack::validate);
 	}
 

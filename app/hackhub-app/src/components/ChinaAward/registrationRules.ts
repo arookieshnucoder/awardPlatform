@@ -13,6 +13,10 @@ export function nominationCharacterCeiling(field: AwardField) {
   return field.type === 'text' && (field.key === 'project_name' || field.key === 'team_name') ? 170 : 27_200
 }
 
+export function supportsFieldPrompts(type: AwardField['type']) {
+  return type === 'richText' || type === 'attachment'
+}
+
 export function nominationFieldLabel(field: AwardField, trackId: string, locale: Locale) {
   const guidance = field.type === 'richText' ? field.guidanceByTrack?.[trackId] : undefined
   const suffix = (locale === 'zh' ? guidance?.labelSuffixZh || guidance?.labelSuffix : guidance?.labelSuffix || guidance?.labelSuffixZh)?.trim()
@@ -22,13 +26,13 @@ export function nominationFieldLabel(field: AwardField, trackId: string, locale:
 }
 
 function prepareTrackGuidance(field: AwardField, tracks: RegistrationRules['tracks']) {
-  if (field.type !== 'richText' || !field.guidanceByTrack) return undefined
+  if (!supportsFieldPrompts(field.type) || !field.guidanceByTrack) return undefined
   const entries = tracks.flatMap(({ id }) => {
     const guide = field.guidanceByTrack?.[id]
     if (!guide) return []
     const cleaned: TrackFieldGuidance = {
-      labelSuffix: guide.labelSuffix?.trim() || undefined,
-      labelSuffixZh: guide.labelSuffixZh?.trim() || undefined,
+      labelSuffix: field.type === 'richText' ? guide.labelSuffix?.trim() || undefined : undefined,
+      labelSuffixZh: field.type === 'richText' ? guide.labelSuffixZh?.trim() || undefined : undefined,
       help: guide.help?.trim() || undefined,
       helpZh: guide.helpZh?.trim() || undefined,
     }

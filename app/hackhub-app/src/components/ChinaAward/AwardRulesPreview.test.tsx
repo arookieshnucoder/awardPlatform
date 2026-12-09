@@ -72,6 +72,26 @@ it('shows RBCN writing guidance only in the selected language and updates it wit
   expect(values).toHaveAttribute('placeholder', delivery.zh)
 })
 
+it('shows localized attachment instructions under the field and falls back when the track has no override', () => {
+  const definition: AwardDefinition = {
+    ...legacyDraft,
+    tracks: [...legacyDraft.tracks, { id: 'delivery', name: { en: 'Delivery' } }],
+    forms: { team: [{ key: 'attachment', type: 'attachment', label: 'Supporting Attachment', required: false,
+      help: 'Upload a summary.', helpZh: '请上传摘要。',
+      guidanceByTrack: { process: { help: 'Include the process results.', helpZh: '请附上流程结果。' } },
+    }] },
+  }
+  const view = render(<AwardRulesPreview definition={definition} locale="en" />)
+  const form = preview(/team.*preview form/i)
+  const input = form.getByLabelText('Supporting Attachment')
+  expect(input).toHaveAccessibleDescription('Include the process results.')
+  expect(form.getByText('Include the process results.')).toHaveClass('workflow-field-guidance')
+  view.rerender(<AwardRulesPreview definition={definition} locale="zh" />)
+  expect(input).toHaveAccessibleDescription('请附上流程结果。')
+  fireEvent.change(form.getByLabelText('提名赛道'), { target: { value: 'delivery' } })
+  expect(input).toHaveAccessibleDescription('请上传摘要。')
+})
+
 it('distinguishes the two BD voting pools and attaches required and optional materials to the right form', () => {
   render(<AwardRulesPreview definition={{ ...legacyDraft, ...createBdRegistrationTemplate() }} locale="zh" />)
   expect(screen.getByText('团队', { selector: 'b' }).parentElement).toHaveTextContent(/^团队 · 每个赛道最多 5 票$/)

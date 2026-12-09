@@ -188,9 +188,10 @@ public record AwardDefinition(
 					throw badRequest("Set a valid text character limit for " + field.label() + " (up to " + field.characterLimitCeiling() + ").");
 				}
 				var guidance = field.guidanceByTrack();
+				boolean supportsGuidance = "richText".equals(field.type()) || "attachment".equals(field.type());
 				if (guidance != null && !guidance.isEmpty()
-						&& (!"richText".equals(field.type()) || !trackIds.containsAll(guidance.keySet()))) {
-					throw badRequest("Track-specific guidance requires a long-text field and registered tracks.");
+						&& (!supportsGuidance || !trackIds.containsAll(guidance.keySet()))) {
+					throw badRequest("Track-specific guidance requires a long-text or attachment field and registered tracks.");
 				}
 			}
 		}

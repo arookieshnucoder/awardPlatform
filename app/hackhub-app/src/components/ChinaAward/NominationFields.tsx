@@ -71,12 +71,12 @@ export function NominationFields({ definition, kind, locale, editor }: {
           : (zh ? `还可输入 ${remaining} 个字符` : `Remaining characters · ${remaining}`)}
       </small>
       const trackPrompt = field.useTrackDescription ? guidance : undefined
+      const guide = field.guidanceByTrack?.[trackId]
       if (field.type === 'richText') {
         const translated = field.helpZh ?? savedRbcnPromptTranslation(field.help)
         const prompts = { zh: translated || trackPrompt?.zh, en: field.help || trackPrompt?.en || '' }
         const defaultHelp = teamAward ? text(prompts, locale) || prompts.zh
           : [prompts[locale], prompts[zh ? 'en' : 'zh']].filter(Boolean).join('\n')
-        const guide = field.guidanceByTrack?.[trackId]
         const writingHelp = (zh ? guide?.helpZh : guide?.help)?.trim() || defaultHelp
           || (zh ? guide?.help : guide?.helpZh)?.trim()
         const placeholder = writingHelp || (zh ? '输入文本，点击上方按钮设置格式' : 'Enter text and use the toolbar to format it')
@@ -99,22 +99,30 @@ export function NominationFields({ definition, kind, locale, editor }: {
             : <input type="search" disabled placeholder={zh ? '输入 @ 搜索本届成员' : 'Type @ to search for event members'} />}
         </label>
       }
-      if (field.type === 'image' || field.type === 'attachment') return <div key={field.key}>
-        <label className="field">{label}
-          <input type="file" disabled={!editor} accept={field.type === 'image' ? PHOTO_ACCEPT
-            : kind === 'team' ? (field.allowArchives === false ? '.pdf,.md,.txt' : '.pdf,.md,.txt,.zip') : '.pdf'}
-            onChange={e => {
-              const file = e.target.files?.[0]
-              e.target.value = ''
-              if (file) editor?.upload(field, file)
-            }} />
-        </label>
-        {field.type === 'attachment' && field.maxFileMiB && <small>{zh ? '最大 ' : 'Up to '}{field.maxFileMiB} MiB</small>}
-        {editor && value && <>
-          {editor.filePreview(field, value)}
-          <button type="button" className="textlink" onClick={() => editor.changeAnswer(field.key, '')}>{zh ? '移除' : 'Remove'}</button>
-        </>}
-      </div>
+      if (field.type === 'image' || field.type === 'attachment') {
+        const prompt = field.type === 'attachment' &&
+          ((zh ? guide?.helpZh : guide?.help)?.trim() || (zh ? field.helpZh : field.help)?.trim()
+            || (zh ? guide?.help : guide?.helpZh)?.trim() || (zh ? field.help : field.helpZh)?.trim())
+        const promptId = prompt ? `${fieldId}-prompt` : undefined
+        return <div key={field.key}>
+          <div className="field">
+            <label htmlFor={fieldId}>{label}</label>
+            {prompt && <p id={promptId} className="workflow-field-guidance">{prompt}</p>}
+            <input id={fieldId} type="file" aria-describedby={promptId} disabled={!editor} accept={field.type === 'image' ? PHOTO_ACCEPT
+              : kind === 'team' ? (field.allowArchives === false ? '.pdf,.md,.txt' : '.pdf,.md,.txt,.zip') : '.pdf'}
+              onChange={e => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (file) editor?.upload(field, file)
+              }} />
+          </div>
+          {field.type === 'attachment' && field.maxFileMiB && <small>{zh ? '最大 ' : 'Up to '}{field.maxFileMiB} MiB</small>}
+          {editor && value && <>
+            {editor.filePreview(field, value)}
+            <button type="button" className="textlink" onClick={() => editor.changeAnswer(field.key, '')}>{zh ? '移除' : 'Remove'}</button>
+          </>}
+        </div>
+      }
       const trackHelp = text(trackPrompt, locale) || trackPrompt?.zh
       const hint = (field.help || trackHelp) && <div className="workflow-field-guidance">
         {field.help && <p>{field.help}</p>}

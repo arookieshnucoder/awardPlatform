@@ -174,7 +174,6 @@
 .china-award .workflow-result-details > td { background: #f0f6fa; }
 .china-award .workflow-result-details td:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
 .china-award .configured-workflow button:disabled { cursor: default; opacity: .55; }
-.china-award .workflow-field-guidance { display: grid; gap: .5rem; white-space: pre-line; color: var(--muted); font-size: .875rem; }
 .china-award .workflow-character-count[data-over-limit="true"] { color: #9c252a; }
 .china-award .workflow-recommendation-input input { border-radius: 1.25rem; }
 .china-award .workflow-recommendation { display: inline-block; border-radius: 1.15rem; background: #e7f4fa; color: var(--navy); padding: .25rem .75rem; }

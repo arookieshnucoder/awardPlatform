@@ -4,6 +4,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { AwardDefinition, NominationType } from '../../services/awardDirectoryService'
 import { AwardRuleFields } from './AwardRuleFields'
+import { prepareRules } from './registrationRules'
 
 const originalTrack = { id: 'customer', name: { en: 'Customer Values', zh: '客户价值' }, description: { en: 'Impact for customers' } }
 
@@ -74,5 +75,24 @@ describe('AwardRuleFields', () => {
     expect(screen.getByText('Total weight 100% / 100%')).toBeInTheDocument()
     fireEvent.click(within(screen.getByRole('group', { name: 'Criterion 1' })).getByRole('button', { name: 'Remove criterion' }))
     expect(screen.getByText('Total weight 60% / 100%')).toBeInTheDocument()
+  })
+
+  it('saves editable attachment prompts in both languages and for the selected track', () => {
+    render(<Draft type="team" />)
+    const form = within(screen.getByRole('group', { name: 'Team nomination form' }))
+    fireEvent.click(form.getByRole('button', { name: 'Add field' }))
+    fireEvent.change(form.getByLabelText('Field label', { exact: false }), { target: { value: 'Supporting Attachment' } })
+    fireEvent.change(form.getByLabelText('Answer type'), { target: { value: 'attachment' } })
+    fireEvent.change(form.getByLabelText('Input prompt (Chinese)'), { target: { value: ' 请上传佐证。 ' } })
+    fireEvent.change(form.getByLabelText('Input prompt (English)'), { target: { value: ' Upload evidence. ' } })
+    fireEvent.click(form.getByText('Track-specific guidance (optional)'))
+    fireEvent.change(form.getByLabelText('Track input prompt (Chinese)'), { target: { value: ' 提供客户资料。 ' } })
+    fireEvent.change(form.getByLabelText('Track input prompt (English)'), { target: { value: ' Include customer evidence. ' } })
+    expect(form.queryByLabelText('Parenthetical label (English)')).not.toBeInTheDocument()
+    const definition = prepareRules({ ...saved(), nominationType: 'team', poolMode: 'separate' }, 'en')
+    expect(definition.forms.team?.[0]).toMatchObject({
+      type: 'attachment', help: 'Upload evidence.', helpZh: '请上传佐证。',
+      guidanceByTrack: { customer: { help: 'Include customer evidence.', helpZh: '提供客户资料。' } },
+    })
   })
 })
