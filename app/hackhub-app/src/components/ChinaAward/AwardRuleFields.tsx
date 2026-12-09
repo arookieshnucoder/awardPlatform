@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Checkbox, NativeSelect, Textarea, TextInput, UnstyledButton } from '@mantine/core'
+import { IconArrowDown, IconArrowUp } from '@tabler/icons-react'
 import type { AwardDefinition, AwardField, Locale, NominationType, TrackFieldGuidance } from '../../services/awardDirectoryService'
 import { text } from './awardPresentation'
 import { savedRbcnPromptTranslation } from './rbcnRegistrationTemplate'
@@ -153,10 +154,31 @@ export function AwardRuleFields({ locale, type, tracks, onTracksChange, forms, o
     {(!section || section === 'forms') && (['team', 'individual'] as const).filter((name) => type === 'both' || type === name).map((name) => {
       const rows = forms[name] ?? []
       const update = (next: AwardField[]) => onFormsChange({ ...forms, [name]: next })
+      const move = (from: number, to: number) => {
+        const next = [...rows]
+        next[from] = rows[to]
+        next[to] = rows[from]
+        update(next)
+      }
       return <fieldset className="award-rule-list" key={name}>
         <legend>{name === 'team' ? (zh ? '团队提名表单' : 'Team nomination form') : (zh ? '个人提名表单' : 'Individual nomination form')}</legend>
-        {rows.map((field, i) => <NominationFieldRow key={field.key} field={field} locale={locale} tracks={tracks}
-          onChange={(next) => update(replaceAt(rows, i, next))} remove={() => update(rows.filter((_, index) => index !== i))} />)}
+        {rows.map((field, i) => {
+          const label = field.label || (zh ? '新字段 ' : 'New field ') + (i + 1)
+          const up = zh ? `上移 ${label}` : `Move ${label} up`
+          const down = zh ? `下移 ${label}` : `Move ${label} down`
+          return <div key={field.key} className="nomination-field-order">
+            <NominationFieldRow field={field} locale={locale} tracks={tracks}
+              onChange={(next) => update(replaceAt(rows, i, next))} remove={() => update(rows.filter((_, index) => index !== i))} />
+            <div className="nomination-field-order-actions">
+              <UnstyledButton type="button" className="quiet" title={up} aria-label={up} disabled={i === 0} onClick={() => move(i, i - 1)}>
+                <IconArrowUp size={16} aria-hidden="true" />
+              </UnstyledButton>
+              <UnstyledButton type="button" className="quiet" title={down} aria-label={down} disabled={i === rows.length - 1} onClick={() => move(i, i + 1)}>
+                <IconArrowDown size={16} aria-hidden="true" />
+              </UnstyledButton>
+            </div>
+          </div>
+        })}
         <UnstyledButton type="button" className="quiet" disabled={rows.length >= 40}
           onClick={() => update([...rows, { key: newKey('field'), label: '', type: 'text', required: false }])}>{zh ? '添加字段' : 'Add field'}</UnstyledButton>
       </fieldset>

@@ -39,7 +39,7 @@ it('shows RBCN writing guidance only in the selected language and updates it wit
   const form = preview(/team.*preview form/i)
   expect(form.getByLabelText('Team Coordinator')).toHaveAttribute('readonly')
   expect(form.getByLabelText('Core Team Members *')).toHaveAttribute('placeholder',
-    'Type @ to search for RBCN associates. Separate multiple members with ";", or enter names and departments directly.')
+    'Type @ to search for employees. Separate multiple members with ";", or enter names and departments directly.')
   const background = form.getByRole('textbox', { name: /Background & Goals/ })
   const achievements = form.getByRole('textbox', { name: /Key Achievements/ })
   expect(background).toHaveAttribute('placeholder', backgroundField.help)
@@ -60,7 +60,7 @@ it('shows RBCN writing guidance only in the selected language and updates it wit
   view.rerender(<AwardRulesPreview definition={savedDefinition} locale="zh" />)
   expect(form.getByLabelText('提名赛道')).toHaveValue('delivery')
   expect(form.getByLabelText('Core Team Members *')).toHaveAttribute('placeholder',
-    '输入 @ 搜索 RBCN 员工，多位成员用 “;” 分隔，或直接输入姓名和部门。')
+    '输入 @ 搜索员工，多位成员用 “;” 分隔，或直接输入姓名和部门。')
   expect(background).toHaveAttribute('placeholder', backgroundField.helpZh)
   expect(achievements).toHaveAttribute('placeholder', achievementsField.helpZh)
   expect(values).toHaveAccessibleName('Values in Action（使命必达） *')

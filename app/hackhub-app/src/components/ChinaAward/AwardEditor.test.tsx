@@ -101,6 +101,30 @@ it('saves a vote-only activity without scoring dates or criteria', async () => {
   expect(definition.windows.scoring).toBeUndefined()
 })
 
+it('saves the reordered team fields with their original keys and keeps the individual form order', async () => {
+  openEditor()
+  fillIdentity()
+  fireEvent.click(screen.getByText('Nomination forms', { selector: 'summary' }))
+  const team = within(screen.getByRole('group', { name: 'Team nomination form' }))
+  expect(team.getByLabelText('Move Project Name up')).toBeDisabled()
+  expect(team.getByLabelText('Move Supporting Attachment down')).toBeDisabled()
+  fireEvent.click(team.getByLabelText('Move Core Team Members up'))
+  fireEvent.click(team.getByLabelText('Move Project Name down'))
+  expect(team.getAllByText(/^(Core Team Members|Project Name|Team Photo) ·/, { selector: 'summary' })
+    .map(summary => summary.textContent?.split(' · ')[0])).toEqual(['Core Team Members', 'Project Name', 'Team Photo'])
+  expect(awardDirectory.create).not.toHaveBeenCalled()
+
+  submit()
+  expect(await screen.findByLabelText('Preview path')).toBeVisible()
+  const [, definition] = vi.mocked(awardDirectory.create).mock.calls[0]
+  expect(definition.forms.team?.map(field => field.key)).toEqual([
+    'core_members', 'project_name', 'team_photo', 'achievement_summary', 'business_impact', 'culture', 'attachment',
+  ])
+  expect(definition.forms.individual?.map(field => field.key)).toEqual([
+    'personal_photo', 'executive_summary', 'business_impact', 'culture', 'tags', 'attachment',
+  ])
+})
+
 it('creates an RBCN team-only draft with four bilingual tracks and the preset pictures', async () => {
   const fetch = vi.fn(async () => new Response(new Blob(['preview'], { type: 'image/jpeg' })))
   vi.stubGlobal('fetch', fetch)

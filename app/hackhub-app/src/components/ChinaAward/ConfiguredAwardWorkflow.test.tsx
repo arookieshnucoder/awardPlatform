@@ -225,7 +225,7 @@ it('localizes guidance in the live RBCN form without changing the selected track
   const view = render(form(client, 'en'), { wrapper: WorkflowTestProvider })
   fireEvent.change(await screen.findByLabelText('Award Category'), { target: { value: 'delivery' } })
   expect(screen.getByRole('textbox', { name: /Core Team Members/ })).toHaveAttribute('placeholder',
-    'Type @ to search for RBCN associates. Separate multiple members with ";", or enter names and departments directly.')
+    'Type @ to search for employees. Separate multiple members with ";", or enter names and departments directly.')
   const answer = screen.getByRole('textbox', { name: /Values in Action/ })
   expect(answer).toHaveAccessibleName(/Values in Action \(Deliver Mission \/ Commitment\)/)
   expect(answer).toHaveAttribute('data-placeholder', guidance.en)
@@ -245,7 +245,7 @@ it('localizes guidance in the live RBCN form without changing the selected track
   view.rerender(form(client, 'zh'))
   expect(screen.getByLabelText('提名赛道')).toHaveValue('delivery')
   expect(screen.getByRole('textbox', { name: /Core Team Members/ })).toHaveAttribute('placeholder',
-    '输入 @ 搜索 RBCN 员工，多位成员用 “;” 分隔，或直接输入姓名和部门。')
+    '输入 @ 搜索员工，多位成员用 “;” 分隔，或直接输入姓名和部门。')
   expect(answer).toHaveAccessibleName(/Values in Action（使命必达）/)
   expect(answer).toHaveAttribute('data-placeholder', guidance.zh)
   expect(answer.querySelector('strong')).toHaveTextContent('Delivered')

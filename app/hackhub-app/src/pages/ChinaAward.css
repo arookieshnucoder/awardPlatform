@@ -264,6 +264,11 @@
   background: #fff;
 }
 .china-award .creator details details { --panel-inset: 12px; --row-fill: #f6f9fb; margin-block: 8px; }
+.china-award .nomination-field-order { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; margin-block: 8px; }
+.china-award .creator .nomination-field-order > .award-rule-row { margin-block: 0; }
+.china-award .nomination-field-order-actions { display: flex; align-items: center; gap: 4px; min-height: 48px; }
+.china-award .nomination-field-order-actions button.quiet { display: grid; place-items: center; min-width: 32px; min-height: 32px; padding: 4px; }
+.china-award .nomination-field-order-actions button.quiet:hover:not(:disabled) { background: #e0eff7; }
 .china-award .creator details > summary {
   display: flex;
   align-items: center;

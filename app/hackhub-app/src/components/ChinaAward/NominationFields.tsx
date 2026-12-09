@@ -9,9 +9,9 @@ import { nominationFieldLabel } from './registrationRules'
 import { nominationTitleField } from './workflowStage'
 import { savedRbcnPromptTranslation } from './rbcnRegistrationTemplate'
 
-const rbcnTeamMemberPrompt = {
-  en: 'Type @ to search for RBCN associates. Separate multiple members with ";", or enter names and departments directly.',
-  zh: '输入 @ 搜索 RBCN 员工，多位成员用 “;” 分隔，或直接输入姓名和部门。',
+const teamMemberPrompt = {
+  en: 'Type @ to search for employees. Separate multiple members with ";", or enter names and departments directly.',
+  zh: '输入 @ 搜索员工，多位成员用 “;” 分隔，或直接输入姓名和部门。',
 }
 
 interface FormEditor {
@@ -91,7 +91,7 @@ export function NominationFields({ definition, kind, locale, editor }: {
       }
       if (field.type === 'members') {
         const coreTeam = kind === 'team' && field.key === 'core_members'
-        const placeholder = coreTeam && teamAward ? rbcnTeamMemberPrompt[locale] : undefined
+        const placeholder = coreTeam && teamAward ? teamMemberPrompt[locale] : undefined
         if (editor) return <div key={field.key}>{editor.memberPicker(field, placeholder)}</div>
         return <label className="field" key={field.key}>{label}
           {coreTeam
