@@ -133,8 +133,8 @@ function useNominations({ event, userId }: WorkflowProps, approvals = false) {
 
 function Resubmission({ id, done, ...props }: WorkflowProps & { id: string; done: () => void; nomineeDisplayName?: string | null }) {
   const { event, locale, userId } = props
-  const detail = useQuery({ queryKey: [...workflowKey(userId, event.slug), 'detail', id],
-    queryFn: () => awardWorkflow.detail(event.slug, id), staleTime: 0 })
+  const detail = useQuery({ queryKey: [...workflowKey(userId, event.slug), 'resubmit', id],
+    queryFn: () => awardWorkflow.forResubmission(event.slug, id), staleTime: 0, gcTime: 0 })
   const missing = detail.error instanceof ApiError && detail.error.status === 404
   if (detail.error && !missing) return <Failure error={detail.error} locale={locale} retry={() => void detail.refetch()} />
   if (!detail.isFetchedAfterMount) return <p role="status">…</p>

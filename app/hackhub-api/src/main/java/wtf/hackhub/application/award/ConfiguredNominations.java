@@ -96,6 +96,16 @@ public class ConfiguredNominations {
 			return new Nomination(id, nominationType, trackId, title, department, submitterId, submitterName,
 					hodId, status, revision, answers, memberNames, fileNames, history, createdAt, updatedAt, allowed, formats);
 		}
+
+		private Nomination previewFor(AwardDirectory.Event event) {
+			if (event.owner()) return this;
+			var restrictedKeys = event.definition().forms().getOrDefault(nominationType, List.of()).stream()
+					.filter(field -> Boolean.TRUE.equals(field.ownerOnly())).map(AwardDefinition.Field::key).toList();
+			if (restrictedKeys.isEmpty()) return this;
+			var visibleAnswers = ((ObjectNode) answers).deepCopy().remove(restrictedKeys);
+			return new Nomination(id, nominationType, trackId, title, department, submitterId, submitterName,
+					hodId, status, revision, visibleAnswers, memberNames, fileNames, history, createdAt, updatedAt, canDecide, formats);
+		}
 	}
 	public record Uploaded(UUID id, String name) {}
 	public record SubmissionSlot(String nominationType, boolean deleted) {}
@@ -112,7 +122,7 @@ public class ConfiguredNominations {
 	public List<Nomination> mine(UUID user, String slug) {
 		var event = access.event(user, slug);
 		return db.query(ROWS + " WHERE n.event_id=? AND n.submitter_id=? AND NOT n.deleted ORDER BY n.updated_at DESC,n.id",
-				this::row, event.id(), user);
+				this::row, event.id(), user).stream().map(n -> n.previewFor(event)).toList();
 	}
 
 	public List<SubmissionSlot> submissionSlots(UUID user, String slug) {
@@ -155,12 +165,20 @@ public class ConfiguredNominations {
 				: db.query(activeRows + " AND (n.hod_id=? OR n.roster_hod_id=?)" + order,
 						this::row, event.id(), user, head.rosterHodKey());
 		return rows.stream().map(n -> n.withDecisionPermission(
-				"pending".equals(n.status()) && mayDecide(event, user, head, n))).toList();
+				"pending".equals(n.status()) && mayDecide(event, user, head, n)).previewFor(event)).toList();
 	}
 
 	public Nomination detail(UUID user, String slug, UUID id) {
 		var event = access.event(user, slug);
-		return visible(user, event, load(event.id(), id));
+		return visible(user, event, load(event.id(), id)).previewFor(event);
+	}
+
+	public Nomination forResubmission(UUID user, String slug, UUID id) {
+		var event = access.event(user, slug);
+		var nomination = load(event.id(), id);
+		if (!user.equals(nomination.submitterId()) || !"rejected".equals(nomination.status())) throw missing();
+		access.requireOpen(event, "resubmission");
+		return nomination;
 	}
 
 	private Nomination visible(UUID user, AwardDirectory.Event event, Nomination n) {
@@ -270,13 +288,14 @@ public class ConfiguredNominations {
 					 WHERE n.event_id=? AND n.submitter_id=? AND n.nomination_type=? AND NOT n.deleted
 					 AND n.single_submission_slot=? AND (n.single_submission_slot OR n.id=?)
 					""", this::row, event.id(), user, input.nominationType(), singleSlot, id).stream().findFirst().orElse(null);
-			if (existing != null && existing.revision() == 1 && sameSubmission(existing, input, evidence)) return existing;
+			if (existing != null && existing.revision() == 1 && sameSubmission(existing, input, evidence))
+				return existing.previewFor(event);
 			throw conflict(singleSlot ? "You already submitted this nomination type for this event."
 					: "This submission identifier is already in use.");
 		}
 		recordSubmission(event.id(), id, user);
 		clearDraft(event.id(), user, input.nominationType(), input.trackId(), null, null);
-		return load(event.id(), id);
+		return load(event.id(), id).previewFor(event);
 	}
 
 	@Transactional
@@ -292,7 +311,8 @@ public class ConfiguredNominations {
 		var assignment = author(event, user);
 		var member = assignment.employee();
 		var evidence = validate(event, user, input);
-		if (current.revision() == (long) input.revision() + 1 && sameSubmission(current, input, evidence)) return current;
+		if (current.revision() == (long) input.revision() + 1 && sameSubmission(current, input, evidence))
+			return current.previewFor(event);
 		if (current.revision() != input.revision() || !"rejected".equals(current.status()))
 			throw conflict("Only the current rejected revision can be resubmitted.");
 		db.update("""
@@ -303,7 +323,7 @@ public class ConfiguredNominations {
 				evidence.files().toString(), event.version(), assignment.profileHead(), assignment.workbookHead(), member.name(), member.department(), event.id(), id);
 		recordSubmission(event.id(), id, user);
 		clearDraft(event.id(), user, input.nominationType(), null, id, input.revision());
-		return load(event.id(), id);
+		return load(event.id(), id).previewFor(event);
 	}
 
 	@Transactional
@@ -320,7 +340,8 @@ public class ConfiguredNominations {
 		if (input.revision() != current.revision()) throw conflict("This nomination revision is out of date.");
 		if (!current.status().equals("pending")) {
 			var last = current.history().get(current.history().size() - 1);
-			if (current.status().equals(input.decision()) && comment.equals(last.path("comment").asText(""))) return current;
+			if (current.status().equals(input.decision()) && comment.equals(last.path("comment").asText("")))
+				return current.previewFor(event);
 			throw conflict("This revision already has a decision.");
 		}
 		db.update("UPDATE award_nominations SET status=?,updated_at=now() WHERE event_id=? AND id=?",
@@ -329,7 +350,7 @@ public class ConfiguredNominations {
 				INSERT INTO award_nomination_history(event_id,nomination_id,revision,status,actor_id,comment)
 				VALUES(?,?,?,?,?,?)
 				""", event.id(), id, input.revision(), input.decision(), user, comment);
-		return load(event.id(), id);
+		return load(event.id(), id).previewFor(event);
 	}
 
 	private void recordSubmission(UUID event, UUID id, UUID user) {
@@ -387,7 +408,8 @@ public class ConfiguredNominations {
 	private Evidence validate(AwardDirectory.Event event, UUID user, Submission input) {
 		if (INVISIBLE_TEXT.matcher(input.title()).matches()) throw bad("Enter a nomination title.");
 		var fields = fields(event.definition(), input.nominationType());
-		var titleField = fields.stream().filter(AwardDefinition.Field::isNominationTitle).findFirst().orElse(null);
+		var titleField = fields.stream().filter(AwardDefinition.Field::isNominationTitle)
+				.filter(field -> !Boolean.TRUE.equals(field.ownerOnly())).findFirst().orElse(null);
 		if (titleField != null && titleField.maxCharacters() != null && input.title().length() > titleField.maxCharacters())
 			throw bad("Character limit exceeded for " + titleField.label());
 		requireTrack(event, input.trackId());
@@ -432,6 +454,8 @@ public class ConfiguredNominations {
 			}
 			if (!value.isTextual()) throw bad("Invalid answer for " + field.label());
 			String answer = value.textValue().strip();
+			if (Boolean.TRUE.equals(field.ownerOnly()) && field.isNominationTitle() && answer.equals(input.title().strip()))
+				throw bad("Use a separate public nomination title for this form.");
 			switch (field.type()) {
 				case "text", "richText" -> {
 					if (field.maxCharacters() != null && value.textValue().length() > field.maxCharacters())

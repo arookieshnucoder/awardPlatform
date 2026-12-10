@@ -7,7 +7,7 @@ import { kindLabel } from './registrationRules'
 
 export interface WorkflowProps { event: AwardEvent; userId: string; locale: Locale }
 export function nominationTitleField(fields: AwardField[]) {
-  return fields.find(field => ['project_name', 'team_name'].includes(field.key) && field.type === 'text')
+  return fields.find(field => ['project_name', 'team_name'].includes(field.key) && field.type === 'text' && !field.ownerOnly)
 }
 
 const sectionNames: Record<Stage, string> = {

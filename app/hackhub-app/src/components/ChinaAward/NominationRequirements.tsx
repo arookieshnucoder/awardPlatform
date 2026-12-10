@@ -5,7 +5,7 @@ import { NominationFields } from './NominationFields'
 import { entryKinds, kindLabel } from './registrationRules'
 import './NominationRequirements.css'
 
-export function NominationRequirements({ definition, locale }: { definition: AwardDefinition; locale: Locale }) {
+export function NominationRequirements({ definition, locale, owner }: { definition: AwardDefinition; locale: Locale; owner?: boolean }) {
   const [kind, setKind] = useState<EntryKind | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement | null>(null)
@@ -33,7 +33,7 @@ export function NominationRequirements({ definition, locale }: { definition: Awa
         <h2 id={titleId}>{kind && kindLabel(kind, locale)}{zh ? '提名表单预览' : ' nomination form preview'}</h2>
         <button type="button" aria-label={zh ? '关闭预览' : 'Close preview'} onClick={() => dialog.current?.close()}><IconX aria-hidden /></button>
       </div>
-      {kind && <div className="preview-body"><NominationFields definition={definition} kind={kind} locale={locale} /></div>}
+      {kind && <div className="preview-body"><NominationFields definition={definition} kind={kind} locale={locale} owner={owner} /></div>}
     </dialog>
   </>
 }

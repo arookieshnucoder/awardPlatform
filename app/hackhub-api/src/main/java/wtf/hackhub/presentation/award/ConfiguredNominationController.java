@@ -82,6 +82,11 @@ public class ConfiguredNominationController {
 		return nominations.detail(user, slug, id);
 	}
 
+	@GetMapping("/nominations/{id}/resubmit")
+	public Nomination forResubmission(@AuthenticationPrincipal UUID user, @PathVariable String slug, @PathVariable UUID id) {
+		return nominations.forResubmission(user, slug, id);
+	}
+
 	@PostMapping("/nominations")
 	@ResponseStatus(HttpStatus.CREATED)
 	public Nomination submit(@AuthenticationPrincipal UUID user, @PathVariable String slug, @Valid @RequestBody Submission input) {

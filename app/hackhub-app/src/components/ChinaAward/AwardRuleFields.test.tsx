@@ -43,7 +43,13 @@ describe('AwardRuleFields', () => {
     fireEvent.change(team.getByLabelText(/Field label/), { target: { value: 'Project, scope | area' } })
     fireEvent.change(team.getByLabelText('Word limit (optional)'), { target: { value: '120' } })
     const originalKey = saved().forms.team![0].key
+    const privateAnswer = team.getByRole('checkbox', { name: 'Event creator only' })
+    expect(privateAnswer).not.toBeChecked()
+    expect(privateAnswer).toHaveAccessibleDescription(/only the event creator sees this answer/)
+    fireEvent.click(privateAnswer)
+    expect(saved().forms.team![0].ownerOnly).toBe(true)
     fireEvent.change(team.getByLabelText('Answer type'), { target: { value: 'select' } })
+    expect(team.queryByRole('checkbox', { name: 'Event creator only' })).not.toBeInTheDocument()
     fireEvent.click(team.getByLabelText('Required'))
     fireEvent.change(team.getByLabelText(/Choice 1/), { target: { value: 'Research, development' } })
     fireEvent.click(team.getByRole('button', { name: 'Add choice' }))

@@ -16,6 +16,7 @@ export type AwardField = {
   label: string
   type: 'text' | 'richText' | 'members' | 'select' | 'image' | 'attachment'
   required: boolean
+  ownerOnly?: boolean
   maxWords?: number
   maxCharacters?: number
   options?: string[]
@@ -62,6 +63,7 @@ export type AwardEvent = {
   published: boolean
   followed: boolean
   canManage: boolean
+  owner?: boolean
   definition: AwardDefinition
   coverUrl?: string | null
   backgroundUrl?: string | null

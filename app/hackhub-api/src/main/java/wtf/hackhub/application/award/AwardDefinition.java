@@ -66,7 +66,8 @@ public record AwardDefinition(
 			@Size(max = 1000) String help, @Min(1) @Max(20) Integer maxFileMiB, Boolean allowArchives,
 			Boolean useTrackDescription, @Size(max = 1000) String helpZh,
 			@JsonInclude(JsonInclude.Include.NON_NULL) @Min(1) Integer maxCharacters,
-			@JsonInclude(JsonInclude.Include.NON_EMPTY) @Size(max = 24) Map<String, @NotNull @Valid TrackFieldGuidance> guidanceByTrack) {
+			@JsonInclude(JsonInclude.Include.NON_EMPTY) @Size(max = 24) Map<String, @NotNull @Valid TrackFieldGuidance> guidanceByTrack,
+			@JsonInclude(JsonInclude.Include.NON_NULL) Boolean ownerOnly) {
 		boolean isNominationTitle() {
 			return "text".equals(type) && ("project_name".equals(key) || "team_name".equals(key));
 		}
@@ -182,6 +183,9 @@ public record AwardDefinition(
 				if (!keys.add(field.key()) || ("select".equals(field.type())
 						&& (field.options() == null || field.options().isEmpty()))) {
 					throw badRequest("Form keys must be unique and choice fields need options.");
+				}
+				if (Boolean.TRUE.equals(field.ownerOnly()) && !"text".equals(field.type())) {
+					throw badRequest("Only short-text fields can be restricted to the event creator.");
 				}
 				if (field.maxCharacters() != null && (!("text".equals(field.type()) || "richText".equals(field.type()))
 						|| field.maxCharacters() < 1 || field.maxCharacters() > field.characterLimitCeiling())) {

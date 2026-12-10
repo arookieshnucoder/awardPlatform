@@ -28,6 +28,21 @@ function preview(name: string | RegExp) {
   return within(screen.getByRole('dialog'))
 }
 
+it('previews creator-only short text for the event creator and keeps a separate public title', () => {
+  const definition: AwardDefinition = { ...legacyDraft, forms: { team: [
+    { key: 'team_name', type: 'text', label: 'Team name', required: true, ownerOnly: true },
+    { key: 'description', type: 'text', label: 'Public description', required: false },
+  ] } }
+  const view = render(<AwardRulesPreview definition={definition} locale="en" />)
+  const form = preview(/team.*preview form/i)
+  expect(form.queryByLabelText('Team name *')).not.toBeInTheDocument()
+  expect(form.getByLabelText('Public description')).toBeInTheDocument()
+  expect(form.getByLabelText('Nomination title')).toBeRequired()
+  view.rerender(<AwardRulesPreview definition={definition} locale="en" owner />)
+  expect(form.getByLabelText('Team name *')).toBeRequired()
+  expect(form.getByLabelText('Nomination title')).toBeRequired()
+})
+
 it('shows RBCN writing guidance only in the selected language and updates it with the award category', () => {
   const definition = { ...legacyDraft, ...createRbcnRegistrationTemplate() }
   const fields = definition.forms.team!

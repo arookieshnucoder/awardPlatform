@@ -18,7 +18,7 @@ vi.mock('../../services/configuredAwardWorkflow', async importOriginal => ({
   awardWorkflow: {
     access: vi.fn(), submit: vi.fn(), mine: vi.fn(), submissionSlots: vi.fn(), manageNominations: vi.fn(), deleteNomination: vi.fn(),
     members: vi.fn(), file: vi.fn(), fileUrl: vi.fn(), detail: vi.fn(), draft: vi.fn(), saveDraft: vi.fn(),
-    resubmit: vi.fn(), approvals: vi.fn(), decide: vi.fn(), vote: vi.fn(), myVotes: vi.fn(), candidates: vi.fn(),
+    forResubmission: vi.fn(), resubmit: vi.fn(), approvals: vi.fn(), decide: vi.fn(), vote: vi.fn(), myVotes: vi.fn(), candidates: vi.fn(),
     evaluations: vi.fn(), evaluate: vi.fn(), results: vi.fn(), resultDetails: vi.fn(), exportVotes: vi.fn(),
   },
 }))
@@ -148,7 +148,7 @@ it('preserves selected core members and manual names through draft restore and r
     event.definition.forms.team![0],
     { key: 'core_members', type: 'members' as const, label: 'Core Team Member', required: true },
   ] } } }
-  api.detail.mockResolvedValue({ ...nomination, status: 'rejected',
+  api.forResubmission.mockResolvedValue({ ...nomination, status: 'rejected',
     answers: { ...nomination.answers, core_members: ['p-1'] }, memberNames: { 'p-1': 'First Member' } })
   api.members.mockImplementation(async (_slug, query) => query === 'Fir'
     ? [{ profileId: 'p-1', name: 'First Member', selectionLabel: 'First Member (Sales)' }]
@@ -503,7 +503,7 @@ it('opens the returned nomination on the nomination route and changes its track 
     { status: 'rejected', revision: 1, actorId: 'hod-1', at: nomination.updatedAt, comment: 'Attach evidence' },
   ] }
   api.mine.mockResolvedValue([returned])
-  api.detail.mockResolvedValue(returned)
+  api.forResubmission.mockResolvedValue(returned)
   api.resubmit.mockResolvedValue(nomination)
   const twoTracks = { ...event, canManage: false, definition: { ...event.definition,
     tracks: [...event.definition.tracks, { id: 'delivery', name: { en: 'Delivery' } }],
@@ -520,7 +520,7 @@ it('opens the returned nomination on the nomination route and changes its track 
   expect(edit).toHaveAttribute('href', '/award-events/e/quality-award/nominate?edit=nom-2')
   fireEvent.click(edit)
   expect(await screen.findByLabelText('Project name *')).toHaveValue('Prototype')
-  expect(api.detail).toHaveBeenCalledWith(event.slug, nomination.id)
+  expect(api.forResubmission).toHaveBeenCalledWith(event.slug, nomination.id)
   expect(screen.queryByRole('button', { name: 'Individual' })).not.toBeInTheDocument()
   fireEvent.change(screen.getByLabelText('Award track'), { target: { value: 'delivery' } })
   fireEvent.change(screen.getByLabelText('Project name *'), { target: { value: 'Revised' } })
@@ -532,7 +532,7 @@ it('opens the returned nomination on the nomination route and changes its track 
 })
 
 it('blocks direct edit links for someone else’s returned nomination', async () => {
-  api.detail.mockResolvedValue({ ...nomination, submitterId: 'another-user', status: 'rejected' })
+  api.forResubmission.mockRejectedValue(new ApiError(404, 'Not found'))
   open('nominate', event, 'user-1', '/award-events/e/quality-award/nominate?edit=nom-2')
   expect(await screen.findByRole('alert')).toHaveTextContent('Only your current returned nomination can be resubmitted.')
   expect(screen.queryByLabelText('Project name *')).not.toBeInTheDocument()
@@ -774,7 +774,7 @@ it('guards the direct resubmission URL before loading the nomination', async () 
   open('nominate', memberClosed, 'user-1', '/award-events/e/quality-award/nominate?edit=nom-2')
   expect(await screen.findByText('Resubmission is coming soon.')).toBeVisible()
   expect(notifications.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Resubmission is coming soon.' }))
-  expect(api.detail).not.toHaveBeenCalled()
+  expect(api.forResubmission).not.toHaveBeenCalled()
 })
 
 it('allows an eligible event administrator through a closed stage', async () => {
@@ -821,7 +821,7 @@ it('blocks a direct ranking page when approval and scoring are the only availabl
 
 it.each([
   ['nominate', 'Nomination', 'submissionSlots', '/start'],
-  ['nominate', 'Resubmission', 'detail', '/award-events/e/quality-award/nominate?edit=nom-2'],
+  ['nominate', 'Resubmission', 'forResubmission', '/award-events/e/quality-award/nominate?edit=nom-2'],
   ['approvals', 'HoD Approval', 'approvals', '/start'],
   ['browse', 'Voting', 'candidates', '/start'],
   ['scoring', 'Committee Scoring', 'evaluations', '/start'],

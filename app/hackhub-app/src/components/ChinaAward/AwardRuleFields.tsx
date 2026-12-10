@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Checkbox, NativeSelect, Textarea, TextInput, UnstyledButton } from '@mantine/core'
 import { IconArrowDown, IconArrowUp } from '@tabler/icons-react'
 import type { AwardDefinition, AwardField, Locale, NominationType, TrackFieldGuidance } from '../../services/awardDirectoryService'
@@ -44,6 +44,7 @@ function NominationFieldRow({ field, locale, tracks, onChange, remove }: {
   field: AwardField; locale: Locale; tracks: Tracks; onChange: (field: AwardField) => void; remove: () => void
 }) {
   const zh = locale === 'zh'
+  const privacyDescriptionId = useId()
   const [open, setOpen] = useState(!field.label)
   const [selectedTrack, setSelectedTrack] = useState('')
   const track = tracks.find(row => row.id === selectedTrack) ?? tracks[0]
@@ -57,6 +58,7 @@ function NominationFieldRow({ field, locale, tracks, onChange, remove }: {
     const textType = kind === 'text' || kind === 'richText'
     onChange({ ...field, type: kind, options: kind === 'select' ? [''] : undefined,
       maxWords: textType ? field.maxWords : undefined, maxCharacters: textType ? field.maxCharacters : undefined,
+      ownerOnly: kind === 'text' ? field.ownerOnly : undefined,
       guidanceByTrack: supportsFieldPrompts(kind) ? field.guidanceByTrack : undefined })
   }
   const changeGuidance = (key: keyof TrackFieldGuidance, value: string) => {
@@ -124,6 +126,13 @@ function NominationFieldRow({ field, locale, tracks, onChange, remove }: {
         onClick={() => onChange({ ...field, options: [...options, ''] })}>{zh ? '添加选项' : 'Add choice'}</UnstyledButton>
     </fieldset>}
     <div className="award-rule-actions">
+      {field.type === 'text' && <Checkbox label={zh ? '仅活动创建人可见' : 'Event creator only'}
+        aria-describedby={privacyDescriptionId}
+        description={<span id={privacyDescriptionId}>
+          {zh ? '提名人可填写。提名提交后，仅活动创建人可在审批、投票和评分预览中查看此答案。'
+            : 'Nominators can fill this in. After submission, only the event creator sees this answer in approval, voting, and scoring previews.'}
+        </span>}
+        checked={field.ownerOnly === true} onChange={(e) => onChange({ ...field, ownerOnly: e.currentTarget.checked || undefined })} />}
       <Checkbox label={zh ? '必填' : 'Required'} checked={field.required}
         onChange={(e) => onChange({ ...field, required: e.currentTarget.checked })} />
       <UnstyledButton type="button" className="quiet" onClick={remove}>{zh ? '删除字段' : 'Remove field'}</UnstyledButton>

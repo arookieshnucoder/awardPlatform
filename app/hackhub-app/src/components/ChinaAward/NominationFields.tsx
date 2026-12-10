@@ -31,8 +31,8 @@ interface FormEditor {
 }
 
 /** Both the live form and its preview render the same activity definition in field order. */
-export function NominationFields({ definition, kind, locale, editor }: {
-  definition: AwardDefinition; kind: EntryKind; locale: Locale; editor?: FormEditor
+export function NominationFields({ definition, kind, locale, editor, owner = false }: {
+  definition: AwardDefinition; kind: EntryKind; locale: Locale; editor?: FormEditor; owner?: boolean
 }) {
   const zh = locale === 'zh'
   const fields = definition.forms[kind] ?? []
@@ -58,6 +58,7 @@ export function NominationFields({ definition, kind, locale, editor }: {
       <input required maxLength={200} value={editor?.title ?? ''} readOnly={!editor} onChange={e => editor?.changeTitle(e.target.value)} />
     </label>}
     {fields.map(field => {
+      if (field.ownerOnly && !editor && !owner) return null
       const answer = editor?.answers[field.key]
       const fieldId = `${formId}-${field.key}`
       const value = typeof answer === 'string' ? answer : ''

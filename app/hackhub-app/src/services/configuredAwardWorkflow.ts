@@ -68,6 +68,7 @@ export const awardWorkflow = {
   approvals: (slug: string) => api.get<EventNomination[]>(base(slug) + '/approvals'),
   exportApprovals: (slug: string) => api.download(base(slug) + '/approvals/export'),
   detail: (slug: string, id: string) => api.get<EventNomination>(nomination(slug, id)),
+  forResubmission: (slug: string, id: string) => api.get<EventNomination>(nomination(slug, id) + '/resubmit'),
   decide: (slug: string, id: string, revision: number, decision: 'approved' | 'rejected', comment: string) =>
     api.post(nomination(slug, id) + '/decision', { revision, decision, comment }),
   file: (slug: string, nominationType: EntryKind, key: string, selected: File, id?: string) => {

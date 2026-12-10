@@ -317,7 +317,7 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
       </section>
       <AwardTimeline event={event} locale={locale} />
       {definition.rules && <section className="chapter"><h2>{zh ? '评选规则' : 'Award rules'}</h2><p>{text(definition.rules, locale)}</p></section>}
-      <AwardRulesPreview definition={definition} locale={locale} />
+      <AwardRulesPreview definition={definition} locale={locale} owner={event.owner} />
       {(definition.prizes || !!event.prizeImageUrls?.length) && <section className="chapter">
         <h2>{zh ? '奖品' : 'Prize'}</h2>
         {definition.prizes && <p>{text(definition.prizes, locale)}</p>}

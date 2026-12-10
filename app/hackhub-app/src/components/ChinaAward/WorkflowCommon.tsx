@@ -58,6 +58,7 @@ export function Materials({ row, autoPreview, showEmpty, ...props }: WorkflowPro
 }) {
   const fields = props.event.definition.forms[row.nominationType] ?? []
   return <dl className="workflow-answers">{fields.map(field => {
+    if (field.ownerOnly && !props.event.owner) return null
     const value = row.answers[field.key]
     const format = row.formats?.[field.key]
     const label = nominationFieldLabel(field, row.trackId, props.locale)

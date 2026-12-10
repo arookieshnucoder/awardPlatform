@@ -1,6 +1,5 @@
 package wtf.hackhub.application.award;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.tika.Tika;
@@ -80,7 +79,7 @@ public class AwardDirectory {
 
 	public record Event(UUID id, String slug, String entryType, Integer featuredOrder, int version,
 			boolean published, boolean followed, boolean canManage, AwardDefinition definition,
-			String coverUrl, String backgroundUrl, List<String> prizeImageUrls, @JsonIgnore boolean owner) {
+			String coverUrl, String backgroundUrl, List<String> prizeImageUrls, boolean owner) {
 	}
 	public record Page(List<Event> content, int page, int pageSize, long total) {}
 	public record Highlights(List<Event> featured, List<Event> upcoming) {}

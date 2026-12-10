@@ -57,7 +57,7 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 		return createEvent(false);
 	}
 
-	private String createEvent(boolean multiple) throws Exception {
+	private String createEvent(boolean multiple, ObjectNode... extraTeamFields) throws Exception {
 		var input = (ObjectNode) json.readTree("""
 				{"title":{"en":"Workflow QA"},"organizer":"Test","timezone":"Asia/Shanghai",
 				 "nominationType":"both","poolMode":"separate","tracks":[{"id":"customer","name":{"en":"Customer"},"description":{"en":"Customer outcomes"}}],
@@ -74,6 +74,7 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 				   {"key":"file","label":"Document","type":"attachment","required":false}
 				 ]}}
 				""");
+		for (var field : extraTeamFields) input.withObject("/forms").withArray("team").add(field);
 		if (multiple) {
 			input.put("allowMultipleNominations", true);
 			var track = input.withArray("tracks").addObject().put("id", "innovation");
@@ -97,6 +98,38 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 	}
 	private void error(HttpStatus status, org.junit.jupiter.api.function.Executable action) {
 		assertThat(assertThrows(ResponseStatusException.class, action).getStatusCode()).isEqualTo(status);
+	}
+
+	@Test
+	void onlyTheEventCreatorSeesRestrictedAnswersInSubmittedPreviews() throws Exception {
+		slug = createEvent(false, json.createObjectNode().put("key", "team_name").put("label", "Internal team name")
+				.put("type", "text").put("required", true).put("ownerOnly", true));
+		var event = directory.get(owner, slug);
+		var delegate = profile("delegate", "participant");
+		jdbc.update("INSERT INTO award_event_members(event_id,profile_id,is_admin) VALUES(?,?,true)", event.id(), delegate);
+		jdbc.update("UPDATE award_event_members SET can_score=true WHERE event_id=? AND profile_id=?", event.id(), otherHod);
+
+		error(HttpStatus.BAD_REQUEST, () -> nominations.submit(author, slug, team(answers(), null)));
+		var restricted = answers().put("team_name", "Private team name");
+		error(HttpStatus.BAD_REQUEST, () -> nominations.submit(author, slug,
+				new Submission("team", "customer", "Private team name", restricted, null)));
+		var submitted = nominations.submit(author, slug, team(restricted, null));
+		var id = submitted.id();
+		assertThat(submitted.title()).isEqualTo("Team project");
+		assertThat(submitted.answers()).isEqualTo(answers());
+		assertThat(nominations.mine(author, slug).getFirst().answers()).isEqualTo(answers());
+		assertThat(nominations.approvals(hod, slug).getFirst().answers()).isEqualTo(answers());
+		assertThat(nominations.approvals(owner, slug).getFirst().answers()).isEqualTo(restricted);
+		assertThat(nominations.detail(delegate, slug, id).answers()).isEqualTo(answers());
+		assertThat(nominations.decide(hod, slug, id, new Decision(1, "rejected", "Please revise")).answers())
+				.isEqualTo(answers());
+		assertThat(nominations.forResubmission(author, slug, id).answers()).isEqualTo(restricted);
+		error(HttpStatus.NOT_FOUND, () -> nominations.forResubmission(hod, slug, id));
+		nominations.resubmit(author, slug, id, team(restricted, 1));
+		nominations.decide(hod, slug, id, new Decision(2, "approved", ""));
+		assertThat(nominations.detail(voter, slug, id).answers()).isEqualTo(answers());
+		assertThat(nominations.detail(otherHod, slug, id).answers()).isEqualTo(answers());
+		assertThat(nominations.detail(owner, slug, id).answers()).isEqualTo(restricted);
 	}
 
 	@Test

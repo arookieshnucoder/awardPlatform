@@ -13,7 +13,7 @@ function weightRatio(criteria: ScoreCriterion[]) {
   return weights.map(weight => weight / divisor).join(':')
 }
 
-export function AwardRulesPreview({ definition: d, locale }: { definition: AwardDefinition; locale: Locale }) {
+export function AwardRulesPreview({ definition: d, locale, owner }: { definition: AwardDefinition; locale: Locale; owner?: boolean }) {
   const zh = locale === 'zh'
   const kinds = entryKinds(d.nominationType)
   const historical = legacyRubricGroups(d)
@@ -25,7 +25,7 @@ export function AwardRulesPreview({ definition: d, locale }: { definition: Award
     ? (scope === 'track' ? '每个赛道' : '所有赛道合计') + '最多 ' + limit + ' 票'
     : 'Up to ' + limit + (limit === 1 ? ' vote ' : ' votes ') + (scope === 'track' ? 'per track' : 'across all tracks')
   return <>
-    <NominationRequirements definition={d} locale={locale} />
+    <NominationRequirements definition={d} locale={locale} owner={owner} />
     {(d.voting || kinds.some(kind => d.votingByType?.[kind])) && <section className="chapter registration-preview">
       <h2>{zh ? '投票规则' : 'Voting rules'}</h2>
       {d.voting && <p>{voteQuota(d.voting.votesPerPool, 'track')}</p>}
