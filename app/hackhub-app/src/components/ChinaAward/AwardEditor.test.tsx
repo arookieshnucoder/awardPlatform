@@ -329,6 +329,7 @@ it('registers a new event with independent BD forms, award pools and scoring, th
   const cache = openEditor()
   fillIdentity()
   expect(screen.getByLabelText(/event url slug/i)).toHaveValue('digital-projects-2027')
+  expect(screen.getByLabelText('Show vote totals')).not.toBeChecked()
   submit()
 
   expect(await screen.findByLabelText('Preview path')).toHaveTextContent('/award-events/e/digital-projects-2027')
@@ -336,7 +337,7 @@ it('registers a new event with independent BD forms, award pools and scoring, th
   const [slug, definition] = vi.mocked(awardDirectory.create).mock.calls[0]
   expect(definition).toMatchObject({
     title: { en: 'Digital Projects 2027' }, organizer: 'BD China', nominationType: 'both', poolMode: 'separate',
-    timezone: 'Asia/Shanghai',
+    timezone: 'Asia/Shanghai', showVoteTotals: false,
     votingByType: {
       team: { scope: 'track', limit: 5, allowWithdrawal: true },
       individual: { scope: 'event', limit: 5, allowWithdrawal: true },
@@ -354,6 +355,15 @@ it('registers a new event with independent BD forms, award pools and scoring, th
   expect(cache.getQueryData(['award-directory', 'organizer-1', 'event', slug])).toMatchObject({ slug, definition })
   expect(awardDirectory.publish).not.toHaveBeenCalled()
   expect(awardDirectory.save).not.toHaveBeenCalled()
+})
+
+it('saves the vote total opt-in selected during creation', async () => {
+  openEditor()
+  fillIdentity()
+  fireEvent.click(screen.getByLabelText('Show vote totals'))
+  submit()
+  expect(await screen.findByLabelText('Preview path')).toBeVisible()
+  expect(vi.mocked(awardDirectory.create).mock.calls[0][1].showVoteTotals).toBe(true)
 })
 
 it('validates the optional roster and lets an organiser replace a rejected workbook without losing the draft', async () => {

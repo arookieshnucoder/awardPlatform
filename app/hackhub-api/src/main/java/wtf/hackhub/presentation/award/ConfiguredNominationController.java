@@ -70,6 +70,12 @@ public class ConfiguredNominationController {
 		return nominations.approvals(user, slug);
 	}
 
+	@PostMapping("/approvals/batch")
+	public Map<String, Integer> decideBatch(@AuthenticationPrincipal UUID user, @PathVariable String slug,
+			@Valid @RequestBody BatchDecision input) {
+		return Map.of("processed", nominations.decideBatch(user, slug, input));
+	}
+
 	@GetMapping(value = "/approvals/export", produces = AwardApprovalWorkbook.MIME)
 	public ResponseEntity<byte[]> exportApprovals(@AuthenticationPrincipal UUID user, @PathVariable String slug) throws IOException {
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore())

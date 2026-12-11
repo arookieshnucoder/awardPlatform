@@ -4,11 +4,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import wtf.hackhub.application.award.ConfiguredNominations.ApprovalSelection;
+import wtf.hackhub.application.award.ConfiguredNominations.BatchDecision;
 import wtf.hackhub.application.award.ConfiguredNominations.Decision;
 import wtf.hackhub.application.award.ConfiguredNominations.DraftInput;
 import wtf.hackhub.application.award.ConfiguredNominations.Nomination;
@@ -17,6 +21,7 @@ import wtf.hackhub.application.storage.StoragePort;
 import wtf.hackhub.support.PostgresIntegrationTest;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -98,6 +103,34 @@ class ConfiguredNominationsIT extends PostgresIntegrationTest {
 	}
 	private void error(HttpStatus status, org.junit.jupiter.api.function.Executable action) {
 		assertThat(assertThrows(ResponseStatusException.class, action).getStatusCode()).isEqualTo(status);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"approved", "rejected"})
+	void batchChecksEveryRevisionAndPermissionBeforeWritingDecisions(String decision) throws Exception {
+		slug = createEvent(true);
+		var first = nominations.submit(author, slug, team(answers(), null));
+		var second = nominations.submit(author, slug, team(answers(), null));
+		var firstSelection = new ApprovalSelection(first.id(), first.revision());
+		String comment = "rejected".equals(decision) ? "Clarify the evidence" : "";
+		var batch = new BatchDecision(List.of(firstSelection, new ApprovalSelection(second.id(), second.revision())), decision, comment);
+		var stale = new BatchDecision(List.of(firstSelection, new ApprovalSelection(second.id(), second.revision() + 1)), decision, comment);
+
+		error(HttpStatus.CONFLICT, () -> nominations.decideBatch(hod, slug, stale));
+		error(HttpStatus.NOT_FOUND, () -> nominations.decideBatch(otherHod, slug, batch));
+		error(HttpStatus.BAD_REQUEST, () -> nominations.decideBatch(hod, slug, new BatchDecision(List.of(firstSelection, firstSelection), decision, comment)));
+		error(HttpStatus.BAD_REQUEST, () -> nominations.decideBatch(hod, slug, new BatchDecision(batch.items(), "rejected", "  ")));
+		assertThat(nominations.approvals(hod, slug)).hasSize(2).allMatch(n -> n.status().equals("pending") && n.history().size() == 1);
+
+		assertThat(nominations.decideBatch(hod, slug, batch)).isEqualTo(2);
+		// A repeated request must never write the decisions a second time.
+		error(HttpStatus.CONFLICT, () -> nominations.decideBatch(hod, slug, batch));
+		assertThat(nominations.approvals(hod, slug)).hasSize(2).allSatisfy(n -> {
+			assertThat(n.status()).isEqualTo(decision);
+			assertThat(n.history()).hasSize(2);
+			assertThat(n.history().get(1).path("actorId").asText()).isEqualTo(hod.toString());
+			assertThat(n.history().get(1).path("comment").asText()).isEqualTo(comment);
+		});
 	}
 
 	@Test

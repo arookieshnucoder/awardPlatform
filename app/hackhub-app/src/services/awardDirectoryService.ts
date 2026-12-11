@@ -46,6 +46,7 @@ export type AwardDefinition = {
   poolMode: 'separate' | 'combined'
   forms: Partial<Record<Exclude<NominationType, 'both'>, AwardField[]>>
   voting?: { votesPerPool: number; allowWithdrawal: boolean; sameDepartmentLimit?: number } | null
+  showVoteTotals?: boolean
   scoringEnabled?: boolean | null
   criteria?: ScoreCriterion[]
   votingByType?: Partial<Record<EntryKind, VoteQuota>>

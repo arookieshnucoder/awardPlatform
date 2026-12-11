@@ -16,7 +16,7 @@ class AwardEvaluationRulesTest {
 	private final AwardEvaluations.Candidate individual = candidate("individual", "impact");
 
 	private static AwardEvaluations.Candidate candidate(String type, String track) {
-		return new AwardEvaluations.Candidate(null, "Example", type, track, "BD/IT-A", false);
+		return new AwardEvaluations.Candidate(null, "Example", type, track, "BD/IT-A", false, null);
 	}
 
 	@Test

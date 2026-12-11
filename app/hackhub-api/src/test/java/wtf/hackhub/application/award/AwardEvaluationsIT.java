@@ -89,6 +89,33 @@ class AwardEvaluationsIT extends PostgresIntegrationTest {
 	}
 
 	@Test
+	void browseOnlyExposesWeightedVoteTotalsForTheOptedInEvent() throws Exception {
+		var owner = person("admin");
+		var voter = person("participant");
+		var event = event(owner, false, SCOPED + ",\"showVoteTotals\":true");
+		var old = event(owner, false, SCOPED);
+		var off = event(owner, false, SCOPED + ",\"showVoteTotals\":false");
+		var nominee = nomination(event.id(), "team", "impact", "approved", "A");
+		nomination(event.id(), "team", "delivery", "approved", "B");
+		for (var edition : List.of(event, old, off)) {
+			grant(edition.id(), voter, true, false);
+			if (edition != event) nomination(edition.id(), nominee, "team", "impact", "approved", "A");
+			judging.vote(voter, edition.slug(), nominee, true);
+			jdbc.update("UPDATE award_votes SET weight=2 WHERE event_id=? AND nomination_id=?", edition.id(), nominee);
+		}
+		assertThat(judging.candidates(voter, event.slug(), false)).extracting(AwardEvaluations.Candidate::voteCount)
+				.containsExactlyInAnyOrder(2L, 0L);
+		for (var edition : List.of(old, off)) {
+			var candidate = judging.candidates(voter, edition.slug(), false).getFirst();
+			assertThat(json.valueToTree(candidate).has("voteCount")).isFalse();
+		}
+		assertThat(judging.candidates(voter, event.slug(), true).getFirst().voteCount()).isNull();
+		judging.vote(voter, event.slug(), nominee, false);
+		assertThat(judging.candidates(voter, event.slug(), false)).extracting(AwardEvaluations.Candidate::voteCount)
+				.containsExactly(0L, 0L);
+	}
+
+	@Test
 	void hodCanScoreApprovedNominationsWithoutCommitteeOrVotingGrants() throws Exception {
 		var owner = person("admin");
 		var head = person("participant");

@@ -3,10 +3,12 @@ import { entryKinds, kindLabel, type LegacyRubricGroup, type RegistrationRules }
 import { AwardRuleFields } from './AwardRuleFields'
 import { text } from './awardPresentation'
 
-export function AwardSelectionRules({ rules, locale, change, scopedVotes, setScopedVotes, legacyRubrics, legacyChoice, selectLegacyRubric }: {
+export function AwardSelectionRules({ rules, locale, change, scopedVotes, setScopedVotes, legacyRubrics, legacyChoice, selectLegacyRubric,
+  showVoteTotals, setShowVoteTotals }: {
   rules: RegistrationRules; locale: Locale; change: (update: Partial<RegistrationRules>) => void
   scopedVotes: boolean; setScopedVotes: (value: boolean) => void
   legacyRubrics: LegacyRubricGroup[]; legacyChoice: string; selectLegacyRubric: (value: string) => void
+  showVoteTotals?: boolean; setShowVoteTotals: (value: boolean) => void
 }) {
   const zh = locale === 'zh'
   const kinds = entryKinds(rules.nominationType)
@@ -38,6 +40,8 @@ export function AwardSelectionRules({ rules, locale, change, scopedVotes, setSco
         </div>
         {shared && <label><input type="checkbox" checked={shared.allowWithdrawal} onChange={e => change({ voting: { ...shared, allowWithdrawal: e.target.checked } })} /> {zh ? '允许撤票' : 'Allow withdrawal'}</label>}
       </>}
+      {showVoteTotals !== undefined && <label><input type="checkbox" checked={showVoteTotals}
+        onChange={e => setShowVoteTotals(e.target.checked)} /> {zh ? '显示提名票数' : 'Show vote totals'}</label>}
     </details>
     <details name="award-registration-section" data-registration-section="scoring" className="registration-section"><summary>{zh ? '评分规则' : 'Scoring rules'}</summary>
       <label><input type="checkbox" checked={rules.scoringEnabled !== false}

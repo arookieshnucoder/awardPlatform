@@ -198,6 +198,8 @@ public class AwardDirectory {
 		checkVersion(row, expected);
 		if (row.definition().usesSeparateVotingRoster() != definition.usesSeparateVotingRoster())
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The roster model is set when the activity is created.");
+		if ((row.definition().showVoteTotals() == null) != (definition.showVoteTotals() == null))
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vote total visibility is available only for new activities.");
 		definition.validate();
 		definition.validateTrackDescriptions(row.definition().tracks());
 		checkImages(row.id(), definition);

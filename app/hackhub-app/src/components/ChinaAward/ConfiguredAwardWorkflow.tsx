@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Badge, Button } from '@mantine/core'
+import { Badge, Button, Checkbox } from '@mantine/core'
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { awardWorkflow, workflowKey, type EventNomination, type NominationStatus, type WorkflowAccess } from '../../services/configuredAwardWorkflow'
+import { awardWorkflow, workflowKey, type BatchDecision, type EventNomination, type NominationStatus, type WorkflowAccess } from '../../services/configuredAwardWorkflow'
 import { ConfiguredNominationForm } from './ConfiguredNominationForm'
 import { ConfiguredSelection } from './ConfiguredSelection'
 import { ManageEventNominations } from './ManageEventNominations'
@@ -10,12 +10,12 @@ import { Failure, Materials, WorkflowDialog } from './WorkflowCommon'
 import { canOpenWorkflow, sectionStage, typeTrack, useStageNotice, useStageWindow, type WorkflowProps } from './workflowStage'
 import { ApiError } from '../../lib/apiClient'
 import type { AwardEvent, Stage } from '../../services/awardDirectoryService'
-import { formatDate, overviewPath } from './awardPresentation'
+import { formatDate, managerApproval, overviewPath } from './awardPresentation'
 import { NominationSteps } from '../DigitalPioneer/NominationProgress'
 import './ConfiguredAwardWorkflow.css'
 
 const labels: Record<string, [string, string]> = {
-  nominate: ['Nomination', '提名'], mine: ['My nominations', '我的提名'], approvals: ['HoD approvals', 'HoD 审批'],
+  nominate: ['Nomination', '提名'], mine: ['My nominations', '我的提名'], approvals: [managerApproval.en, managerApproval.zh],
   browse: ['Browse & Vote', '浏览与投票'], records: ['My voting records', '我的投票记录'], votes: ['My voting records', '我的投票记录'],
   scoring: ['Committee Scoring', '委员会评分'], results: ['Scores & rankings', '评分与排名'],
   'manage-nominations': ['Manage Nominations', '管理提名'],
@@ -154,21 +154,74 @@ function NominationList({ approvals, canNominate, ...props }: WorkflowProps & { 
   const list = useNominations(props, approvals)
   const resubmission = useStageWindow(event, 'resubmission')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [checked, setChecked] = useState(() => new Map<string, number>())
+  const [returnItems, setReturnItems] = useState<BatchDecision['items'] | null>(null)
+  const [returnReason, setReturnReason] = useState('')
+  const cache = useQueryClient()
+  const batch = useMutation({
+    mutationFn: (decision: BatchDecision) => awardWorkflow.decideBatch(event.slug, decision),
+    onSuccess: () => {
+      setChecked(new Map())
+      setReturnItems(null)
+      return cache.invalidateQueries({ queryKey: workflowKey(userId, event.slug) })
+    },
+    onError: () => { void list.refetch() },
+  })
   if (list.error) return <Failure error={list.error} locale={locale} retry={() => void list.refetch()} />
   if (!list.data) return <p role="status">…</p>
   const selected = list.data.find(row => row.id === selectedId)
+  const eligible = approvals ? list.data.filter(canBatchApprove) : []
+  const checkedRows = eligible.filter(row => checked.get(row.id) === row.revision)
+  const selectedItems = () => checkedRows.map(({ id, revision }) => ({ id, revision }))
+  const canDecideBatch = checkedRows.length > 0 && !batch.isPending && !list.isFetching
+  const returned = batch.variables?.decision === 'rejected'
+  const processed = batch.data?.processed ?? 0
+  const allChecked = eligible.length > 0 && checkedRows.length === eligible.length
+  const updateChecked = (row: EventNomination, selected: boolean) => setChecked(previous => {
+    const next = new Map(previous)
+    if (selected) next.set(row.id, row.revision)
+    else next.delete(row.id)
+    return next
+  })
   const nominationPath = overviewPath(event) + '/nominate'
   const editLabel = zh ? '修改并重提' : 'Edit and resubmit'
   const displayTime = (at: string) => formatDate(Date.parse(at), locale, undefined, event.definition.timezone)
   return <>
     <div className="workflow-review-toolbar">
-      <button type="button" className="textlink" disabled={list.isFetching} onClick={() => void list.refetch()}>{zh ? '刷新' : 'Refresh'}</button>
+      {(eligible.length > 0 || batch.isSuccess) && <div className="workflow-review-batch">
+        {eligible.length > 0 && <>
+          <button type="button" className="secondary" disabled={!canDecideBatch}
+            onClick={() => batch.mutate({ items: selectedItems(), decision: 'approved' })}>
+            {zh ? `批量通过（${checkedRows.length}）` : `Approve selected (${checkedRows.length})`}
+          </button>
+          <button type="button" className="secondary" aria-haspopup="dialog" disabled={!canDecideBatch}
+            onClick={() => { batch.reset(); setReturnReason(''); setReturnItems(selectedItems()) }}>
+            {zh ? `批量退回（${checkedRows.length}）` : `Return selected (${checkedRows.length})`}
+          </button>
+        </>}
+        {batch.isSuccess && <span role="status">{zh ? `已${returned ? '退回' : '通过'} ${processed} 条提名`
+          : `${returned ? 'Returned' : 'Approved'} ${processed} ${processed === 1 ? 'nomination' : 'nominations'}.`}</span>}
+      </div>}
+      <button type="button" className="textlink" disabled={list.isFetching || batch.isPending} onClick={() => void list.refetch()}>{zh ? '刷新' : 'Refresh'}</button>
     </div>
+    {!returnItems && <Failure error={batch.error} locale={locale} />}
     {!list.data.length && <p>{zh ? '暂无提名。' : 'No nominations yet.'}</p>}
     {!!list.data.length && <div className="workflow-table"><table className="workflow-review-list">
-      <thead><tr>{(zh ? ['提名', '最近更新', '状态'] : ['Nomination', 'Last updated', 'Status']).map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+      <thead><tr>
+        {eligible.length > 0 && <th className="workflow-review-select" scope="col">
+          <Checkbox size="sm" aria-label={zh ? '全选可审批的提名' : 'Select all approvable nominations'} checked={allChecked}
+            indeterminate={!allChecked && checkedRows.length > 0} disabled={batch.isPending}
+            onChange={e => setChecked(e.currentTarget.checked ? new Map(eligible.map(row => [row.id, row.revision])) : new Map())} />
+        </th>}
+        {(zh ? ['提名', '最近更新', '状态'] : ['Nomination', 'Last updated', 'Status']).map(label => <th key={label} scope="col">{label}</th>)}
+      </tr></thead>
       <tbody>{list.data.map(row => <tr key={row.id} className={approvals ? 'workflow-detail-row' : 'workflow-review-row'}
         onDoubleClick={approvals ? () => setSelectedId(row.id) : undefined}>
+        {eligible.length > 0 && <td className="workflow-review-select" onDoubleClick={e => e.stopPropagation()}>
+          {canBatchApprove(row) && <Checkbox size="sm" aria-label={zh ? `选择 ${row.title}` : `Select ${row.title}`}
+            checked={checked.get(row.id) === row.revision} disabled={batch.isPending}
+            onChange={e => updateChecked(row, e.currentTarget.checked)} />}
+        </td>}
         <td><button className="textlink workflow-record" type="button" aria-haspopup="dialog" onClick={() => setSelectedId(row.id)}>{row.title}</button>
           <div className="nomination-meta">{typeTrack(event, row.nominationType, row.trackId, locale)}{approvals && ' · ' + row.submitterName}</div>
         </td>
@@ -176,6 +229,22 @@ function NominationList({ approvals, canNominate, ...props }: WorkflowProps & { 
         <td><Badge color={statusColor[row.status]}>{statuses[row.status][zh ? 1 : 0]}</Badge></td>
       </tr>)}</tbody>
     </table></div>}
+    {returnItems && <WorkflowDialog title={zh ? `退回 ${returnItems.length} 条提名` : `Return ${returnItems.length} selected`} locale={locale}
+      busy={batch.isPending} onClose={() => setReturnItems(null)}>
+      <form className="workflow-form" onSubmit={e => {
+        e.preventDefault()
+        if (!batch.isPending && returnReason.trim())
+          batch.mutate({ items: returnItems, decision: 'rejected', comment: returnReason.trim() })
+      }}>
+        <fieldset disabled={batch.isPending}>
+          <label className="field">{zh ? '所有选中提名的退回理由' : 'Reason for returning all selected nominations'}
+            <textarea required rows={3} maxLength={5000} value={returnReason} onChange={e => setReturnReason(e.target.value)} />
+          </label>
+          <button className="secondary" disabled={!returnReason.trim()}>{zh ? '确认退回' : 'Confirm return'}</button>
+        </fieldset>
+        <Failure error={batch.error} locale={locale} />
+      </form>
+    </WorkflowDialog>}
     <WorkflowDialog title={selected?.title} locale={locale} onClose={() => setSelectedId(null)}>
       {selected && <>
         <p className="nomination-meta">{typeTrack(event, selected.nominationType, selected.trackId, locale)} · {selected.submitterName}
@@ -193,6 +262,10 @@ function NominationList({ approvals, canNominate, ...props }: WorkflowProps & { 
       </>}
     </WorkflowDialog>
   </>
+}
+
+function canBatchApprove(row: EventNomination) {
+  return row.status === 'pending' && row.canDecide === true
 }
 
 function ApprovalDecision({ row, event, userId, locale }: WorkflowProps & { row: EventNomination }) {

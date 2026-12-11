@@ -18,7 +18,7 @@ vi.mock('../../services/configuredAwardWorkflow', async importOriginal => ({
   awardWorkflow: {
     access: vi.fn(), submit: vi.fn(), mine: vi.fn(), submissionSlots: vi.fn(), manageNominations: vi.fn(), deleteNomination: vi.fn(),
     members: vi.fn(), file: vi.fn(), fileUrl: vi.fn(), detail: vi.fn(), draft: vi.fn(), saveDraft: vi.fn(),
-    forResubmission: vi.fn(), resubmit: vi.fn(), approvals: vi.fn(), decide: vi.fn(), vote: vi.fn(), myVotes: vi.fn(), candidates: vi.fn(),
+    forResubmission: vi.fn(), resubmit: vi.fn(), approvals: vi.fn(), decideBatch: vi.fn(), decide: vi.fn(), vote: vi.fn(), myVotes: vi.fn(), candidates: vi.fn(),
     evaluations: vi.fn(), evaluate: vi.fn(), results: vi.fn(), resultDetails: vi.fn(), exportVotes: vi.fn(),
   },
 }))
@@ -74,6 +74,63 @@ function WorkflowTestProvider({ children }: { children: ReactNode }) {
   return <MantineProvider env="test">{children}</MantineProvider>
 }
 const click = (label: string) => fireEvent.click(screen.getByRole('button', { name: label }))
+
+it('selects only approvable pending rows and sends their displayed revisions in one approval request', async () => {
+  const first = { ...nomination, canDecide: true }
+  const second = { ...first, id: 'nom-3', title: 'Second prototype', revision: 3 }
+  const returned = { ...first, id: 'nom-4', title: 'Returned item', status: 'rejected' as const }
+  const restricted = { ...first, id: 'nom-5', title: 'Another manager’s item', canDecide: false }
+  const rows = [first, second, returned, restricted]
+  api.approvals.mockResolvedValueOnce(rows)
+    .mockResolvedValue([{ ...first, status: 'approved' }, { ...second, status: 'approved' }, returned, restricted])
+  api.decideBatch.mockResolvedValue({ processed: 2 })
+  open('approvals')
+  expect(await screen.findByRole('heading', { name: 'Manager Approval' })).toBeVisible()
+  const all = await screen.findByRole('checkbox', { name: 'Select all approvable nominations' })
+  expect(screen.getAllByRole('checkbox')).toHaveLength(3)
+  expect(screen.getByRole('button', { name: 'Approve selected (0)' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select Prototype' }))
+  expect(screen.getByRole('button', { name: 'Approve selected (1)' })).toBeEnabled()
+  fireEvent.click(all)
+  expect(all).toBeChecked()
+  fireEvent.click(all)
+  expect(screen.getByRole('button', { name: 'Approve selected (0)' })).toBeDisabled()
+  fireEvent.click(all)
+  click('Approve selected (2)')
+  expect(await screen.findByText('Approved 2 nominations.')).toBeVisible()
+  expect(api.decideBatch).toHaveBeenCalledExactlyOnceWith(event.slug, { decision: 'approved', items: [
+    { id: first.id, revision: first.revision }, { id: second.id, revision: second.revision },
+  ] })
+  expect(api.approvals).toHaveBeenCalledTimes(2)
+  expect(api.decide).not.toHaveBeenCalled()
+})
+
+it('requires a shared reason to return the selected nominations in one request', async () => {
+  const rows = [{ ...nomination, canDecide: true }, { ...nomination, canDecide: true, id: 'nom-3', title: 'Second prototype' }]
+  api.approvals.mockResolvedValueOnce(rows).mockResolvedValue(rows.map(row => ({ ...row, status: 'rejected' })))
+  api.decideBatch.mockResolvedValue({ processed: 2 })
+  open('approvals')
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all approvable nominations' }))
+  click('Return selected (2)')
+  const dialog = within(screen.getByRole('dialog', { name: 'Return 2 selected' }))
+  expect(dialog.getByRole('button', { name: 'Confirm return' })).toBeDisabled()
+  fireEvent.change(dialog.getByRole('textbox'), { target: { value: '  Add supporting evidence  ' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Confirm return' }))
+  expect(await screen.findByText('Returned 2 nominations.')).toBeVisible()
+  expect(api.decideBatch).toHaveBeenCalledExactlyOnceWith(event.slug, {
+    items: rows.map(({ id, revision }) => ({ id, revision })), decision: 'rejected', comment: 'Add supporting evidence',
+  })
+})
+
+it.each([undefined, false, true])('shows vote totals on voting buttons only with explicit opt-in (%s)', async showVoteTotals => {
+  const definition = { ...event.definition, showVoteTotals }
+  api.candidates.mockResolvedValueOnce([{ ...candidate, voteCount: 0 }])
+    .mockResolvedValue([{ ...candidate, voted: true, voteCount: 2 }])
+  api.vote.mockResolvedValue(undefined)
+  open('browse', { ...event, definition })
+  fireEvent.click(await screen.findByRole('button', { name: showVoteTotals ? 'Vote (0)' : 'Vote' }))
+  expect(await screen.findByRole('button', { name: showVoteTotals ? 'Withdraw vote (2)' : 'Withdraw vote' })).toBeVisible()
+})
 
 it('blocks direct scoring access for a vote-only event even for its organiser', async () => {
   open('scoring', { ...event, definition: { ...event.definition, scoringEnabled: false } })

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.apache.tika.Tika;
 import org.springframework.beans.factory.annotation.Value;
@@ -78,6 +79,12 @@ public class ConfiguredNominations {
 	public record Decision(@Positive int revision,
 			@jakarta.validation.constraints.Pattern(regexp = "approved|rejected") @NotNull String decision,
 			@Size(max = 5000) String comment) {}
+
+	public record ApprovalSelection(@NotNull UUID id, @Positive int revision) {}
+	public record BatchDecision(@NotEmpty List<@NotNull @Valid ApprovalSelection> items,
+			@jakarta.validation.constraints.Pattern(regexp = "approved|rejected") @NotNull String decision,
+			@Size(max = 5000) String comment) {}
+	private record ApprovalTarget(UUID submitterId, UUID reviewerKey, String status, int revision, int selectedRevision) {}
 
 	public record DraftInput(@Positive int eventVersion, @NotNull ObjectNode payload) {}
 	public record Draft(JsonNode payload) {}
@@ -165,7 +172,7 @@ public class ConfiguredNominations {
 				: db.query(activeRows + " AND (n.hod_id=? OR n.roster_hod_id=?)" + order,
 						this::row, event.id(), user, head.rosterHodKey());
 		return rows.stream().map(n -> n.withDecisionPermission(
-				"pending".equals(n.status()) && mayDecide(event, user, head, n)).previewFor(event)).toList();
+				"pending".equals(n.status()) && mayDecide(event, user, head, n.submitterId(), n.hodId())).previewFor(event)).toList();
 	}
 
 	public Nomination detail(UUID user, String slug, UUID id) {
@@ -327,16 +334,55 @@ public class ConfiguredNominations {
 	}
 
 	@Transactional
+	public int decideBatch(UUID user, String slug, BatchDecision input) {
+		var event = access.eventForWrite(user, slug);
+		var head = requireHod(event, user);
+		if (input.items().isEmpty() || input.items().stream().map(ApprovalSelection::id).distinct().count() != input.items().size())
+			throw bad("Select one or more distinct nominations.");
+		String comment = decisionComment(input.decision(), input.comment());
+		String selection = json.valueToTree(input.items()).toString();
+		// Lock only the selected rows, in the same order for overlapping batches.
+		var targets = db.query("""
+				SELECT n.submitter_id, coalesce(n.roster_hod_id,n.hod_id) AS reviewer_key,
+				       n.status, n.revision, selected.revision AS selected_revision
+				FROM award_nominations n
+				JOIN jsonb_to_recordset(?::jsonb) AS selected(id uuid, revision int) ON selected.id=n.id
+				WHERE n.event_id=? AND NOT n.deleted
+				ORDER BY n.id FOR UPDATE OF n
+				""", (rs, i) -> new ApprovalTarget(rs.getObject("submitter_id", UUID.class),
+						rs.getObject("reviewer_key", UUID.class), rs.getString("status"), rs.getInt("revision"),
+						rs.getInt("selected_revision")), selection, event.id());
+		if (targets.size() != input.items().size()
+				|| targets.stream().anyMatch(row -> !mayDecide(event, user, head, row.submitterId(), row.reviewerKey())))
+			throw missing();
+		access.requireOpen(event, "approval");
+		if (targets.stream().anyMatch(row -> !"pending".equals(row.status()) || row.revision() != row.selectedRevision()))
+			throw conflict("A selected nomination has changed. Refresh and select the pending nominations again.");
+
+		int processed = db.update("""
+				WITH decided AS (
+				  UPDATE award_nominations n SET status=?,updated_at=now()
+				  FROM jsonb_to_recordset(?::jsonb) AS selected(id uuid, revision int)
+				  WHERE n.event_id=? AND n.id=selected.id AND n.revision=selected.revision
+				    AND n.status='pending' AND NOT n.deleted
+				  RETURNING n.event_id,n.id,n.revision,n.status
+				)
+				INSERT INTO award_nomination_history(event_id,nomination_id,revision,status,actor_id,comment)
+				SELECT event_id,id,revision,status,?,? FROM decided
+				""", input.decision(), selection, event.id(), user, comment);
+		if (processed != targets.size()) throw conflict("A selected nomination has changed. Refresh and select again.");
+		return processed;
+	}
+
+	@Transactional
 	public Nomination decide(UUID user, String slug, UUID id, Decision input) {
 		var event = access.eventForWrite(user, slug);
 		var head = requireHod(event, user);
 		lock(event.id(), id);
 		var current = load(event.id(), id);
-		if (!mayDecide(event, user, head, current)) throw missing();
+		if (!mayDecide(event, user, head, current.submitterId(), current.hodId())) throw missing();
 		access.requireOpen(event, "approval");
-		String comment = input.comment() == null ? "" : input.comment().strip();
-		if (!Set.of("approved","rejected").contains(input.decision())) throw bad("Choose approve or return.");
-		if ("rejected".equals(input.decision()) && comment.isEmpty()) throw bad("Give a reason for returning this nomination.");
+		String comment = decisionComment(input.decision(), input.comment());
 		if (input.revision() != current.revision()) throw conflict("This nomination revision is out of date.");
 		if (!current.status().equals("pending")) {
 			var last = current.history().get(current.history().size() - 1);
@@ -351,6 +397,13 @@ public class ConfiguredNominations {
 				VALUES(?,?,?,?,?,?)
 				""", event.id(), id, input.revision(), input.decision(), user, comment);
 		return load(event.id(), id).previewFor(event);
+	}
+
+	private static String decisionComment(String decision, String rawComment) {
+		if (!"approved".equals(decision) && !"rejected".equals(decision)) throw bad("Choose approve or return.");
+		String comment = rawComment == null ? "" : rawComment.strip();
+		if ("rejected".equals(decision) && comment.isEmpty()) throw bad("Give a reason for returning this nomination.");
+		return comment;
 	}
 
 	private void recordSubmission(UUID event, UUID id, UUID user) {
@@ -388,10 +441,11 @@ public class ConfiguredNominations {
 		return member;
 	}
 
-	private static boolean mayDecide(AwardDirectory.Event event, UUID user, AwardWorkflowAccess.Member head, Nomination n) {
-		boolean assignedHead = head.isRosterHead(n.hodId());
-		if (!event.canManage() && !user.equals(n.hodId()) && !assignedHead) return false;
-		return !user.equals(n.submitterId()) || (head.allowSelfApproval() && assignedHead);
+	private static boolean mayDecide(AwardDirectory.Event event, UUID user, AwardWorkflowAccess.Member head,
+			UUID submitterId, UUID reviewerKey) {
+		boolean assignedHead = head.isRosterHead(reviewerKey);
+		if (!event.canManage() && !user.equals(reviewerKey) && !assignedHead) return false;
+		return !user.equals(submitterId) || (head.allowSelfApproval() && assignedHead);
 	}
 
 	private List<AwardDefinition.Field> fields(AwardDefinition d, String type) {

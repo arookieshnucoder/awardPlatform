@@ -147,7 +147,9 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
         {access.canVote && <button type="button" className="secondary" aria-pressed={candidate.voted} disabled={!allowed || vote.isPending}
           onClick={() => changeVote(candidate)}>{candidate.voted
           ? (canWithdraw(candidate.nominationType) ? (zh ? '撤票' : 'Withdraw vote') : (zh ? '已投票' : 'Voted'))
-          : (zh ? '投票' : 'Vote')}</button>}
+          : (zh ? '投票' : 'Vote')}
+          {section === 'browse' && event.definition.showVoteTotals && candidate.voteCount != null && ` (${candidate.voteCount})`}
+        </button>}
       </AwardCandidateCard>
     })}</div>}
     {section === 'browse' && access.canVote && <VoteCart compact opened={cartOpened} onChange={setCartOpened}

@@ -148,7 +148,7 @@ it('keeps header and detail actions on the overview and shows a stage-specific b
     [header.getByRole('link', { name: 'Nomination' }), 'Nomination'],
     [header.getByRole('link', { name: 'Browse & Vote' }), 'Voting'],
     [screen.getByRole('link', { name: 'Start Your Nomination' }), 'Nomination'],
-    [screen.getByRole('link', { name: 'HoD Approvals' }), 'HoD Approval'],
+    [screen.getByRole('link', { name: 'Manager Approval' }), 'HoD Approval'],
     [screen.getByRole('link', { name: 'Committee Scoring' }), 'Committee Scoring'],
   ] as const
   for (const [link, title] of checks) {
@@ -188,7 +188,7 @@ it('shows HoD review and scoring without nomination, voting or committee ranking
   vi.mocked(awardWorkflow.access).mockResolvedValue({ canNominate: false, canApprove: true, canVote: false, canScore: true, canManage: false, canViewResults: false })
   open('/award-events/e/quality')
 
-  expect(await screen.findByRole('link', { name: 'HoD Approvals' })).toBeVisible()
+  expect(await screen.findByRole('link', { name: 'Manager Approval' })).toBeVisible()
   expect(screen.getByRole('link', { name: 'Committee Scoring' })).toBeVisible()
   expect(screen.queryByRole('link', { name: 'Start Your Nomination' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'My Nominations' })).not.toBeInTheDocument()

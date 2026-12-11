@@ -113,6 +113,7 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
   const zh = locale === 'zh'
   const d = event?.definition
   const separateVotingRoster = !initialEvent || initialEvent.definition.separateVotingRoster === true
+  const [showVoteTotals, setShowVoteTotals] = useState(initialEvent ? initialEvent.definition.showVoteTotals : false)
   const [template, setTemplate] = useState<Template>(event ? 'saved' : 'bd')
   const [legacyRubrics] = useState(() => initialEvent ? legacyRubricGroups(initialEvent.definition) : [])
   const [legacyChoice, setLegacyChoice] = useState('')
@@ -180,6 +181,7 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
       const departmentEmail = read('department-email') || undefined
       const definition: AwardDefinition = {
         ...prepareRules({ ...rules, voting: scopedVotes ? undefined : rules.voting, votingByType: scopedVotes ? rules.votingByType : undefined }, locale, d?.tracks),
+        showVoteTotals,
         title: translated('title'), organizer: read('organizer'), summary: optional('summary'), description: optional('description'),
         rules: optional('rules'), prizes: optional('prizes'), timezone: d?.timezone ?? 'Asia/Shanghai', windows,
         coverImageId: d?.coverImageId, backgroundImageId: d?.backgroundImageId,
@@ -355,7 +357,7 @@ export function AwardEditor({ event: initialEvent, locale, userId, creatorEmail 
             <label className="field">{zh ? '截止' : 'Deadline'}<input type="datetime-local" name={stage + '-closes'} defaultValue={localDate(d?.windows[stage]?.closesAt)} /></label>
           </div></fieldset>)}
         </details>
-        <AwardSelectionRules {...{ rules, locale, change, scopedVotes, setScopedVotes, legacyRubrics, legacyChoice, selectLegacyRubric }} />
+        <AwardSelectionRules {...{ rules, locale, change, scopedVotes, setScopedVotes, legacyRubrics, legacyChoice, selectLegacyRubric, showVoteTotals, setShowVoteTotals }} />
         <details name="award-registration-section" data-registration-section="roster" className="registration-section">
           <summary>{separateVotingRoster ? (zh ? '活动权限名单' : 'Permission rosters') : (zh ? '员工与 HoD 名单' : 'Employee and HoD roster')}</summary>
           {event && <p>{zh ? '上传新文件会替换本届对应的名单。' : 'Each upload replaces its matching roster for this event.'}</p>}

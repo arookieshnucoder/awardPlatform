@@ -1,5 +1,6 @@
 package wtf.hackhub.application.award;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.SqlArrayValue;
@@ -30,7 +31,7 @@ public class AwardEvaluations {
 	}
 
 	public record Candidate(UUID id, String title, String nominationType, String trackId, String department,
-			boolean voted) {
+			boolean voted, @JsonInclude(JsonInclude.Include.NON_NULL) Long voteCount) {
 	}
 	public record Evaluation(Candidate candidate, List<AwardDefinition.Criterion> criteria, List<Integer> scores,
 			String comment, BigDecimal weightedTotal) {
@@ -47,7 +48,7 @@ public class AwardEvaluations {
 	}
 
 	private static final String CANDIDATES = """
-			SELECT n.id, n.title, n.nomination_type, n.track_id, n.department, v.voter_id IS NOT NULL AS voted
+			SELECT n.id, n.title, n.nomination_type, n.track_id, n.department, v.voter_id IS NOT NULL AS voted%s
 			FROM award_nominations n
 			LEFT JOIN award_votes v ON v.event_id=n.event_id AND v.nomination_id=n.id AND v.voter_id=?
 			WHERE n.event_id=? AND n.status='approved' AND NOT n.deleted
@@ -55,8 +56,12 @@ public class AwardEvaluations {
 	private static final String ORDER = " ORDER BY n.nomination_type, n.track_id, n.title, n.id";
 
 	private static Candidate candidate(ResultSet rs) throws SQLException {
+		return candidate(rs, null);
+	}
+
+	private static Candidate candidate(ResultSet rs, Long voteCount) throws SQLException {
 		return new Candidate(rs.getObject("id", UUID.class), rs.getString("title"), rs.getString("nomination_type"),
-				rs.getString("track_id"), rs.getString("department"), rs.getBoolean("voted"));
+				rs.getString("track_id"), rs.getString("department"), rs.getBoolean("voted"), voteCount);
 	}
 
 	public List<Candidate> candidates(UUID user, String slug, boolean onlyMine) {
@@ -65,11 +70,17 @@ public class AwardEvaluations {
 		if (member == null || !member.voter()) throw forbidden();
 		if (!onlyMine) access.requireOpen(event, "voting");
 		String mine = onlyMine ? " AND v.voter_id IS NOT NULL" : "";
-		return db.query(CANDIDATES + mine + ORDER, (rs, i) -> candidate(rs), user, event.id());
+		boolean showTotals = !onlyMine && Boolean.TRUE.equals(event.definition().showVoteTotals());
+		String totalColumn = showTotals ? """
+				, (SELECT coalesce(sum(ballot.weight),0) FROM award_votes ballot
+				   WHERE ballot.event_id=n.event_id AND ballot.nomination_id=n.id) AS vote_count
+				""" : "";
+		return db.query(CANDIDATES.formatted(totalColumn) + mine + ORDER,
+				(rs, i) -> candidate(rs, showTotals ? rs.getLong("vote_count") : null), user, event.id());
 	}
 
 	private Candidate approvedForUpdate(UUID user, UUID event, UUID nomination) {
-		return db.query(CANDIDATES + " AND n.id=? FOR SHARE OF n", (rs, i) -> candidate(rs), user, event, nomination)
+		return db.query(CANDIDATES.formatted("") + " AND n.id=? FOR SHARE OF n", (rs, i) -> candidate(rs), user, event, nomination)
 				.stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
 	}
 

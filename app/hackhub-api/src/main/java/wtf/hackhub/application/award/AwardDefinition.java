@@ -31,7 +31,8 @@ public record AwardDefinition(
 		@Valid Contacts contacts, Boolean scoringEnabled,
 		@JsonInclude(JsonInclude.Include.NON_EMPTY) @Size(max = 5) List<@NotNull UUID> prizeImageIds,
 		@JsonInclude(JsonInclude.Include.NON_NULL) Boolean allowMultipleNominations,
-		@JsonInclude(JsonInclude.Include.NON_NULL) Boolean separateVotingRoster) {
+		@JsonInclude(JsonInclude.Include.NON_NULL) Boolean separateVotingRoster,
+		@JsonInclude(JsonInclude.Include.NON_NULL) Boolean showVoteTotals) {
 	static final int NOMINATION_TITLE_LENGTH = 200;
 
 	public record Contacts(@Email @Size(max = 320) String coordinatorEmail,
@@ -128,7 +129,7 @@ public record AwardDefinition(
 		if (usesSeparateVotingRoster()) return this;
 		return new AwardDefinition(title, organizer, summary, description, rules, prizes, nominationType, tracks, timezone,
 				windows, poolMode, forms, voting, criteria, coverImageId, backgroundImageId, votingByType, criteriaByType,
-				contacts, scoringEnabled, prizeImageIds, allowMultipleNominations, true);
+				contacts, scoringEnabled, prizeImageIds, allowMultipleNominations, true, showVoteTotals);
 	}
 
 	void requireVotingForPublication() {

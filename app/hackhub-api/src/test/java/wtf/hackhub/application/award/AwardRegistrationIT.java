@@ -37,7 +37,7 @@ class AwardRegistrationIT extends PostgresIntegrationTest {
 
 	private ObjectNode definition() throws Exception {
 		return (ObjectNode) json.readTree("""
-				{"title":{"en":"Registration test"},"organizer":"Test","timezone":"Asia/Shanghai",
+				{"title":{"en":"Registration test"},"organizer":"Test","timezone":"Asia/Shanghai","separateVotingRoster":true,
 				 "nominationType":"both","poolMode":"separate","tracks":[{"id":"impact",
 				 "name":{"en":"Impact"},"description":{"en":"","zh":"改善客户体验的成果"}}],
 				 "windows":{"nomination":{"opensAt":"2026-01-01T00:00:00Z","closesAt":"2026-12-31T00:00:00Z"}}}
@@ -79,6 +79,25 @@ class AwardRegistrationIT extends PostgresIntegrationTest {
 				.content("{\"version\":2}")).andExpect(status().isOk()).andExpect(jsonPath("$.published").value(true));
 		mvc.perform(get(AWARDS + "/first").with(asParticipant(other)))
 				.andExpect(status().isOk()).andExpect(jsonPath("$.canManage").value(false));
+	}
+
+	@Test
+	void voteTotalVisibilityIsEditableForNewDraftsOnly() throws Exception {
+		var user = creator("vote-visibility-creator");
+		var legacy = definition();
+		var hidden = definition().put("showVoteTotals", false);
+		var visible = definition().put("showVoteTotals", true);
+		mvc.perform(create("existing-draft", legacy).with(asParticipant(user))).andExpect(status().isCreated());
+		mvc.perform(save("existing-draft", 1, visible).with(asParticipant(user))).andExpect(status().isBadRequest());
+		mvc.perform(save("existing-draft", 1, legacy).with(asParticipant(user)))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.definition.showVoteTotals").doesNotExist());
+		mvc.perform(create("new-draft", hidden).with(asParticipant(user)))
+				.andExpect(status().isCreated()).andExpect(jsonPath("$.definition.showVoteTotals").value(false));
+		mvc.perform(save("new-draft", 1, visible).with(asParticipant(user)))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.definition.showVoteTotals").value(true));
+		mvc.perform(post(AWARDS + "/new-draft/publish").with(asParticipant(user)).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"version\":2}")).andExpect(status().isOk());
+		mvc.perform(save("new-draft", 2, hidden).with(asParticipant(user))).andExpect(status().isConflict());
 	}
 
 	@Test

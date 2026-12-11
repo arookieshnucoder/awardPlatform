@@ -13,7 +13,7 @@ import { canOpenWorkflow, sectionStage, stageNotice } from '../components/ChinaA
 import { entryKinds } from '../components/ChinaAward/registrationRules'
 import { showEntryNotice } from '../lib/entryNotice'
 import { awardWorkflow, workflowKey } from '../services/configuredAwardWorkflow'
-import { backdrop, directoryPath, editPath, eventPath, formatDate, legacyPath, milestones, overviewPath, statusOf, text, theme } from '../components/ChinaAward/awardPresentation'
+import { backdrop, directoryPath, editPath, eventPath, formatDate, legacyPath, managerApproval, milestones, overviewPath, statusOf, text, theme } from '../components/ChinaAward/awardPresentation'
 import boschLogo from '../components/ChinaAward/assets/bosch.svg'
 import '../components/ChinaAward/ConfiguredAwardWorkflow.css'
 import './ChinaAward.css'
@@ -245,7 +245,7 @@ function Overview({ locale, userId }: { locale: Locale; userId: string }) {
   const links = [
     ['nominate', zh ? '开始提名' : 'Start Your Nomination'],
     ['mine', zh ? '我的提名' : 'My Nominations'],
-    ['approvals', zh ? 'HoD 审批' : 'HoD Approvals'],
+    ['approvals', managerApproval[locale]],
     ['browse', zh ? '浏览与投票' : 'Browse & Vote'],
     ['scoring', zh ? '委员会评分' : 'Committee Scoring'],
     ['results', scoringEnabled ? (zh ? '评分与排名' : 'Scores & Rankings') : (zh ? '投票结果' : 'Voting Results')],

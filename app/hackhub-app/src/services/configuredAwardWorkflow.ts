@@ -26,11 +26,12 @@ export interface EventNomination extends NominationInput {
   history: { revision: number; status: NominationStatus; actorId: string; comment?: string; at: string }[]
 }
 export interface SubmissionSlot { nominationType: EntryKind; deleted: boolean }
+export type BatchDecision = { items: Pick<EventNomination, 'id' | 'revision'>[]; decision: 'approved' | 'rejected'; comment?: string }
 export interface ManagedNomination {
   id: string; title: string; nominationType: EntryKind; trackId: string; submitterName: string;
   status: NominationStatus; deleted: boolean; deleteBy: string | null
 }
-export interface Candidate { id: string; title: string; nominationType: EntryKind; trackId: string; department: string; voted: boolean }
+export interface Candidate { id: string; title: string; nominationType: EntryKind; trackId: string; department: string; voted: boolean; voteCount?: number }
 export interface Evaluation { candidate: Candidate; criteria: ScoreCriterion[]; scores: number[] | null; comment: string | null; weightedTotal: number | null }
 export interface Ranking extends Omit<Candidate, 'voted'> { scoreCount: number; averageScore: number | null; rank: number | null; voteCount: number }
 export interface RankingDetails {
@@ -66,6 +67,8 @@ export const awardWorkflow = {
   manageNominations: (slug: string) => api.get<ManagedNomination[]>(base(slug) + '/nominations/manage'),
   deleteNomination: (slug: string, id: string) => api.delete(nomination(slug, id)),
   approvals: (slug: string) => api.get<EventNomination[]>(base(slug) + '/approvals'),
+  decideBatch: (slug: string, input: BatchDecision) =>
+    api.post<{ processed: number }>(base(slug) + '/approvals/batch', input),
   exportApprovals: (slug: string) => api.download(base(slug) + '/approvals/export'),
   detail: (slug: string, id: string) => api.get<EventNomination>(nomination(slug, id)),
   forResubmission: (slug: string, id: string) => api.get<EventNomination>(nomination(slug, id) + '/resubmit'),

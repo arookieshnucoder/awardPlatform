@@ -5,6 +5,7 @@ import type { AwardEvent, Locale, Localized, Stage } from '../../services/awardD
 
 export const directoryPath = '/award-events'
 export const legacyPath = '/DigitalPioneerAward'
+export const managerApproval = { en: 'Manager Approval', zh: '经理审批' }
 export const stages: Record<Stage, Localized> = {
   nomination: { en: 'Nomination', zh: '提名' },
   resubmission: { en: 'Resubmission', zh: '重提' },
