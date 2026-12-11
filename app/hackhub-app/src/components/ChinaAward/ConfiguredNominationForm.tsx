@@ -12,7 +12,7 @@ import { entryKinds, kindLabel } from './registrationRules'
 import { NominationFields } from './NominationFields'
 import { Failure, Materials, UploadedNominationFile, WorkflowDialog } from './WorkflowCommon'
 import { type WorkflowProps, nominationTitleField, typeTrack, useStageWindow } from './workflowStage'
-import { overviewPath } from './awardPresentation'
+import { memberSearchPrompt, overviewPath, teamMemberPrompt } from './awardPresentation'
 import { CoreTeamMembersInput } from '../DigitalPioneer/CoreTeamMembersInput'
 
 function memberMention(value: string) {
@@ -51,8 +51,8 @@ function MemberPicker({ value, names, update, field, event, userId, locale }: Wo
       {zh ? '移除' : 'Remove'} {names[id] ?? id} ×</button>)}
     <Combobox store={combobox} onOptionSubmit={selectMember}>
       <Combobox.Target>
-        <TextInput className="field" label={zh ? '查找本届成员' : 'Find an event member'}
-          placeholder={zh ? '输入 @ 加中文或英文姓名' : 'Type @ followed by a Chinese or English name'}
+        <TextInput className="field" label={zh ? '查找员工' : 'Find an employee'}
+          placeholder={memberSearchPrompt[locale]}
           value={search} maxLength={101} autoComplete="off"
           onChange={event => {
             const input = event.currentTarget.value
@@ -118,10 +118,9 @@ function memberAnswers(input: MemberInput) {
   return [...new Set(entries.map(entry => idsByLabel.get(entry) ?? entry))]
 }
 
-function TeamMemberPicker({ field, input, update, event, locale, placeholder }: WorkflowProps & {
+function TeamMemberPicker({ field, input, update, event, locale }: WorkflowProps & {
   field: AwardField
   input: MemberInput
-  placeholder?: string
   update: (value: MemberInput, selected?: { id: string; name: string }) => void
 }) {
   const { slug } = event
@@ -132,8 +131,7 @@ function TeamMemberPicker({ field, input, update, event, locale, placeholder }: 
   return <CoreTeamMembersInput value={input.text} onChange={text => update({ ...input, text })} scoped={{
     label: field.label,
     required: field.required,
-    placeholder: placeholder ?? (locale === 'zh' ? '输入 @ 选择成员，或按「英文名 (部门)」直接输入，例如 Ethan Jiang (HRL-CN)。多人用分号分隔。'
-      : 'Use @ to choose a member or enter a name directly, e.g. Ethan Jiang (HRL-CN). Separate members with semicolons.'),
+    placeholder: teamMemberPrompt[locale],
     search,
     memberLabel: person => uniqueLabel(person.selectionLabel ?? (person.orgUnit ? `${person.name} (${person.orgUnit})` : person.name),
       Object.entries(input.labels).filter(([id]) => id !== person.id).map(([, label]) => label)),
@@ -313,8 +311,8 @@ function NominationEditor({ kind, original, done, nomineeDisplayName, ...props }
         changeAnswer: setAnswer, changeRichAnswer: setRichAnswer, upload: (field, selected) => upload.mutate({ field, selected }),
         filePreview: (field, id) => <UploadedNominationFile key={id} {...props} id={id} name={form.fileNames[id] ?? field.label} autoPreview
           image={field.type === 'image'} />,
-        memberPicker: (field, placeholder) => {
-          if (kind === 'team' && field.key === 'core_members') return <TeamMemberPicker {...props} field={field} placeholder={placeholder}
+        memberPicker: field => {
+          if (kind === 'team' && field.key === 'core_members') return <TeamMemberPicker {...props} field={field}
             input={readMemberInput(form, field.key)} update={(value, selected) => setTeamMembers(field.key, value, selected)} />
           const ids = form.answers[field.key]
           return <MemberPicker {...props} field={field} value={Array.isArray(ids) ? ids : []} names={form.memberNames}

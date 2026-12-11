@@ -116,7 +116,7 @@ it('distinguishes the two BD voting pools and attaches required and optional mat
   expect(team.getByLabelText(/Achievement Summary/)).toHaveAttribute('readonly')
   expect(team.getByText('最多 200 词')).toBeVisible()
   expect(team.getByLabelText('Supporting Attachment')).toBeDisabled()
-  expect(team.getByPlaceholderText('输入 @ 搜索本届成员，多位成员用分号分隔')).toBeDisabled()
+  expect(team.getByPlaceholderText('输入 @ 搜索员工，多位成员用 “;” 分隔，或直接输入姓名和部门。')).toBeDisabled()
   expect(team.queryByLabelText('提名名称')).not.toBeInTheDocument()
   expect(team.getAllByRole('button')).toHaveLength(1)
   fireEvent.click(team.getByRole('button', { name: '关闭预览' }))

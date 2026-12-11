@@ -173,7 +173,8 @@ it('previews member and uploaded file names, then submits the scoped track and I
   api.submit.mockResolvedValue(nomination)
   open('nominate')
   fireEvent.change(await screen.findByLabelText('Project name *'), { target: { value: 'New prototype' } })
-  const memberSearch = screen.getByLabelText('Find an event member')
+  const memberSearch = screen.getByLabelText('Find an employee')
+  expect(memberSearch).toHaveAttribute('placeholder', 'Type @ to search for employees by Chinese or English name.')
   fireEvent.change(memberSearch, { target: { value: 'Core' } })
   expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
   fireEvent.change(memberSearch, { target: { value: '@Core' } })
@@ -214,6 +215,8 @@ it('preserves selected core members and manual names through draft restore and r
   const editPath = '/award-events/e/quality-award/nominate?edit=nom-2'
   const view = open('nominate', teamEvent, 'user-1', editPath)
   const members = await screen.findByRole('textbox', { name: /Core Team Member/ })
+  expect(members).toHaveAttribute('placeholder',
+    'Type @ to search for employees. Separate multiple members with ";", or enter names and departments directly.')
   expect(members).toHaveValue('First Member')
   fireEvent.change(members, { target: { value: '@Fir' } })
   fireEvent.click(await screen.findByRole('option', { name: 'First Member (Sales)' }))
@@ -355,7 +358,7 @@ it('counts typed characters and blocks an over-limit short or long answer before
 it('waits for Chinese input composition before searching an event roster with a full-width @', async () => {
   api.members.mockResolvedValue([{ profileId: 'p-cn', name: '王明', department: 'Engineering' }])
   open('nominate')
-  const search = await screen.findByLabelText('Find an event member')
+  const search = await screen.findByLabelText('Find an employee')
   fireEvent.compositionStart(search)
   fireEvent.change(search, { target: { value: '＠wang' } })
   expect(screen.queryByRole('listbox')).not.toBeInTheDocument()

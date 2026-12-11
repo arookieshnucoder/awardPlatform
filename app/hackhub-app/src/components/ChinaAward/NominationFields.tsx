@@ -4,15 +4,10 @@ import type { Answers, NominationFormats } from '../../services/configuredAwardW
 import type { NominationAnswer } from '../../lib/nominationFormatting'
 import { NominationAnswerEditor } from '../DigitalPioneer/NominationAnswer'
 import { PHOTO_ACCEPT } from '../../services/storageService'
-import { text } from './awardPresentation'
+import { memberSearchPrompt, teamMemberPrompt, text } from './awardPresentation'
 import { nominationFieldLabel } from './registrationRules'
 import { nominationTitleField } from './workflowStage'
 import { savedRbcnPromptTranslation } from './rbcnRegistrationTemplate'
-
-const teamMemberPrompt = {
-  en: 'Type @ to search for employees. Separate multiple members with ";", or enter names and departments directly.',
-  zh: '输入 @ 搜索员工，多位成员用 “;” 分隔，或直接输入姓名和部门。',
-}
 
 interface FormEditor {
   title: string
@@ -27,7 +22,7 @@ interface FormEditor {
   changeRichAnswer: (key: string, value: string, format?: NominationAnswer) => void
   upload: (field: AwardField, file: File) => void
   filePreview: (field: AwardField, id: string) => ReactNode
-  memberPicker: (field: AwardField, placeholder?: string) => ReactNode
+  memberPicker: (field: AwardField) => ReactNode
 }
 
 /** Both the live form and its preview render the same activity definition in field order. */
@@ -92,12 +87,11 @@ export function NominationFields({ definition, kind, locale, editor, owner = fal
       }
       if (field.type === 'members') {
         const coreTeam = kind === 'team' && field.key === 'core_members'
-        const placeholder = coreTeam && teamAward ? teamMemberPrompt[locale] : undefined
-        if (editor) return <div key={field.key}>{editor.memberPicker(field, placeholder)}</div>
+        if (editor) return <div key={field.key}>{editor.memberPicker(field)}</div>
         return <label className="field" key={field.key}>{label}
           {coreTeam
-            ? <textarea rows={3} disabled placeholder={placeholder ?? (zh ? '输入 @ 搜索本届成员，多位成员用分号分隔' : 'Type @ to search event members and separate them with semicolons')} />
-            : <input type="search" disabled placeholder={zh ? '输入 @ 搜索本届成员' : 'Type @ to search for event members'} />}
+            ? <textarea rows={3} disabled placeholder={teamMemberPrompt[locale]} />
+            : <input type="search" disabled placeholder={memberSearchPrompt[locale]} />}
         </label>
       }
       if (field.type === 'image' || field.type === 'attachment') {

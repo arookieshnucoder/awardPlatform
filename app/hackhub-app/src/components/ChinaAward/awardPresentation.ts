@@ -6,6 +6,14 @@ import type { AwardEvent, Locale, Localized, Stage } from '../../services/awardD
 export const directoryPath = '/award-events'
 export const legacyPath = '/DigitalPioneerAward'
 export const managerApproval = { en: 'Manager Approval', zh: '经理审批' }
+export const teamMemberPrompt = {
+  en: 'Type @ to search for employees. Separate multiple members with ";", or enter names and departments directly.',
+  zh: '输入 @ 搜索员工，多位成员用 “;” 分隔，或直接输入姓名和部门。',
+}
+export const memberSearchPrompt = {
+  en: 'Type @ to search for employees by Chinese or English name.',
+  zh: '输入 @ 搜索员工，可使用中文或英文姓名。',
+}
 export const stages: Record<Stage, Localized> = {
   nomination: { en: 'Nomination', zh: '提名' },
   resubmission: { en: 'Resubmission', zh: '重提' },
