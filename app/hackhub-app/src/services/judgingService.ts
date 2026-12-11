@@ -31,6 +31,12 @@ export interface ScoreSummary {
   voteCount: number
 }
 
+export interface ScoringPool {
+  pool: string
+  places: number
+  nominationIds: string[]
+}
+
 export interface SubmitScoreInput {
   ideaId: string
   criterionId?: string
@@ -110,6 +116,14 @@ export class JudgingService {
 
   static async getEligibleNominations(hackathonId: string): Promise<string[]> {
     return api.get(`/api/v1/hackathons/${hackathonId}/judging/eligible-nominations`)
+  }
+
+  static getScoringPools(hackathonId: string): Promise<ScoringPool[]> {
+    return api.get(`/api/v1/hackathons/${hackathonId}/judging/scoring-shortlist`)
+  }
+
+  static confirmScoringPool(hackathonId: string, pool: string, places: number): Promise<ScoringPool> {
+    return api.put(`/api/v1/hackathons/${hackathonId}/judging/scoring-shortlist`, { pool, places })
   }
 
   static async getScoreSummary(hackathonId: string): Promise<ScoreSummary[]> {

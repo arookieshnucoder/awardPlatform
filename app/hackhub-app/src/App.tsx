@@ -37,6 +37,7 @@ const Register = lazy(() => import('./pages/Register').then((module) => ({ defau
 const AdminUsers = lazy(() => import('./pages/AdminUsers').then((module) => ({ default: module.AdminUsers })))
 const committeeLoaders = {
   judge: () => import('./pages/JudgingPanel').then((module) => ({ default: module.JudgingPanel })),
+  'scoring-ranking': () => import('./pages/Leaderboard').then((module) => ({ default: module.ScoringRanking })),
   leaderboard: () => import('./pages/Leaderboard').then((module) => ({ default: module.Leaderboard })),
 }
 const AcceptInvitation = lazy(() => import('./pages/AcceptInvitation').then((module) => ({ default: module.AcceptInvitation })))
@@ -120,7 +121,7 @@ function App() {
       void loadAwardManagement().catch(() => { /* The lazy route handles import failures when rendered. */ })
     }
     if (/^\/(nominate|projects)\/?$/.test(location.pathname)) preloadProjectShowcase()
-    const committee = /^\/hackathons\/[^/]+\/(judge|leaderboard)\/?$/.exec(location.pathname)?.[1] as keyof typeof committeeLoaders | undefined
+    const committee = /^\/hackathons\/[^/]+\/(judge|leaderboard|scoring-ranking)\/?$/.exec(location.pathname)?.[1] as keyof typeof committeeLoaders | undefined
     if (committee) void committeeLoaders[committee]().catch(() => { /* The route reports load failures. */ })
   }, [location.pathname, chinaAwardRoute])
 
@@ -199,6 +200,7 @@ function App() {
             <Route path="/admin/nominees" element={user.role === 'admin' ? <ProjectShowcase managementMode /> : <Navigate to="/projects" replace />} />
             <Route path="/admin/organizations" element={<Navigate to="/" replace />} />
             <Route path="/hackathons/:hackathonId/judge" element={<ReviewAccess><DeferredPage key="judge" load={committeeLoaders.judge} /></ReviewAccess>} />
+            <Route path="/hackathons/:hackathonId/scoring-ranking" element={<ReviewAccess><DeferredPage key="scoring-ranking" load={committeeLoaders['scoring-ranking']} /></ReviewAccess>} />
             <Route path="/hackathons/:hackathonId/leaderboard" element={<ReviewAccess><DeferredPage key="leaderboard" load={committeeLoaders.leaderboard} /></ReviewAccess>} />
             <Route path="/invite/:token" element={<AcceptInvitation />} />
             <Route path="*" element={<Navigate to="/" replace />} />

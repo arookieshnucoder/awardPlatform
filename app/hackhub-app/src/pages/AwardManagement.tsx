@@ -124,7 +124,8 @@ export function AwardManagement() {
                 </Group>
                 <Group mt="lg">
                   <Button component={Link} to={`/hackathons/${item.id}/judge`}>Committee scoring</Button>
-                  {canManage && <Button component={Link} to={`/hackathons/${item.id}/leaderboard`} variant="light">Scores & rankings</Button>}
+                  {canManage && <Button component={Link} to={`/hackathons/${item.id}/leaderboard`} variant="light">{item.votingRules?.digitalPioneer ? 'Vote Ranking' : 'Scores & rankings'}</Button>}
+                {canManage && item.votingRules?.digitalPioneer && <Button component={Link} to={`/hackathons/${item.id}/scoring-ranking`} variant="light">Scoring Ranking</Button>}
                 </Group>
                 {canManage && <Select mt="lg" maw={520} size="md" label="Campaign status" description="Running campaigns accept associate votes; completed campaigns close voting." value={item.status} disabled={busy}
                   data={[{ value: 'draft', label: 'Draft' }, { value: 'open', label: 'Open' }, { value: 'running', label: 'Running' }, { value: 'completed', label: 'Completed' }].map((option) => ({ ...option, label: language === 'zh' ? translateUiText(option.label) : option.label }))}
@@ -141,7 +142,8 @@ export function AwardManagement() {
               <Text mt="md">{campaign.description}</Text>
               <Group mt="lg">
                 <Button component={Link} to={`/hackathons/${id}/judge`}>Committee scoring</Button>
-                {canManage && <Button component={Link} to={`/hackathons/${id}/leaderboard`} variant="light">Scores & rankings</Button>}
+                {canManage && <Button component={Link} to={`/hackathons/${id}/leaderboard`} variant="light">{campaign.votingRules?.digitalPioneer ? 'Vote Ranking' : 'Scores & rankings'}</Button>}
+                {canManage && campaign.votingRules?.digitalPioneer && <Button component={Link} to={`/hackathons/${id}/scoring-ranking`} variant="light">Scoring Ranking</Button>}
               </Group>
               {canManage && <Select mt="lg" maw={520} size="md" label="Campaign status" description="Running campaigns accept associate votes; completed campaigns close voting." value={campaign.status} disabled={busy}
                 data={[{ value: 'draft', label: 'Draft' }, { value: 'open', label: 'Open' }, { value: 'running', label: 'Running' }, { value: 'completed', label: 'Completed' }].map((option) => ({ ...option, label: language === 'zh' ? translateUiText(option.label) : option.label }))}

@@ -40,6 +40,9 @@ import static org.mockito.Mockito.*;
 class JudgingUseCasesTest {
 
 	@Mock
+	private DigitalPioneerShortlist shortlist;
+
+	@Mock
 	private wtf.hackhub.application.idea.NominationApprovalDirectory approvalDirectory;
 
 	// ── RemoveJudgeUseCase ────────────────────────────────────────────────────
@@ -389,6 +392,7 @@ class JudgingUseCasesTest {
 		when(ideaRepository.findById(ownId)).thenReturn(Optional.of(own));
 		when(ideaRepository.findAllByHackathonId(award)).thenReturn(List.of(own, other));
 
+		when(shortlist.qualifiedIds(award)).thenReturn(java.util.Set.of(ownId, otherId));
 		assertThat(submitScore.eligibleNominations(award, judge)).containsExactly(otherId);
 		assertThatThrownBy(() -> submitScore.execute(award, ownId, judge, null, 8, ""))
 				.isInstanceOf(AccessDeniedException.class);
@@ -449,6 +453,58 @@ class JudgingUseCasesTest {
 
 		assertThat(submitScore.eligibleNominations(award, hod)).containsExactly(individual.getId(), team.getId());
 		assertThat(submitScore.eligibleNominations(award, UUID.randomUUID())).isEmpty();
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void bd_hod_conflict_applies_only_to_assigned_individual_even_when_also_on_committee(boolean committee) {
+		var award = UUID.randomUUID();
+		var hod = UUID.randomUUID();
+		var individual = pendingNomination(award, false);
+		var team = pendingNomination(award, false);
+		team.update("Team case", "Evidence", "Customer Values", List.of(), Idea.Status.SUBMITTED, null, null,
+				"[{\"type\":\"nomination\",\"nominationType\":\"team\"}]");
+		for (var idea : List.of(individual, team)) {
+			ReflectionTestUtils.setField(idea, "id", UUID.randomUUID());
+			idea.decideApproval("approved", "", "Acting administrator");
+			when(ideaRepository.findById(idea.getId())).thenReturn(Optional.of(idea));
+		}
+		when(hackathonRepository.findDigitalPioneerCampaignId()).thenReturn(Optional.of(award));
+		when(judgeRepository.existsByHackathonIdAndUserId(award, hod)).thenReturn(committee);
+		when(approvalDirectory.reviewerKey(hod)).thenReturn(Optional.of("owner-hod@example.test"));
+		when(ideaRepository.findAllByHackathonId(award)).thenReturn(List.of(individual, team));
+		when(shortlist.qualifiedIds(award)).thenReturn(java.util.Set.of(individual.getId(), team.getId()));
+		assertThat(submitScore.eligibleNominations(award, hod)).containsExactly(team.getId());
+		assertThatThrownBy(() -> submitScore.execute(award, individual.getId(), hod, null, 8, null))
+				.isInstanceOf(AccessDeniedException.class);
+		assertThatThrownBy(() -> submitScore.submitEvaluation(award, individual.getId(), hod, List.of(), null))
+				.isInstanceOf(AccessDeniedException.class);
+		assertThatThrownBy(() -> submitScore.execute(award, team.getId(), hod, null, 8, null))
+				.isInstanceOf(AccessDeniedException.class).hasMessageContaining("shortlisted");
+		when(shortlist.contains(award, team.getId())).thenReturn(true);
+		when(scoreRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+		assertThat(submitScore.execute(award, team.getId(), hod, null, 8, null).getScore()).isEqualTo(8);
+	}
+
+	@Test
+	void shortlist_uses_shared_vote_ranks_within_the_pool_before_any_reviewer_exclusions() {
+		var award = UUID.randomUUID();
+		var candidates = new ArrayList<Idea>();
+		for (int votes : List.of(10, 8, 8, 6, 30)) {
+			var idea = pendingNomination(award, false);
+			ReflectionTestUtils.setField(idea, "id", UUID.randomUUID());
+			ReflectionTestUtils.setField(idea, "votes", votes);
+			if (votes != 30) idea.decideApproval("approved", null, "HoD");
+			candidates.add(idea);
+		}
+		var team = pendingNomination(award, true);
+		team.decideApproval("approved", null, "HoD");
+		ReflectionTestUtils.setField(team, "id", UUID.randomUUID());
+		candidates.add(team);
+		assertThat(DigitalPioneerShortlist.qualifiers(candidates, "Individual", 2)).containsExactlyInAnyOrder(
+				candidates.get(0).getId(), candidates.get(1).getId(), candidates.get(2).getId());
+		assertThat(DigitalPioneerShortlist.qualifiers(candidates, "Customer Values", 2)).containsExactly(team.getId());
+		assertThat(DigitalPioneerShortlist.qualifiers(candidates, "Collaboration to Win", 2)).isEmpty();
 	}
 
 	private static Idea pendingNomination(UUID award, boolean team) {

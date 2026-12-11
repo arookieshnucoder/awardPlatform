@@ -63,7 +63,7 @@ import { isNomineeDepartmentWarning, isTeamNomination, nominationGatewayError, n
 import { answerText, formattedAnswers, individualAnswerHeadings as nominationHeadings, type AnswerFormats, type FormattedAnswers } from '../lib/nominationFormatting'
 import { validateNominationPdf } from '../services/storageService'
 import { NominationFilters, NominationTypeSwitch, type NominationFilterValues } from '../components/DigitalPioneer/NominationFilters'
-import { parseNominationDescription } from '../lib/nominationDescription'
+import { otherCoreTeamMembers, parseNominationDescription } from '../lib/nominationDescription'
 import { NominationEvidence } from '../components/DigitalPioneer/NominationEvidence'
 import { LocalNominationAttachment } from '../components/DigitalPioneer/LocalNominationAttachment'
 import { NominationDraftStore, nominationDraftKey, type NominationDraft } from '../services/nominationDraftStore'
@@ -102,21 +102,6 @@ function nomineeNameFromEmail(email?: string): string | undefined {
   const localPart = email?.split('@', 2)[0].replace(/^fixed-term\./i, '')
   const parts = localPart?.replace(/\d/g, '').split('.').filter(Boolean)
   return parts && parts.length >= 2 ? parts.join(' ') : undefined
-}
-
-function otherCoreTeamMembers(value: string, ...nominatorNames: string[]): string[] {
-  const nameKey = (name: string) => name.replace(/^[^(]*\//, '').trim()
-    .replace(/^(?:mr|mrs|ms|dr)\.?\s+/i, '').toLowerCase().split(/\s+/).sort().join(' ')
-  const seen = new Set(nominatorNames.map(nameKey))
-  const members: string[] = []
-  for (const entry of value.split(/[;；\r\n]+/)) {
-    const name = entry.trim()
-    const key = nameKey(name)
-    if (!key || seen.has(key)) continue
-    seen.add(key)
-    members.push(name)
-  }
-  return members
 }
 
 interface Project {
@@ -653,12 +638,12 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
   const canOpenScoring = Boolean(user && projectAwardId && (
     user.role === 'admin' || user.role === 'manager' || assignedJudgeHackathons.has(projectAwardId)
   ))
-  const checkOwnScoring = Boolean(canOpenScoring && selectedProject?.createdBy === user?.id
+  const checkScoringEligibility = Boolean(canOpenScoring && (assignedJudgeHackathons.has(projectAwardId!) || selectedProject?.createdBy === user?.id || eligibility.data?.canReview)
     && hackathons.some((award) => award.id === projectAwardId && award.votingRules?.digitalPioneer))
   const { data: eligibleScoringIds } = useQuery({
     queryKey: ['eligible-scoring-nominations', projectAwardId, user?.id],
     queryFn: () => JudgingService.getEligibleNominations(projectAwardId!),
-    enabled: modalOpened && checkOwnScoring,
+    enabled: modalOpened && checkScoringEligibility,
   })
   const [filters, setFilters] = useState<NominationFilterValues>({
     search: '',
@@ -1834,7 +1819,7 @@ export function ProjectShowcase({ nominationMode = false, managementMode = false
                     Additional evidence
                   </Button>
                 )}
-                {canOpenScoring && (!checkOwnScoring || eligibleScoringIds?.includes(selectedProject.id)) && (
+                {canOpenScoring && (!checkScoringEligibility || eligibleScoringIds?.includes(selectedProject.id)) && (
                   <Button
                     leftSection={<IconGavel size={16} />}
                     variant="light"

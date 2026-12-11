@@ -45,12 +45,13 @@ import { useAuthStore } from '../store/authStore'
 import { loadAllNominations, officialCriteria, savedEvaluation, criteriaForNomination, nominationDepartment, matchesNominationFilters } from '../utils/committeeScoring'
 import type { JudgeScore } from '../services/judgingService'
 import type { Idea, ProjectAttachment } from '../services/ideaService'
+import { HackathonService } from '../services/hackathonService'
 import { StorageService } from '../services/storageService'
 import { JudgingService } from '../services/judgingService'
 import { VotingService } from '../services/votingService'
 import type { VotingCriteria } from '../services/votingService'
 import { PermissionService } from '../utils/permissions'
-import { parseNominationDescription } from '../lib/nominationDescription'
+import { otherCoreTeamMembers, parseNominationDescription } from '../lib/nominationDescription'
 import { isTeamNomination } from '../lib/nominationStatus'
 import { NominationAnswerDetails } from '../components/DigitalPioneer/NominationAnswer'
 import { NominationFilters, NominationTypeSwitch, type NominationFilterValues } from '../components/DigitalPioneer/NominationFilters'
@@ -133,6 +134,7 @@ interface IdeaJudgingCardProps {
   alreadyScored: boolean
   savedScores: JudgeScore[]
   canSubmitRating: boolean
+  digitalPioneer: boolean
 }
 
 function IdeaJudgingCard({
@@ -144,9 +146,12 @@ function IdeaJudgingCard({
   alreadyScored,
   savedScores,
   canSubmitRating,
+  digitalPioneer,
 }: IdeaJudgingCardProps): ReactElement {
   const scoreId = useId()
   const nominee = idea.projectAttachments?.find((attachment) => attachment.type === 'nomination')
+  const members = digitalPioneer && nominee?.coreTeamMembers && isTeamNomination(idea)
+    ? otherCoreTeamMembers(nominee.coreTeamMembers, nominee.name ?? '', nominee.nominatorName ?? '', idea.nomineeFullName ?? '') : []
   const images = (idea.projectAttachments ?? []).filter(isImageAttachment)
   const saved = savedEvaluation(savedScores)
   const [scores, setScores] = useState<IdeaScores>(() =>
@@ -210,6 +215,9 @@ function IdeaJudgingCard({
                 </Stack>
                 <div className="dp-fieldset">
                   <Text size="sm"><b>Nominee:</b> {nominee?.name ?? 'Not provided'}</Text>
+                  {members.length > 0 && <div><Text size="sm" fw={700}>Core Team Members</Text>
+                    <ul aria-label="Core Team Members">{members.map((name) => <li key={name} translate="no">{name}</li>)}</ul>
+                  </div>}
                   <Text size="sm"><b>Org. code:</b> {nominee?.nomineeOrgCode ?? 'Not provided'}</Text>
                   <Text size="sm"><b>Position:</b> {nominee?.nomineePosition ?? 'Not provided'}</Text>
                   <Text size="sm"><b>Nominating HoD:</b> {nominee?.nominatingHead ?? 'Not provided'}</Text>
@@ -316,6 +324,8 @@ export function JudgingPanel(): ReactElement {
   const isAssignedJudge = (judges ?? []).some((judge) => judge.userId === user?.id)
   const canReview = isAssignedJudge || eligibility.data?.canReview === true
   const canJudge = canManageJudging || canReview
+  const campaign = useQuery({ queryKey: ['ranking-award', hackathonId], queryFn: () => HackathonService.getHackathon(hackathonId!), enabled: Boolean(hackathonId && canJudge), staleTime: 30000 })
+  const digitalPioneer = campaign.data?.votingRules?.digitalPioneer === true
   const isHoDView = !canManageJudging && eligibility.data?.canReview === true
 
   const { data: criteria, isLoading: criteriaLoading, error: criteriaError } = useQuery({
@@ -411,12 +421,12 @@ export function JudgingPanel(): ReactElement {
     )
   }
 
-  const isLoading = criteriaLoading || ideasLoading || scoresLoading || permissionsLoading
-  const error = criteriaError ?? ideasError ?? scoresError ?? permissionsError
+  const isLoading = campaign.isLoading || criteriaLoading || ideasLoading || scoresLoading || permissionsLoading
+  const error = campaign.error ?? criteriaError ?? ideasError ?? scoresError ?? permissionsError
   const ideas: Idea[] = nominations ?? []
   const submittedIdeas = ideas
     .filter((idea) => ['submitted', 'in-progress', 'completed'].includes(idea.status)
-      && (!isHoDView || eligibleIds.has(idea.id)))
+      && (!(isHoDView || digitalPioneer && canReview) || eligibleIds.has(idea.id)))
     .map((idea) => ({ ...idea, category: normalizeDigitalPioneerTrack(idea.category, idea.tags ?? []) }))
   const typeIdeas = submittedIdeas.filter((idea) => isTeamNomination(idea) === (nominationType === 'team'))
   const filteredIdeas = typeIdeas.filter((idea) => matchesNominationFilters(idea, filters))
@@ -451,7 +461,7 @@ export function JudgingPanel(): ReactElement {
               variant="light"
               color="grape"
               leftSection={<IconTrophy size={17} />}
-              onClick={() => navigate(`/hackathons/${hackathonId}/leaderboard`)}
+              onClick={() => navigate(`/hackathons/${hackathonId}/${digitalPioneer ? 'scoring-ranking' : 'leaderboard'}`)}
             >
               View ranking
             </Button>
@@ -459,7 +469,7 @@ export function JudgingPanel(): ReactElement {
         </Group>
 
         {!isLoading && !error && eligibleIds.size === 0 ? <Alert styles={{ root: { backgroundColor: 'rgba(255, 255, 255, 0.12)' }, message: { color: '#fff' } }}>
-          {isHoDView ? 'No nominations are assigned to you for scoring.'
+          {digitalPioneer && canReview ? 'No shortlisted nominations are available for you to score.' : isHoDView ? 'No nominations are assigned to you for scoring.'
             : 'You can review published nominations. Scoring is limited to the HoDs associated with each nomination.'}
         </Alert> : null}
         {!isLoading && !error && criteriaReady &&
@@ -519,6 +529,7 @@ export function JudgingPanel(): ReactElement {
                 savedScores={savedScores}
                 canSubmitRating={eligibleIds.has(idea.id) && (!submittingIdea || submittingIdea === idea.id)}
                 idea={idea}
+                digitalPioneer={digitalPioneer}
                 criteria={nominationCriteria}
                 alreadyScored={scored}
                 isSubmitting={submittingIdea === idea.id}

@@ -364,6 +364,16 @@ const uiTranslations: Record<string, string> = {
   "Recognizing contributions in Customer Values, Innovation Breakthrough, and Collaboration to Win.": "表彰在客户价值、创新破局与协作共赢方面作出突出贡献的数字先锋。",
   "Award management": "评选管理",
   "Create award campaign": "创建奖项评选",
+  'Vote Ranking': '投票排名',
+  'Scoring Ranking': '评分排名',
+  'Places for scoring': '评分入围名额',
+  'Waiting for the shortlist.': '等待确认本组入围名单。',
+  'Confirm shortlist': '确认入围名单',
+  'Scoring is closed for this pool.': '本组尚未开放评分。',
+  'Confirm using the current votes for the entire pool, including ties at the cutoff. The list stays fixed until confirmed again.': '按全组当前票数确认入围名单，截止名次同票者全部入围。再次确认前名单保持固定。',
+  'Ranked by associate votes. Team nominations rank within each track. Individual nominations share one ranking.': '按员工投票数排名。团队奖分赛道排名，个人奖共用一个总榜。',
+  'Shortlisted nominations rank by average weighted score. Equal scores share a rank. Unscored nominations have no rank.': '入围提名按平均加权评分排名，同分并列。未评分的提名暂无名次。',
+  'No shortlisted nominations are available for you to score.': '当前没有您可以评分的入围提名。',
   "Scores & rankings": "评分与排名",
   "Edit campaign & dates": "编辑评选信息与时间",
   "Campaign status": "评选状态",
@@ -1165,6 +1175,7 @@ const uiTranslations: Record<string, string> = {
 }
 
 const dynamicTranslations: Array<[RegExp, (...matches: string[]) => string]> = [
+  [/^Top (\d+) · (\d+) shortlisted$/, (places, total) => `前 ${places} 名 · 共 ${total} 条入围`],
   [/^This Team category allows up to (\d+) votes\. To change your selection, you can withdraw a vote in this category first\.$/, (count) => `这个团队赛道最多可投 ${count} 票。如需调整选择，可先撤回该赛道的一票。`],
   [/^The three Individual categories share a limit of (\d+) votes\. To change your selection, you can withdraw an Individual vote in any category first\.$/, (count) => `个人奖项的三个赛道合计最多可投 ${count} 票。如需调整选择，可先撤回任一赛道的一张个人奖项投票。`],
   [/^At most (\d+) votes may be cast for projects from your department \((.+)\)\.$/i, (count, department) => `每赛道最多为本部门（${department}）投 ${count} 票；如需更换，请先撤回一张本部门的投票。`],

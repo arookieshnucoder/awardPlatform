@@ -20,13 +20,14 @@ vi.mock('../store/authStore', () => ({ useAuthStore: () => ({ user: mocks.user }
 vi.mock('@mantine/notifications', () => ({ notifications: { show: mocks.notify } }))
 vi.mock('../services/judgingService', () => ({ JudgingService: mocks }))
 vi.mock('../services/votingService', () => ({ VotingService: { getCriteria: mocks.getCriteria, applyAwardTemplate: mocks.applyAwardTemplate } }))
+vi.mock('../services/hackathonService', () => ({ HackathonService: { getHackathon: async () => ({ votingRules: { digitalPioneer: true } }) } }))
 vi.mock('../services/ideaService', () => ({ IdeaService: { getIdeas: vi.fn(async () => ({ content: [
   { id: 'case-1', title: 'Customer value case', description: 'Executive Summary\nMeasured impact', category: 'Customer Values', tags: [], status: 'submitted',
     projectAttachments: [{ type: 'nomination', name: 'Example nominee', nomineeOrgCode: 'BD/DEV-ONE' },
       { type: 'document', name: 'Evidence.pdf', url: '/storage/report.pdf' }] },
   { id: 'case-2', title: 'Other case', description: 'Example innovation', category: 'Innovation Breakthrough', tags: [], status: 'submitted' },
   { id: 'case-3', title: 'Team value case', description: 'Achievement Summary\nTeam results', category: 'Customer Values', tags: [], status: 'submitted',
-    projectAttachments: [{ type: 'nomination', nominationType: 'team', name: 'Example team', nomineeOrgCode: 'BD/OPS-ONE' }] },
+    projectAttachments: [{ type: 'nomination', nominationType: 'team', name: 'Example team', coreTeamMembers: 'Example team;Member One;Member Two;Member One', nomineeOrgCode: 'BD/OPS-ONE' }] },
   { id: 'case-4', title: 'Other team case', description: 'Example collaboration', category: 'Collaboration to Win', tags: [], status: 'submitted',
     projectAttachments: [{ type: 'nomination', nominationType: 'team', name: 'Other team', nomineeOrgCode: 'BD/OTHER-ONE' }] },
 ], totalPages: 1 })) } }))
@@ -111,6 +112,8 @@ it('switches between Team and Individual nominations and resets the department f
   expect(group.getByRole('button', { name: 'Team' })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByText('Team value case')).toBeInTheDocument()
   expect(screen.queryByText('Customer value case')).not.toBeInTheDocument()
+  const members = screen.getByRole('list', { name: 'Core Team Members' })
+  expect(within(members).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Member One', 'Member Two'])
   const department = screen.getByRole('textbox', { name: 'Filter by department' })
   await actor.click(department)
   await actor.click(await screen.findByRole('option', { name: 'BD/OPS' }))
@@ -161,7 +164,7 @@ it('shows an empty state instead of unrelated nominations when the HoD has no sc
   mocks.getJudges.mockResolvedValue([])
   mocks.getEligibleNominations.mockResolvedValue([])
   show()
-  expect(await screen.findByText('No nominations are assigned to you for scoring.')).toBeInTheDocument()
+  expect(await screen.findByText('No shortlisted nominations are available for you to score.')).toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: 'Score the Evidence' })).not.toBeInTheDocument()
 })
 

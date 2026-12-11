@@ -500,7 +500,7 @@ public class SubmitIdeaUseCase {
 	 * @param idea 提名实体
 	 * @return 属于 Team 提名时为 true
 	 */
-	private static boolean isTeamNomination(Idea idea) {
+	public static boolean isTeamNomination(Idea idea) {
 		return idea.getTeamId() != null || hasTeamMetadata(attachmentItems(idea.getProjectAttachments()));
 	}
 

@@ -57,6 +57,8 @@ class AwardPersistenceIT extends PostgresIntegrationTest {
 	@Autowired
 	SubmitJudgeScoreUseCase scores;
 	@Autowired
+	DigitalPioneerShortlist shortlist;
+	@Autowired
 	GetJudgeScoresUseCase rankings;
 	@Autowired
 	VotingCriteriaRepository criteria;
@@ -246,6 +248,18 @@ class AwardPersistenceIT extends PostgresIntegrationTest {
 		var rubric = criteria.findAllByHackathonIdOrderByDisplayOrder(award);
 		var evaluation = List.of(new SubmitJudgeScoreUseCase.CriterionScore(rubric.get(0).getId(), 8),
 				new SubmitJudgeScoreUseCase.CriterionScore(rubric.get(1).getId(), 5));
+		assertThat(scores.eligibleNominations(award, voter)).isEmpty();
+		assertThatThrownBy(() -> scores.submitEvaluation(award, idea, voter, evaluation, null))
+				.isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+		String shortlistUrl = "/api/v1/hackathons/" + award + "/judging/scoring-shortlist";
+		jdbc.update("INSERT INTO award_event_members (event_id,profile_id,is_admin) SELECT id,?,true FROM award_events WHERE slug='rbcn-excellent-team-2026'", voter);
+		String cutoff = "{\"pool\":\"Customer Values\",\"places\":1}";
+		mvc.perform(put(shortlistUrl).with(MockAuthHelper.asParticipant(voter)).contentType(MediaType.APPLICATION_JSON)
+				.content(cutoff)).andExpect(status().isForbidden());
+		mvc.perform(put(shortlistUrl).with(MockAuthHelper.asAdmin(admin)).contentType(MediaType.APPLICATION_JSON)
+				.content(cutoff)).andExpect(status().isOk()).andExpect(jsonPath("$.nominationIds[0]").value(idea.toString()));
+		assertThat(shortlist.pools(award)).singleElement().satisfies(pool -> assertThat(pool.nominationIds()).containsExactly(idea));
+		assertThat(scores.eligibleNominations(award, voter)).containsExactly(idea);
 		scores.submitEvaluation(award, idea, voter, evaluation, "Recommendation: Recommend\n\nEvidence");
 		assertThat(rankings.getSummary(award).get(0).panelScore()).isEqualByComparingTo("7.10");
 		scores.submitEvaluation(award, idea, voter,

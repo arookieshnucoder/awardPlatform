@@ -27,12 +27,9 @@ export async function loadAllNominations(hackathonId: string) {
   return getAllPages((page) => IdeaService.getIdeas(hackathonId, page, 100))
 }
 
-export function rankCommitteeScores(scores: ScoreSummary[], includeVotes = false) {
+export function rankCommitteeScores(scores: ScoreSummary[], basis: 'score' | 'votes' = 'score') {
   const sorted = scores.map((score) => ({ ...score, panelScore: score.judgeCount === 0 ? null : score.panelScore }))
-  // Compare integer hundredths, matching the API's two-decimal committee score.
-  const rankValue = (score: ScoreSummary) => includeVotes
-    ? score.voteCount * 100 + Math.round((score.panelScore ?? 0) * 100)
-    : score.panelScore
+  const rankValue = (score: ScoreSummary) => basis === 'votes' ? score.voteCount : score.panelScore
   sorted.sort((a, b) => (rankValue(b) ?? -1) - (rankValue(a) ?? -1)
     || a.ideaTitle.localeCompare(b.ideaTitle))
   let rank = 0

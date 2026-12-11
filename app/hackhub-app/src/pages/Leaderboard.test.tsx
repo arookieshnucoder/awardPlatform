@@ -10,7 +10,7 @@ import type { HackathonEvent } from '../contexts/RealtimeContext'
 vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
 const mocks = vi.hoisted(() => ({
   user: { id: 'manager', role: 'admin' }, getAllScores: vi.fn(),
-  getScoreSummary: vi.fn(), getHackathon: vi.fn(), getProfile: vi.fn(), getCriteria: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn(), connected: true,
+  confirmPool: vi.fn(), getScoreSummary: vi.fn(), getHackathon: vi.fn(), getProfile: vi.fn(), getCriteria: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn(), connected: true,
 }))
 vi.mock('../hooks/useRealtime', () => ({ useRealtime: () => ({
   isConnected: mocks.connected, subscribeToHackathonUpdates: mocks.subscribe,
@@ -31,6 +31,8 @@ vi.mock('../services/ideaService', () => ({ IdeaService: { getIdeas: async () =>
   { id: 'team-collaboration-unscored', title: 'Unscored Team', category: 'Collaboration to Win', tags: [], teamId: 'unscored-team' },
 ], totalPages: 1 }) } }))
 vi.mock('../services/judgingService', () => ({ JudgingService: {
+  confirmScoringPool: mocks.confirmPool,
+  getScoringPools: async () => [{ pool: 'Individual', places: 5, nominationIds: ['value', 'innovation', 'collaboration', 'tie', 'unscored'] }, { pool: 'Collaboration to Win', places: 2, nominationIds: ['team'] }],
   getAllScores: mocks.getAllScores,
   getJudges: async () => [{ userId: 'judge-1', name: 'Completed Judge' }, { userId: 'judge-2', name: 'Partial Judge' }],
   getScoreSummary: mocks.getScoreSummary,
@@ -38,9 +40,9 @@ vi.mock('../services/judgingService', () => ({ JudgingService: {
 vi.mock('../services/profileService', () => ({ ProfileService: { getProfile: mocks.getProfile } }))
 vi.mock('../services/votingService', () => ({ VotingService: { getCriteria: mocks.getCriteria } }))
 
-function show() {
+function show(scoring = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const view = () => <MantineProvider env="test"><QueryClientProvider client={client}><MemoryRouter><Leaderboard hackathonId="award-1" /></MemoryRouter></QueryClientProvider></MantineProvider>
+  const view = () => <MantineProvider env="test"><QueryClientProvider client={client}><MemoryRouter><Leaderboard hackathonId="award-1" scoring={scoring} /></MemoryRouter></QueryClientProvider></MantineProvider>
   const result = render(view())
   return { ...result, rerender: () => result.rerender(view()) }
 }
@@ -78,15 +80,15 @@ function visibleRanks(region: HTMLElement) {
   })
 }
 
-it('ranks BD Individual nominations across categories by votes plus committee score', async () => {
+it('ranks BD Individual finalists across categories by completed score alone', async () => {
   show()
   const ranking = await screen.findByRole('region', { name: 'Individual overall ranking' })
   expect(screen.getByRole('button', { name: 'Team' })).toBeInTheDocument()
   expect(screen.queryByRole('columnheader', { name: 'Completed judges' })).not.toBeInTheDocument()
   expect(screen.getAllByRole('table')).toHaveLength(1)
   expect(visibleRanks(ranking)).toEqual([
-    ['#1', 'Unscored nominee'], ['#2', 'Tied nominee'], ['#2', 'Value nominee'],
-    ['#4', 'Innovation nominee'], ['#5', 'Collaboration nominee'],
+    ['#1', 'Innovation nominee'], ['#2', 'Tied nominee'], ['#2', 'Value nominee'],
+    ['#4', 'Collaboration nominee'], ['—', 'Unscored nominee'],
   ])
   const innovation = within(ranking).getByText('Innovation nominee').closest('tr')!
   expect(within(innovation).getByText('Innovation Breakthrough')).toBeInTheDocument()
@@ -98,8 +100,9 @@ it('updates the Individual ranking with live votes even after scoring and preser
     { ideaId: 'innovation', ideaTitle: 'Innovation nominee', panelScore: 0, judgeCount: 0, voteCount: 20 },
     { ideaId: 'collaboration', ideaTitle: 'Collaboration nominee', panelScore: null, judgeCount: 0, voteCount: 40 },
   ])
-  show()
+  show(false)
   const ranking = await screen.findByRole('region', { name: 'Individual overall ranking' })
+  expect(screen.queryByRole('columnheader', { name: 'Committee total / 10' })).not.toBeInTheDocument()
   expect(visibleRanks(ranking)).toEqual([['#1', 'Collaboration nominee'], ['#2', 'Innovation nominee'], ['#3', 'Value nominee']])
   const onUpdate = mocks.subscribe.mock.calls[0][1] as (event: HackathonEvent) => void
   act(() => onUpdate({ event: 'VOTE_UPDATED', ideaId: 'value', voteCount: 50 }))
@@ -116,16 +119,34 @@ it('keeps three independent Team rankings and counts votes in scored categories'
     { ideaId: 'team', ideaTitle: 'Team initiative', panelScore: 4.2, judgeCount: 1, voteCount: 17 },
     { ideaId: 'team-collaboration-unscored', ideaTitle: 'Unscored Team', panelScore: null, judgeCount: 0, voteCount: 90 },
   ])
-  show()
+  show(false)
   await userEvent.click(screen.getByRole('button', { name: 'Team' }))
   expect(visibleRanks(await screen.findByRole('region', { name: 'Customer Values' }))).toEqual([['#1', 'Customer Team B'], ['#2', 'Customer Team A']])
   expect(visibleRanks(screen.getByRole('region', { name: 'Innovation Breakthrough' }))).toEqual([['#1', 'Innovation Team']])
   expect(visibleRanks(screen.getByRole('region', { name: 'Collaboration to Win' }))).toEqual([['#1', 'Unscored Team'], ['#2', 'Team initiative']])
 })
 
+it('allows only the BD admin to confirm a cutoff and shows the returned tied finalist count', async () => {
+  mocks.confirmPool.mockResolvedValue({ pool: 'Individual', places: 1, nominationIds: ['value', 'tie'] })
+  show(false)
+  const field = await screen.findByLabelText('Places for scoring')
+  await userEvent.clear(field)
+  await userEvent.type(field, '1')
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm shortlist' }))
+  expect(mocks.confirmPool).toHaveBeenCalledWith('award-1', 'Individual', 1)
+  expect(await screen.findByText('Top 1 · 2 shortlisted')).toBeInTheDocument()
+})
+
+it('lets a manager read the vote ranking without the BD admin cutoff control', async () => {
+  mocks.user.role = 'manager'
+  show(false)
+  await screen.findByText('Value nominee')
+  expect(screen.queryByRole('button', {name: 'Confirm shortlist'})).not.toBeInTheDocument()
+})
+
 it('preserves the separate score-only categories for other legacy awards', async () => {
   mocks.getHackathon.mockResolvedValue({ votingRules: { digitalPioneer: false } })
-  show()
+  show(false)
   const values = await screen.findByRole('region', { name: 'Customer Values' })
   expect(visibleRanks(values)).toEqual([['#1', 'Tied nominee'], ['#1', 'Value nominee'], ['—', 'Unscored nominee']])
   expect(visibleRanks(screen.getByRole('region', { name: 'Innovation Breakthrough' }))).toEqual([['#1', 'Innovation nominee']])
