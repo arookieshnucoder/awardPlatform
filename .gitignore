@@ -64,3 +64,4 @@ coverage/
 !/app/hackhub-api/src/main/resources/db/migration/
 !/app/hackhub-api/src/main/resources/db/migration/**
 !/app/infra/postgres/init.sql
+output/award-release-qa-cbf155c

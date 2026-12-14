@@ -30,14 +30,17 @@ export function parseNominationDescription(description: string, nominationType: 
   return sections
 }
 
-export function otherCoreTeamMembers(value: string, ...nominatorNames: string[]): string[] {
-  const nameKey = (name: string) => name.replace(/^[^(]*\//, '').trim()
+export function coreMemberNameKey(name: string): string {
+  return name.replace(/^[^(]*\//, '').trim()
     .replace(/^(?:mr|mrs|ms|dr)\.?\s+/i, '').toLowerCase().split(/\s+/).sort().join(' ')
-  const seen = new Set(nominatorNames.map(nameKey))
+}
+
+export function otherCoreTeamMembers(value: string, ...nominatorNames: string[]): string[] {
+  const seen = new Set(nominatorNames.map(coreMemberNameKey))
   const members: string[] = []
   for (const entry of value.split(/[;；\r\n]+/)) {
     const name = entry.trim()
-    const key = nameKey(name)
+    const key = coreMemberNameKey(name)
     if (!key || seen.has(key)) continue
     seen.add(key)
     members.push(name)

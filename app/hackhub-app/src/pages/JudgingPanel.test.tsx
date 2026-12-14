@@ -8,10 +8,16 @@ import { JudgingPanel } from './JudgingPanel'
 import { IdeaService } from '../services/ideaService'
 
 vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+vi.stubGlobal('IntersectionObserver', class {
+  constructor(readonly notify: (entries: { isIntersecting: boolean }[]) => void) {}
+  observe() { this.notify([{ isIntersecting: true }]) }
+  disconnect() {}
+})
 vi.mock('../contexts/LanguageContext', () => ({ useLanguage: () => ({ language: 'en' }) }))
 
 const mocks = vi.hoisted(() => ({
   user: { id: 'judge-1', role: 'participant' }, hod: false,
+  coreMembers: '', searchMembers: vi.fn(),
   getCriteria: vi.fn(), applyAwardTemplate: vi.fn(),
   getJudges: vi.fn(), getMyScores: vi.fn(), getEligibleNominations: vi.fn(), submitEvaluation: vi.fn(), notify: vi.fn(),
 }))
@@ -19,6 +25,7 @@ vi.mock('../hooks/useNominationEligibility', () => ({useNominationEligibility: (
 vi.mock('../store/authStore', () => ({ useAuthStore: () => ({ user: mocks.user }) }))
 vi.mock('@mantine/notifications', () => ({ notifications: { show: mocks.notify } }))
 vi.mock('../services/judgingService', () => ({ JudgingService: mocks }))
+vi.mock('../services/teamMemberService', () => ({ TeamMemberService: { search: mocks.searchMembers } }))
 vi.mock('../services/votingService', () => ({ VotingService: { getCriteria: mocks.getCriteria, applyAwardTemplate: mocks.applyAwardTemplate } }))
 vi.mock('../services/hackathonService', () => ({ HackathonService: { getHackathon: async () => ({ votingRules: { digitalPioneer: true } }) } }))
 vi.mock('../services/ideaService', () => ({ IdeaService: { getIdeas: vi.fn(async () => ({ content: [
@@ -27,7 +34,7 @@ vi.mock('../services/ideaService', () => ({ IdeaService: { getIdeas: vi.fn(async
       { type: 'document', name: 'Evidence.pdf', url: '/storage/report.pdf' }] },
   { id: 'case-2', title: 'Other case', description: 'Example innovation', category: 'Innovation Breakthrough', tags: [], status: 'submitted' },
   { id: 'case-3', title: 'Team value case', description: 'Achievement Summary\nTeam results', category: 'Customer Values', tags: [], status: 'submitted',
-    projectAttachments: [{ type: 'nomination', nominationType: 'team', name: 'Example team', coreTeamMembers: 'Example team;Member One;Member Two;Member One', nomineeOrgCode: 'BD/OPS-ONE' }] },
+    projectAttachments: [{ type: 'nomination', nominationType: 'team', name: 'Example team', coreTeamMembers: mocks.coreMembers, nomineeOrgCode: 'BD/OPS-ONE' }] },
   { id: 'case-4', title: 'Other team case', description: 'Example collaboration', category: 'Collaboration to Win', tags: [], status: 'submitted',
     projectAttachments: [{ type: 'nomination', nominationType: 'team', name: 'Other team', nomineeOrgCode: 'BD/OTHER-ONE' }] },
 ], totalPages: 1 })) } }))
@@ -41,6 +48,8 @@ function show(location = '/hackathons/award-1/judge?type=individual') {
 
 beforeEach(() => {
   vi.clearAllMocks(); mocks.hod = false
+  mocks.coreMembers = 'Example team;Member One;Member Two;Member One'
+  mocks.searchMembers.mockResolvedValue([])
   mocks.getCriteria.mockResolvedValue([{ id: 'behavior', name: 'DPA track criterion 1', weight: 40 }, { id: 'impact', name: 'DPA track criterion 2', weight: 30 }, { id: 'growth', name: 'DPA track criterion 3', weight: 30 }])
   mocks.user.role = 'participant'
   mocks.getJudges.mockResolvedValue([{ userId: 'judge-1' }])
@@ -102,6 +111,26 @@ it('submits all three dropdown scores and collapses the saved rating until reope
   expect(track.queryByRole('combobox')).not.toBeInTheDocument()
   expect(IdeaService.getIdeas).toHaveBeenCalledTimes(1)
   expect(mocks.getMyScores).toHaveBeenCalledTimes(1)
+})
+
+it('adds only unambiguous directory departments and keeps the original team list on lookup failure', async () => {
+  mocks.coreMembers = 'Example team;Yun Qin;QIN Yun;Li Wei;Alex Lin;Sam Yu (BD/OPS);Pat Lee'
+  mocks.searchMembers.mockImplementation(async (name: string) => {
+    if (name === 'qin yun') return [{ name: 'QIN Yun', orgUnit: 'BD/ERA-SCT7' }]
+    if (name === 'li wei') return [{ name: 'LI Wei', orgUnit: 'BD/A', selectionLabel: 'LI Wei (BD/A)' }]
+    if (name === 'alex lin') return [{ name: 'LIN Alexander', orgUnit: 'BD/B' }]
+    throw new Error('Directory unavailable')
+  })
+  show()
+  await screen.findByText('Customer value case')
+  expect(mocks.searchMembers).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Team' }))
+  const members = within(await screen.findByRole('list', { name: 'Core Team Members' }))
+  await members.findByText('Yun Qin (BD/ERA-SCT7)')
+  expect(members.getAllByRole('listitem').map(item => item.textContent))
+    .toEqual(['Yun Qin (BD/ERA-SCT7)', 'Li Wei', 'Alex Lin', 'Sam Yu (BD/OPS)', 'Pat Lee'])
+  expect(mocks.searchMembers).toHaveBeenCalledTimes(4)
+  expect(screen.getByRole('combobox', { name: 'Customer Impact score' })).toBeEnabled()
 })
 
 it('switches between Team and Individual nominations and resets the department filter', async () => {

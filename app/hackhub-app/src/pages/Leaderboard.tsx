@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
-import { ActionIcon, Alert, Badge, Button, Card, Center, Container, Group, Loader, NumberInput, Stack, Table, Text } from '@mantine/core'
+import { ActionIcon, Alert, Badge, Button, Card, Center, Container, Group, Loader, Modal, NumberInput, Stack, Table, Text } from '@mantine/core'
 import { IconArrowLeft, IconChevronDown, IconChevronUp, IconDownload } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRealtime } from '../hooks/useRealtime'
@@ -48,22 +48,41 @@ function downloadCsv(cells: string[][], voteRanking: boolean): void {
 
 function ShortlistControl({ award, pool, saved }: { award: string; pool: string; saved?: ScoringPool }) {
   const [places, setPlaces] = useState<number | string>(saved?.places ?? '')
+  const [confirmPlaces, setConfirmPlaces] = useState<number | null>(null)
   const client = useQueryClient()
   const save = useMutation({
-    mutationFn: () => JudgingService.confirmScoringPool(award, pool, Number(places)),
+    mutationFn: (limit: number) => JudgingService.confirmScoringPool(award, pool, limit),
     onSuccess: (updated) => {
+      setConfirmPlaces(null)
       client.setQueryData<ScoringPool[]>(['bd-scoring-pools', award], (all = []) => [...all.filter((item) => item.pool !== pool), updated])
       void client.invalidateQueries({ queryKey: ['eligible-scoring-nominations', award] })
     },
   })
   return <Stack gap="xs">
     <Group align="end">
-      <NumberInput label="Places for scoring" min={1} allowDecimal={false} allowNegative={false} value={places} onChange={setPlaces} />
-      <Button loading={save.isPending} disabled={!Number.isSafeInteger(places) || Number(places) < 1} onClick={() => save.mutate()}>Confirm shortlist</Button>
+      <NumberInput label="Places for scoring" labelProps={{ c: 'white' }} min={1} allowDecimal={false} allowNegative={false} value={places} onChange={setPlaces} />
+      <Button disabled={!Number.isSafeInteger(places) || Number(places) < 1} onClick={() => {
+        save.reset()
+        setConfirmPlaces(Number(places))
+      }}>Confirm shortlist</Button>
     </Group>
-    <Text size="sm">{saved ? `Top ${saved.places} · ${saved.nominationIds.length} shortlisted` : 'Scoring is closed for this pool.'}</Text>
-    <Text size="sm">Confirm using the current votes for the entire pool, including ties at the cutoff. The list stays fixed until confirmed again.</Text>
-    {save.error && <Alert color="red">{save.error.message}</Alert>}
+    <Text size="sm" c="white">{saved ? `Top ${saved.places} · ${saved.nominationIds.length} shortlisted` : 'Scoring is closed for this pool.'}</Text>
+    <Text size="sm" c="#c9d8ee">Confirm using the current votes for the entire pool, including ties at the cutoff. The list stays fixed until confirmed again.</Text>
+    <Modal opened={confirmPlaces !== null} onClose={() => !save.isPending && setConfirmPlaces(null)}
+      centered title="Confirm shortlist" withCloseButton={!save.isPending}>
+      <Stack gap="sm">
+        <Text fw={700}>{pool === 'Individual' ? 'Individual overall ranking' : `Team · ${pool}`}</Text>
+        <Text>Advance the top {confirmPlaces} {confirmPlaces === 1 ? 'nomination' : 'nominations'} by vote count to the scoring round?</Text>
+        <Text size="sm" c="dimmed">All nominations tied at the cutoff will advance.{saved && ' This will replace the current shortlist for this group.'}</Text>
+        {save.error && <Alert color="red">{save.error.message}</Alert>}
+        <Group justify="flex-end" mt="xs">
+          <Button variant="default" data-autofocus disabled={save.isPending} onClick={() => setConfirmPlaces(null)}>Cancel</Button>
+          <Button loading={save.isPending} onClick={() => {
+            if (confirmPlaces !== null && !save.isPending) save.mutate(confirmPlaces)
+          }}>Confirm</Button>
+        </Group>
+      </Stack>
+    </Modal>
   </Stack>
 }
 

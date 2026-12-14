@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import type { ReactElement } from 'react'
+import { useInViewport } from '@mantine/hooks'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ActionIcon,
@@ -47,11 +48,12 @@ import type { JudgeScore } from '../services/judgingService'
 import type { Idea, ProjectAttachment } from '../services/ideaService'
 import { HackathonService } from '../services/hackathonService'
 import { StorageService } from '../services/storageService'
+import { TeamMemberService } from '../services/teamMemberService'
 import { JudgingService } from '../services/judgingService'
 import { VotingService } from '../services/votingService'
 import type { VotingCriteria } from '../services/votingService'
 import { PermissionService } from '../utils/permissions'
-import { otherCoreTeamMembers, parseNominationDescription } from '../lib/nominationDescription'
+import { coreMemberNameKey, otherCoreTeamMembers, parseNominationDescription } from '../lib/nominationDescription'
 import { isTeamNomination } from '../lib/nominationStatus'
 import { NominationAnswerDetails } from '../components/DigitalPioneer/NominationAnswer'
 import { NominationFilters, NominationTypeSwitch, type NominationFilterValues } from '../components/DigitalPioneer/NominationFilters'
@@ -137,6 +139,25 @@ interface IdeaJudgingCardProps {
   digitalPioneer: boolean
 }
 
+function JudgingTeamMember({ name }: { name: string }) {
+  const { ref, inViewport } = useInViewport<HTMLLIElement>()
+  const key = coreMemberNameKey(name.replace(/^[@＠]/, ''))
+  const { data: department } = useQuery({
+    queryKey: ['bd-core-member-department', key],
+    enabled: inViewport && !/[（(]/.test(name) && key.length > 0 && key.length <= 200,
+    queryFn: async ({ signal }) => {
+      const results = await TeamMemberService.search(key, signal)
+      const matches = results.filter(member => coreMemberNameKey(member.name) === key)
+      // 目录会为重名成员返回 selectionLabel，不能靠姓名猜测部门。
+      if (matches.length !== 1 || matches[0].selectionLabel) return null
+      return matches[0].orgUnit.trim() || null
+    },
+    staleTime: Infinity,
+    retry: false,
+  })
+  return <li ref={ref} translate="no">{name}{department && ` (${department})`}</li>
+}
+
 function IdeaJudgingCard({
   idea,
   criteria,
@@ -216,7 +237,7 @@ function IdeaJudgingCard({
                 <div className="dp-fieldset">
                   <Text size="sm"><b>Nominee:</b> {nominee?.name ?? 'Not provided'}</Text>
                   {members.length > 0 && <div><Text size="sm" fw={700}>Core Team Members</Text>
-                    <ul aria-label="Core Team Members">{members.map((name) => <li key={name} translate="no">{name}</li>)}</ul>
+                    <ul aria-label="Core Team Members">{members.map((name) => <JudgingTeamMember key={name} name={name} />)}</ul>
                   </div>}
                   <Text size="sm"><b>Org. code:</b> {nominee?.nomineeOrgCode ?? 'Not provided'}</Text>
                   <Text size="sm"><b>Position:</b> {nominee?.nomineePosition ?? 'Not provided'}</Text>
@@ -443,10 +464,10 @@ export function JudgingPanel(): ReactElement {
         <Group justify="space-between" align="flex-end">
           <div>
             <Group gap="xs" mb="md">
-              <ActionIcon variant="subtle" aria-label="Back to award event" onClick={() => navigate(`/awards/${hackathonId}`)}>
+              <ActionIcon variant="subtle" c="white" aria-label="Back to award event" onClick={() => navigate(`/awards/${hackathonId}`)}>
                 <IconArrowLeft size={18} />
               </ActionIcon>
-              <Text className="dp-section-label" style={{ marginBottom: 0 }}>2026 Digital Pioneer · Committee</Text>
+              <Text className="dp-section-label" mb={0} c="white">2026 Digital Pioneer · Committee</Text>
             </Group>
             <h1 className="dp-section-title">Committee Scoring</h1>
             {!isLoading && !error && criteriaReady && <Box mt="sm">
