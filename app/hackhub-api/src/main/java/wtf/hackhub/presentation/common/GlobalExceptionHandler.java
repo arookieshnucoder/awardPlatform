@@ -151,6 +151,11 @@ public class GlobalExceptionHandler {
 		return p;
 	}
 
+	@ExceptionHandler(VoteIdeaUseCase.VotingClosedException.class)
+	public ProblemDetail handleVotingClosed(VoteIdeaUseCase.VotingClosedException ex) {
+		return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
+	}
+
 	@ExceptionHandler(VoteIdeaUseCase.ParticipantNotEligibleException.class)
 	public ProblemDetail handleParticipantNotEligible(VoteIdeaUseCase.ParticipantNotEligibleException ex) {
 		ProblemDetail p = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);

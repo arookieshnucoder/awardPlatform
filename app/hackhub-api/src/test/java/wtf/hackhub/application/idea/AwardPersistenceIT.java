@@ -5,6 +5,7 @@ import io.minio.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -29,6 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
 @AutoConfigureMockMvc
+@Import(BdVotingTestClock.class)
 class AwardPersistenceIT extends PostgresIntegrationTest {
 	static final MinIOContainer MINIO = new MinIOContainer("minio/minio:latest");
 	static {

@@ -12,6 +12,8 @@ import wtf.hackhub.infrastructure.persistence.IdeaMutationLock;
 import wtf.hackhub.infrastructure.persistence.auth.ProfileRepository;
 import wtf.hackhub.infrastructure.persistence.hackathon.HackathonRepository;
 import wtf.hackhub.infrastructure.persistence.idea.*;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -24,8 +26,9 @@ class VoteIdeaUseCaseTest {
 	VotingParticipantRepository roster = mock(VotingParticipantRepository.class);
 	IdeaMutationLock lock = mock(IdeaMutationLock.class);
 	HackathonRepository campaigns = mock(HackathonRepository.class);
+	Clock clock = mock(Clock.class);
 	VoteIdeaUseCase useCase = new VoteIdeaUseCase(ideas, votes, profiles,
-			new NomineeDirectory(profiles, roster, mock(NominationApprovalDirectory.class)), lock, new LegacyVotingRules(campaigns, 4, 5));
+			new NomineeDirectory(profiles, roster, mock(NominationApprovalDirectory.class)), lock, new LegacyVotingRules(campaigns, 4, 5), clock);
 	UUID voter, award = UUID.randomUUID();
 	Map<UUID, Idea> nominations = new HashMap<>();
 	Map<UUID, Profile> people = new HashMap<>();
@@ -51,6 +54,7 @@ class VoteIdeaUseCaseTest {
 	}
 	@BeforeEach
 	void setup() {
+		when(clock.instant()).thenReturn(Instant.parse("2026-12-11T15:59:59.999Z"));
 		voter = person("alice.wang", "BD/DPA-SRE3");
 		when(ideas.findById(any())).thenAnswer(c -> Optional.ofNullable(nominations.get(c.getArgument(0))));
 		when(profiles.findByIdForUpdate(any())).thenAnswer(c -> Optional.ofNullable(people.get(c.getArgument(0))));
@@ -74,6 +78,46 @@ class VoteIdeaUseCaseTest {
 		}).when(votes).delete(any());
 		when(votes.countByIdeaId(any())).thenAnswer(c -> ballot.containsKey(c.getArgument(0)) ? 1L : 0L);
 	}
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void bd_cutoff_blocks_all_ballot_changes_even_for_admins(boolean admin) {
+		if (admin) ReflectionTestUtils.setField(people.get(voter), "role", Profile.Role.ADMIN);
+		when(campaigns.findDigitalPioneerCampaignId()).thenReturn(Optional.of(award));
+		UUID existing = nomination("BD/BA-AP", "Customer Values");
+		UUID other = teamNomination("Customer Values");
+		useCase.submit(award, List.of(existing), voter);
+		when(clock.instant()).thenReturn(Instant.parse("2026-12-11T16:00:00Z"));
+		when(votes.findBallotCampaignIds(voter)).thenReturn(List.of(award));
+		clearInvocations(votes);
+
+		var closed = VoteIdeaUseCase.VotingClosedException.class;
+		assertThatThrownBy(() -> useCase.execute(existing, voter)).isInstanceOf(closed);
+		assertThatThrownBy(() -> useCase.execute(other, voter)).isInstanceOf(closed);
+		assertThatThrownBy(() -> useCase.submit(award, List.of(existing, other), voter)).isInstanceOf(closed);
+		assertThatThrownBy(() -> useCase.submit(List.of(other), voter)).isInstanceOf(closed);
+		assertThatThrownBy(() -> useCase.deleteRecord(award, existing, voter)).isInstanceOf(closed);
+		assertThatThrownBy(() -> useCase.deleteRecord(existing, voter)).isInstanceOf(closed);
+		assertThatThrownBy(() -> useCase.clearTrack(award, voter, "Customer Values")).isInstanceOf(closed);
+		assertThatThrownBy(() -> useCase.clearAll(award, voter)).isInstanceOf(closed);
+		assertThatThrownBy(() -> useCase.clearAll(voter)).isInstanceOf(closed);
+		assertThatThrownBy(() -> useCase.deleteRecord(UUID.randomUUID(), existing, voter)).isInstanceOf(IllegalArgumentException.class);
+		verify(votes, never()).save(any());
+		verify(votes, never()).delete(any());
+		verify(votes, never()).deleteAll(anyIterable());
+		assertThat(ballot).containsOnlyKeys(existing);
+	}
+
+	@Test
+	void other_campaigns_remain_writable_after_bd_closes() {
+		when(clock.instant()).thenReturn(Instant.parse("2026-12-14T03:00:00Z"));
+		when(campaigns.findDigitalPioneerCampaignId()).thenReturn(Optional.of(UUID.randomUUID()));
+		UUID target = nomination("BD/BA-AP", "Customer Values");
+		useCase.submit(award, List.of(target), voter);
+		assertThat(ballot).containsOnlyKeys(target);
+		useCase.deleteRecord(target, voter);
+		assertThat(ballot).isEmpty();
+	}
+
 	@Test
 	void org_code_does_not_allow_non_roster_participants_or_managers_to_vote() {
 		UUID outsider = person("outside.employee", null);

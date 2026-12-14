@@ -12,6 +12,9 @@ import wtf.hackhub.infrastructure.persistence.auth.ProfileRepository;
 import wtf.hackhub.infrastructure.persistence.idea.IdeaRepository;
 import wtf.hackhub.infrastructure.persistence.idea.IdeaVoteRepository;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,6 +26,8 @@ import java.util.UUID;
  */
 @Service
 public class VoteIdeaUseCase {
+	private static final Instant BD_VOTING_CLOSES_AT = OffsetDateTime.parse("2026-12-12T00:00:00+08:00").toInstant();
+	private final Clock clock;
 	private final IdeaMutationLock mutationLock;
 	private final LegacyVotingRules votingRules;
 
@@ -34,16 +39,26 @@ public class VoteIdeaUseCase {
 
 	public VoteIdeaUseCase(IdeaRepository ideaRepository, IdeaVoteRepository voteRepository,
 			ProfileRepository profileRepository, NomineeDirectory directory, IdeaMutationLock mutationLock,
-			LegacyVotingRules votingRules) {
+			LegacyVotingRules votingRules, Clock clock) {
 		this.ideaRepository = ideaRepository;
 		this.mutationLock = mutationLock;
 		this.voteRepository = voteRepository;
 		this.profileRepository = profileRepository;
 		this.directory = directory;
 		this.votingRules = votingRules;
+		this.clock = clock;
 	}
 
 	public record Result(boolean voted, long voteCount) {
+	}
+
+	// All ballot writes, including withdrawals by administrators, share the same cutoff.
+	private LegacyVotingRules.Rules requireVotingOpen(UUID campaign) {
+		var rules = votingRules.current().forAward(campaign);
+		if (rules.digitalPioneer() && !clock.instant().isBefore(BD_VOTING_CLOSES_AT)) {
+			throw new VotingClosedException();
+		}
+		return rules;
 	}
 
 	@Transactional
@@ -55,8 +70,8 @@ public class VoteIdeaUseCase {
 				.orElseThrow(() -> new ParticipantNotEligibleException(userId));
 		requireRosterMembership(voterProfile);
 
+		var rules = requireVotingOpen(idea.getHackathonId());
 		Optional<IdeaVote> existing = voteRepository.findByIdeaIdAndUserId(ideaId, userId);
-		var rules = votingRules.current().forAward(idea.getHackathonId());
 
 		if (existing.isPresent()) {
 			requireParticipant(voterProfile);
@@ -119,7 +134,7 @@ public class VoteIdeaUseCase {
 		var ideas = ids.stream().map(this::findIdea).toList();
 		UUID expected = campaign == null ? ideas.getFirst().getHackathonId() : campaign;
 		for (var idea : ideas) requireCampaign(expected, idea);
-		var rules = votingRules.current().forAward(expected);
+		var rules = requireVotingOpen(expected);
 		for (var idea : ideas) {
 			if (voteRepository.findByIdeaIdAndUserId(idea.getId(), userId).isEmpty()) {
 				idea.requireApprovalPublished();
@@ -147,8 +162,14 @@ public class VoteIdeaUseCase {
 	@Transactional
 	public void deleteRecord(UUID campaign, UUID ideaId, UUID userId) {
 		mutationLock.acquire(ideaId);
-		if (campaign != null) requireCampaign(campaign, findIdea(ideaId));
+		Idea idea = ideaRepository.findById(ideaId).orElse(null);
+		if (idea == null) {
+			if (campaign == null) return;
+			throw new IdeaNotFoundException(ideaId);
+		}
+		if (campaign != null) requireCampaign(campaign, idea);
 		profileRepository.findByIdForUpdate(userId).orElseThrow(() -> new ParticipantNotEligibleException(userId));
+		requireVotingOpen(idea.getHackathonId());
 		voteRepository.findByIdeaIdAndUserId(ideaId, userId).ifPresent(voteRepository::delete);
 	}
 
@@ -161,6 +182,7 @@ public class VoteIdeaUseCase {
 		if (category == null || category.isBlank())
 			throw new IllegalArgumentException("An award category is required");
 		profileRepository.findByIdForUpdate(userId).orElseThrow(() -> new ParticipantNotEligibleException(userId));
+		requireVotingOpen(hackathonId);
 		var selected = voteRepository
 				.findAllByUserIdAndHackathonId(userId,
 						hackathonId)
@@ -190,6 +212,7 @@ public class VoteIdeaUseCase {
 			if (ballots.size() != 1) throw new IllegalArgumentException("Specify which award's votes to clear.");
 			campaign = ballots.getFirst();
 		}
+		requireVotingOpen(campaign);
 		voteRepository.deleteAll(voteRepository.findAllByUserIdAndHackathonId(userId, campaign));
 	}
 
@@ -252,6 +275,12 @@ public class VoteIdeaUseCase {
 	public static class ProjectDepartmentUnknownException extends RuntimeException {
 		public ProjectDepartmentUnknownException(UUID ideaId) {
 			super("Project owner is not uniquely matched to the BD participant roster: " + ideaId);
+		}
+	}
+
+	public static class VotingClosedException extends RuntimeException {
+		public VotingClosedException() {
+			super("The voting period has ended.");
 		}
 	}
 
