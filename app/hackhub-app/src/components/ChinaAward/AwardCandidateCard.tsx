@@ -13,8 +13,8 @@ function useCandidateDetail({ event, userId }: WorkflowProps, id: string | undef
     queryFn: id ? () => awardWorkflow.detail(event.slug, id) : skipToken, enabled, staleTime: 60_000 })
 }
 
-export function AwardCandidateCard({ candidate, children, onView, ...props }: WorkflowProps & {
-  candidate: Candidate; children: ReactNode; onView: (candidate: Candidate) => void
+export function AwardCandidateCard({ candidate, children, onView, recommendationKey, ...props }: WorkflowProps & {
+  candidate: Candidate; children: ReactNode; onView: (candidate: Candidate) => void; recommendationKey?: string
 }) {
   const { event, userId, locale } = props
   const { id, title, nominationType, trackId, department, voted } = candidate
@@ -23,7 +23,7 @@ export function AwardCandidateCard({ candidate, children, onView, ...props }: Wo
   const fields = event.definition.forms[nominationType] ?? []
   const { ref, entry } = useIntersection<HTMLElement>({ rootMargin: '80px' })
   const [failedPhoto, setFailedPhoto] = useState('')
-  const preview = !!entry?.isIntersecting && fields.some(field => field.type === 'image' || field.type === 'richText')
+  const preview = !!entry?.isIntersecting && (!!recommendationKey || fields.some(field => field.type === 'image' || field.type === 'richText'))
   const key = workflowKey(userId, event.slug)
   const detail = useCandidateDetail(props, id, preview)
   const answers = detail.data?.answers
@@ -34,6 +34,7 @@ export function AwardCandidateCard({ candidate, children, onView, ...props }: Wo
     }
   }
   const summary = firstAnswer('richText')
+  const recommendation = recommendationKey && answers?.[recommendationKey]
   const photoId = firstAnswer('image')
   const photo = useQuery({ queryKey: [...key, 'file', photoId], queryFn: () => awardWorkflow.fileUrl(event.slug, photoId!),
     enabled: !!photoId && preview, staleTime: 240_000, gcTime: 0, retry: false })
@@ -56,6 +57,9 @@ export function AwardCandidateCard({ candidate, children, onView, ...props }: Wo
     </div>
     <div className="candidate-summary" tabIndex={summary ? 0 : undefined} role={summary ? 'region' : undefined}
       aria-label={summary ? (zh ? '提名摘要' : 'Nomination summary') : undefined}>{summary}</div>
+    {typeof recommendation === 'string' && recommendation.trim() && (
+      <span className="candidate-recommendation">{recommendation.trim()}</span>
+    )}
     <button type="button" className="candidate-view" aria-haspopup="dialog" onClick={() => onView(candidate)}>
       <IconEye size={17} aria-hidden />{zh ? '查看详情' : 'View details'}
     </button>

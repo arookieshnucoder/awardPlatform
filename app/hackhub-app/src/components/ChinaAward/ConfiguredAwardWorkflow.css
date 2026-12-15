@@ -98,6 +98,19 @@
   overflow-wrap: anywhere;
 }
 .china-award .candidate-summary:focus-visible { outline: 2px solid var(--candidate-accent); outline-offset: 3px; }
+.china-award .candidate-recommendation {
+  align-self: flex-start;
+  max-inline-size: 100%;
+  padding: .2rem .65rem;
+  border: 1px solid #aa72be;
+  border-radius: 1rem;
+  background: #fbf4ff;
+  color: #713188;
+  font-size: .8125rem;
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .china-award .candidate-view {
   display: inline-flex; align-items: center; align-self: flex-start; gap: .45rem;
   padding: .4rem .75rem; border: 1px solid var(--candidate-accent); border-radius: 6px;

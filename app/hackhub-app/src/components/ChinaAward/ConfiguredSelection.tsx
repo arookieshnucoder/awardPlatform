@@ -32,6 +32,10 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
   const results = section === 'results'
   const scoredResults = event.definition.scoringEnabled !== false
   const browse = !scoring && !results
+  const recommendationKey = section === 'browse' ? event.definition.forms[kind]?.find(field =>
+    field.type === 'text' && (!field.ownerOnly || event.owner)
+    && (field.key === 'recommendation' || field.label.trim().toLowerCase() === 'one-sentence recommendation')
+  )?.key : undefined
   const candidates = useQuery({ queryKey: [...key, onlyMine ? 'votes' : 'candidates'], enabled: browse,
     queryFn: () => onlyMine ? awardWorkflow.myVotes(event.slug) : awardWorkflow.candidates(event.slug) })
   const sheets = useQuery({ queryKey: [...key, 'evaluations'], enabled: scoring, queryFn: () => awardWorkflow.evaluations(event.slug) })
@@ -142,7 +146,8 @@ export function ConfiguredSelection({ section, ...props }: Props & { section: st
       const limit = voteLimit
       const used = usage.get(poolKey(candidate)) ?? 0
       const allowed = access.canVote && limit != null && (candidate.voted ? canWithdraw(candidate.nominationType) : used < limit)
-      return <AwardCandidateCard key={candidate.id} {...props} candidate={candidate} onView={setViewedCandidate}>
+      return <AwardCandidateCard key={candidate.id} {...props} candidate={candidate} onView={setViewedCandidate}
+        recommendationKey={recommendationKey}>
         {access.canVote && limit != null && <p>{zh ? '该票池已用 ' : 'Votes used in this pool: '}{used} / {limit}</p>}
         {access.canVote && <button type="button" className="secondary" aria-pressed={candidate.voted} disabled={!allowed || vote.isPending}
           onClick={() => changeVote(candidate)}>{candidate.voted

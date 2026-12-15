@@ -763,7 +763,7 @@ it('opens only the selected nomination in a dialog and requests its attachment o
   expect(api.vote).not.toHaveBeenCalled()
 })
 
-it('previews the visible candidate using the image and summary configured for its nomination type', async () => {
+function observeCandidate() {
   let showCard: () => void = () => { throw new Error('The card has no visibility observer') }
   vi.stubGlobal('IntersectionObserver', class {
     constructor(callback: IntersectionObserverCallback) {
@@ -772,28 +772,78 @@ it('previews the visible candidate using the image and summary configured for it
     observe() {}
     disconnect() {}
   })
+  return () => act(() => showCard())
+}
+
+it('previews the visible candidate using the image and summary configured for its nomination type', async () => {
+  const showCard = observeCandidate()
   try {
     const pilot: AwardEvent = { ...event, definition: { ...event.definition, nominationType: 'individual',
       forms: { individual: [
         { key: 'portrait', type: 'image', label: 'Portrait', required: false },
         { key: 'impact', type: 'richText', label: 'Impact statement', required: false },
+        { key: 'recommendation', type: 'text', label: 'One-sentence Recommendation', required: false },
       ] } } }
     api.candidates.mockResolvedValue([{ ...candidate, nominationType: 'individual', voted: true }])
-    api.detail.mockResolvedValue({ ...nomination, nominationType: 'individual', answers: { portrait: 'photo-1', impact: 'Reduced rework on two lines.' } })
+    api.detail.mockResolvedValue({ ...nomination, nominationType: 'individual', answers: {
+      portrait: 'photo-1', impact: 'Reduced rework on two lines.', recommendation: '  主动靠前服务  ',
+    } })
     api.fileUrl.mockResolvedValue({ url: '/signed-photo' })
     open('browse', pilot)
     const card = await screen.findByRole('article')
     expect(within(card).getByText('Quality', { selector: '.candidate-track' })).toBeVisible()
     expect(within(card).getByText('Voted', { selector: '.candidate-voted' })).toBeVisible()
     expect(api.detail).not.toHaveBeenCalled()
-    act(() => showCard())
+    showCard()
     const summary = await within(card).findByRole('region', { name: 'Nomination summary' })
     expect(summary).toHaveTextContent('Reduced rework on two lines.')
     expect(summary).toHaveAttribute('tabindex', '0')
+    const tag = within(card).getByText('主动靠前服务', { selector: 'span' })
+    expect(summary.nextElementSibling).toBe(tag)
+    expect(tag.nextElementSibling).toBe(within(card).getByRole('button', { name: 'View details' }))
+    fireEvent.click(tag)
+    expect(api.vote).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(api.detail).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(card.querySelector('img')).toHaveAttribute('src', '/signed-photo'))
     expect(api.fileUrl).toHaveBeenCalledWith(event.slug, 'photo-1')
     fireEvent.error(card.querySelector('img')!)
     expect(card.querySelector('img')).toBeNull()
+  } finally { vi.unstubAllGlobals() }
+})
+
+it('loads a visible text-only recommendation and hides empty or owner-only answers on vote cards', async () => {
+  const showCard = observeCandidate()
+  try {
+    const pilot: AwardEvent = { ...event, owner: false, definition: { ...event.definition,
+      forms: { team: [{ key: 'field_1', type: 'text', label: 'One-sentence Recommendation', required: false }] } } }
+    api.candidates.mockResolvedValue([candidate])
+    api.detail.mockResolvedValue({ ...nomination, answers: { field_1: 'Better tools for everyone' } })
+    const view = open('browse', pilot)
+    const card = await screen.findByRole('article')
+    expect(api.detail).not.toHaveBeenCalled()
+    showCard()
+    expect(await within(card).findByText('Better tools for everyone')).toBeVisible()
+    view.unmount()
+
+    api.myVotes.mockResolvedValue([{ ...candidate, voted: true }])
+    const records = open('records', pilot)
+    await screen.findByRole('article')
+    showCard()
+    expect(api.detail).toHaveBeenCalledTimes(1)
+    records.unmount()
+
+    api.detail.mockResolvedValue({ ...nomination, answers: { field_1: '  ', recommendation: 'Private note', impact: 'Summary' } })
+    open('browse', { ...pilot, definition: { ...pilot.definition, forms: { team: [
+      { key: 'recommendation', type: 'text', label: 'One-sentence Recommendation', required: false, ownerOnly: true },
+      ...pilot.definition.forms.team!,
+      { key: 'impact', type: 'richText', label: 'Impact', required: true },
+    ] } } })
+    const second = await screen.findByRole('article')
+    showCard()
+    expect(await within(second).findByText('Summary')).toBeVisible()
+    expect(second.querySelector('.candidate-recommendation')).toBeNull()
+    expect(second).not.toHaveTextContent('Private note')
   } finally { vi.unstubAllGlobals() }
 })
 
