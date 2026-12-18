@@ -5,6 +5,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
+import wtf.hackhub.application.judging.SubmitJudgeScoreUseCase;
 import wtf.hackhub.domain.Idea;
 import wtf.hackhub.domain.IdeaScore;
 import wtf.hackhub.domain.VotingCriteria;
@@ -19,6 +21,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -30,6 +34,8 @@ class ScoreIdeaUseCaseTest {
 	IdeaRepository ideaRepository;
 	@Mock
 	VotingCriteriaRepository criteriaRepository;
+	@Mock
+	SubmitJudgeScoreUseCase judging;
 	@InjectMocks
 	ScoreIdeaUseCase useCase;
 
@@ -44,6 +50,17 @@ class ScoreIdeaUseCaseTest {
 
 	static VotingCriteria criteria(UUID hackathonId) {
 		return new VotingCriteria(hackathonId, "Quality", null, 50, 1);
+	}
+
+	@Test
+	void checks_bd_restrictions_before_writing_a_legacy_score() {
+		var idea = idea();
+		when(ideaRepository.findById(IDEA_ID)).thenReturn(Optional.of(idea));
+		doThrow(new AccessDeniedException("BD scoring restricted")).when(judging).checkBdScoringRestrictions(idea, USER_ID);
+
+		assertThatThrownBy(() -> useCase.execute(IDEA_ID, USER_ID, CRITERIA_ID, 8))
+				.isInstanceOf(AccessDeniedException.class);
+		verifyNoInteractions(scoreRepository);
 	}
 
 	@Test

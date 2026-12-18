@@ -2,6 +2,7 @@ package wtf.hackhub.infrastructure.security;
 
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
+import wtf.hackhub.application.idea.NominationApprovalDirectory;
 import wtf.hackhub.domain.OrganizationMember;
 import wtf.hackhub.infrastructure.persistence.hackathon.HackathonRepository;
 import wtf.hackhub.infrastructure.persistence.judging.HackathonJudgeRepository;
@@ -15,11 +16,11 @@ public class HackathonSecurityService {
 	private final HackathonRepository hackathonRepository;
 	private final OrganizationMemberRepository memberRepository;
 	private final HackathonJudgeRepository judgeRepository;
-	private final wtf.hackhub.application.idea.NominationApprovalDirectory approvalDirectory;
+	private final NominationApprovalDirectory approvalDirectory;
 
 	public HackathonSecurityService(HackathonRepository hackathonRepository,
 			OrganizationMemberRepository memberRepository, HackathonJudgeRepository judgeRepository,
-			wtf.hackhub.application.idea.NominationApprovalDirectory approvalDirectory) {
+			NominationApprovalDirectory approvalDirectory) {
 		this.approvalDirectory = approvalDirectory;
 		this.hackathonRepository = hackathonRepository;
 		this.memberRepository = memberRepository;
@@ -68,8 +69,12 @@ public class HackathonSecurityService {
 	 */
 	public boolean isJudgeOrOrgManager(UUID hackathonId, Authentication auth) {
 		UUID userId = (UUID) auth.getPrincipal();
-		if (judgeRepository.existsByHackathonIdAndUserId(hackathonId, userId)
-				|| approvalDirectory.reviewerKey(userId).isPresent()) {
+		var hodKey = approvalDirectory.reviewerKey(userId);
+		if (NominationApprovalDirectory.isBdScoringSuspended(hodKey)
+				&& hackathonRepository.findDigitalPioneerCampaignId().filter(hackathonId::equals).isPresent()) {
+			return false;
+		}
+		if (judgeRepository.existsByHackathonIdAndUserId(hackathonId, userId) || hodKey.isPresent()) {
 			return true;
 		}
 		return hackathonRepository.findById(hackathonId).map(h -> {

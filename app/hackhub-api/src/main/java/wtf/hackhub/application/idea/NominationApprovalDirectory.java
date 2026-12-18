@@ -96,6 +96,12 @@ public class NominationApprovalDirectory {
 		return verifiedEmail(profileId).map(email -> VINOD_VERIFIED_EMAIL.equals(email) ? VINOD_APPROVAL_KEY : email)
 				.filter(this::isRosterHead);
 	}
+
+	/** Temporary BD scoring exception. Keep the roster identity intact for nomination and approval. */
+	public static boolean isBdScoringSuspended(Optional<String> reviewerKey) {
+		return reviewerKey.filter(VINOD_APPROVAL_KEY::equals).isPresent();
+	}
+
 	/**
 	 * 按提名审批专用的邮箱映射解析 HoD 身份。
 	 *

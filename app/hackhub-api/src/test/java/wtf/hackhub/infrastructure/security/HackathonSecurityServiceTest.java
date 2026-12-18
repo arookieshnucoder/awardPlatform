@@ -119,6 +119,19 @@ class HackathonSecurityServiceTest {
 	// ── isJudgeOrOrgManager ───────────────────────────────────────────────────
 
 	@Test
+	void bd_scoring_suspension_blocks_the_judge_route_without_removing_award_access() {
+		var vinod = UUID.randomUUID();
+		var bd = UUID.randomUUID();
+		when(approvalDirectory.reviewerKey(vinod)).thenReturn(Optional.of("vio2kor@bosch.com"));
+		when(hackathonRepository.findDigitalPioneerCampaignId()).thenReturn(Optional.of(bd));
+		when(hackathonRepository.findById(bd)).thenReturn(Optional.of(hackathon(UUID.randomUUID(), UUID.randomUUID())));
+
+		assertThat(service.isJudgeOrOrgManager(bd, auth(vinod))).isFalse();
+		assertThat(service.canView(bd, auth(vinod))).isTrue();
+		assertThat(service.isJudgeOrOrgManager(UUID.randomUUID(), auth(vinod))).isTrue();
+	}
+
+	@Test
 	void judge_returns_true_when_assigned_judge() {
 		UUID userId = UUID.randomUUID();
 		UUID hackathonId = UUID.randomUUID();

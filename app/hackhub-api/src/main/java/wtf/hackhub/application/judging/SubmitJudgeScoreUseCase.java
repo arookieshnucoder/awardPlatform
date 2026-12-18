@@ -16,10 +16,9 @@ import wtf.hackhub.infrastructure.persistence.judging.JudgeScoreRepository;
 
 import java.util.HashSet;
 import java.util.List;
-import java.util.UUID;
-import java.util.Set;
 import java.util.Optional;
-import wtf.hackhub.application.idea.SubmitIdeaUseCase;
+import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -50,23 +49,31 @@ public class SubmitJudgeScoreUseCase {
 		this.criteriaRepository = criteriaRepository;
 	}
 
-	private record Reviewer(boolean committeeMember, Optional<String> hodKey) {
-		boolean canScore() {
-			return committeeMember || hodKey.isPresent();
+	private record Reviewer(boolean committeeMember, Optional<String> hodKey, boolean digitalPioneer) {
+		boolean suspended() {
+			return digitalPioneer && NominationApprovalDirectory.isBdScoringSuspended(hodKey);
 		}
-		boolean canScoreBdNomination(UUID userId, Idea idea) {
-			if (committeeMember && userId.equals(idea.getCreatedBy())) return false;
-			return hodKey.filter(key -> key.equalsIgnoreCase(idea.getApprovalHeadKey())).isEmpty()
-					|| SubmitIdeaUseCase.isTeamNomination(idea);
+
+		boolean canScore() {
+			return !suspended() && (committeeMember || hodKey.isPresent());
+		}
+
+		boolean excludedFrom(UUID userId, Idea idea) {
+			return suspended() || (digitalPioneer && committeeMember && userId.equals(idea.getCreatedBy()));
 		}
 	}
 
 	private Reviewer reviewer(UUID award, UUID userId) {
-		return new Reviewer(judgeRepository.existsByHackathonIdAndUserId(award, userId), approvalDirectory.reviewerKey(userId));
+		boolean committee = judgeRepository.existsByHackathonIdAndUserId(award, userId);
+		var hodKey = approvalDirectory.reviewerKey(userId);
+		boolean bd = hackathonRepository.findDigitalPioneerCampaignId().filter(award::equals).isPresent();
+		return new Reviewer(committee, hodKey, bd);
 	}
 
-	private boolean isDigitalPioneer(UUID hackathonId) {
-		return hackathonRepository.findDigitalPioneerCampaignId().filter(hackathonId::equals).isPresent();
+	/** Apply the same BD exclusions to the legacy per-idea score endpoint without granting judge access. */
+	public void checkBdScoringRestrictions(Idea idea, UUID userId) {
+		if (reviewer(idea.getHackathonId(), userId).excludedFrom(userId, idea))
+			throw new AccessDeniedException("You cannot score this Digital Pioneer nomination.");
 	}
 
 	/**
@@ -93,12 +100,12 @@ public class SubmitJudgeScoreUseCase {
 	public List<UUID> eligibleNominations(UUID hackathonId, UUID userId) {
 		var reviewer = reviewer(hackathonId, userId);
 		if (!reviewer.canScore()) return List.of();
-		boolean bd = isDigitalPioneer(hackathonId);
+		boolean bd = reviewer.digitalPioneer();
 		var qualified = bd ? shortlist.qualifiedIds(hackathonId) : Set.<UUID>of();
 		if (bd && qualified.isEmpty()) return List.of();
 		boolean awardRubric = currentCriteria(hackathonId).stream().anyMatch(DigitalPioneerCriteria::official);
 		return ideaRepository.findAllByHackathonId(hackathonId).stream().filter(Idea::isApprovalPublished)
-				.filter(idea -> !bd || qualified.contains(idea.getId()) && reviewer.canScoreBdNomination(userId, idea))
+				.filter(idea -> !bd || qualified.contains(idea.getId()) && !reviewer.excludedFrom(userId, idea))
 				.filter(idea -> isOpenForScoring(idea, awardRubric)).map(Idea::getId).toList();
 	}
 
@@ -239,8 +246,8 @@ public class SubmitJudgeScoreUseCase {
 			throw new IllegalArgumentException("Case belongs to another award");
 		if (!isOpenForScoring(idea, criteria.stream().anyMatch(DigitalPioneerCriteria::official)))
 			throw new NotAJudgeException(judgeId, hackathonId);
-		if (submitting && isDigitalPioneer(hackathonId)) {
-			if (!reviewer.canScoreBdNomination(judgeId, idea))
+		if (submitting && reviewer.digitalPioneer()) {
+			if (reviewer.excludedFrom(judgeId, idea))
 				throw new AccessDeniedException("You cannot score this Digital Pioneer nomination.");
 			if (!shortlist.contains(hackathonId, ideaId))
 				throw new AccessDeniedException("This nomination has not been shortlisted for scoring.");

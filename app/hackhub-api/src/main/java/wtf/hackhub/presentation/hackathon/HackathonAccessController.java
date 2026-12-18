@@ -5,6 +5,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
+import wtf.hackhub.application.idea.NominationApprovalDirectory;
 import wtf.hackhub.infrastructure.security.HackathonSecurityService;
 import wtf.hackhub.infrastructure.persistence.judging.HackathonJudgeRepository;
 
@@ -19,11 +20,11 @@ import java.util.List;
 public class HackathonAccessController {
 	private final HackathonSecurityService security;
 	private final HackathonJudgeRepository judges;
-	private final wtf.hackhub.application.idea.NominationApprovalDirectory directory;
+	private final NominationApprovalDirectory directory;
 	private final wtf.hackhub.infrastructure.persistence.hackathon.HackathonRepository campaigns;
 
 	public HackathonAccessController(HackathonSecurityService security, HackathonJudgeRepository judges,
-			wtf.hackhub.application.idea.NominationApprovalDirectory directory,
+			NominationApprovalDirectory directory,
 			wtf.hackhub.infrastructure.persistence.hackathon.HackathonRepository campaigns) {
 		this.directory = directory;
 		this.campaigns = campaigns;
@@ -39,8 +40,13 @@ public class HackathonAccessController {
 	 */
 	@GetMapping("/api/v1/profiles/me/judge-assignments")
 	public List<UUID> getAssignments(@AuthenticationPrincipal UUID userId) {
-		if (directory.reviewerKey(userId).isPresent()) return campaigns.findAll().stream().map(h -> h.getId()).toList();
-		return judges.findAllByUserId(userId).stream().map(judge -> judge.getHackathonId()).toList();
+		var hodKey = directory.reviewerKey(userId);
+		if (hodKey.isEmpty())
+			return judges.findAllByUserId(userId).stream().map(judge -> judge.getHackathonId()).toList();
+
+		UUID excluded = NominationApprovalDirectory.isBdScoringSuspended(hodKey)
+				? campaigns.findDigitalPioneerCampaignId().orElse(null) : null;
+		return campaigns.findAll().stream().map(h -> h.getId()).filter(id -> !id.equals(excluded)).toList();
 	}
 
 	/**

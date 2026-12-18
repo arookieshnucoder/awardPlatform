@@ -173,8 +173,10 @@ export function Leaderboard({ hackathonId: propHackathonId, scoring = false }: L
         <h1 className="dp-section-title">{isDigitalPioneer ? (voteRanking ? 'Vote Ranking' : 'Scoring Ranking') : 'Committee Ranking'}</h1><Text className="dp-section-copy" mt="md" c="white">{isDigitalPioneer
           ? (voteRanking ? 'Ranked by associate votes. Team nominations rank within each track. Individual nominations share one ranking.' : 'Shortlisted nominations rank by average weighted score. Equal scores share a rank. Unscored nominations have no rank.')
           : 'Rankings use the average weighted score from completed evaluations for each award category. Equal totals share a rank. Associate votes do not affect committee totals.'}</Text></div>
-      {isDigitalPioneer && <Button component={Link} to={`/hackathons/${hackathonId}/${voteRanking ? 'scoring-ranking' : 'leaderboard'}`} variant="light">{voteRanking ? 'Scoring Ranking' : 'Vote Ranking'}</Button>}
-      <Button variant="light" color="grape" leftSection={<IconDownload size={17} />} disabled={!rows.length || Boolean(error)} onClick={() => downloadCsv(exportRows, voteRanking)}>Export CSV</Button>
+      <Group justify="flex-end" ml={isDigitalPioneer ? 'auto' : undefined} gap="clamp(0.75rem, 3vw, 2rem)">
+        {isDigitalPioneer && <Button component={Link} to={`/hackathons/${hackathonId}/${voteRanking ? 'scoring-ranking' : 'leaderboard'}`} variant="light">{voteRanking ? 'Scoring Ranking' : 'Vote Ranking'}</Button>}
+        <Button variant="light" color="grape" leftSection={<IconDownload size={17} />} disabled={!rows.length || Boolean(error)} onClick={() => downloadCsv(exportRows, voteRanking)}>Export CSV</Button>
+      </Group>
     </Group>
     <Button.Group className="dp-type-switch" aria-label="Ranking nomination type">
       {(['team', 'individual'] as const).map((option) => <Button key={option} radius="xl"

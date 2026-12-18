@@ -398,6 +398,8 @@ class JudgingUseCasesTest {
 				.isInstanceOf(AccessDeniedException.class);
 		assertThatThrownBy(() -> submitScore.submitEvaluation(award, ownId, judge, List.of(), ""))
 				.isInstanceOf(AccessDeniedException.class);
+		assertThatThrownBy(() -> submitScore.checkBdScoringRestrictions(own, judge))
+				.isInstanceOf(AccessDeniedException.class);
 		verifyNoInteractions(scoreRepository);
 	}
 
@@ -457,7 +459,7 @@ class JudgingUseCasesTest {
 
 	@ParameterizedTest
 	@ValueSource(booleans = {false, true})
-	void bd_hod_conflict_applies_only_to_assigned_individual_even_when_also_on_committee(boolean committee) {
+	void bd_hod_can_score_assigned_individual_and_team_even_when_also_on_committee(boolean committee) {
 		var award = UUID.randomUUID();
 		var hod = UUID.randomUUID();
 		var individual = pendingNomination(award, false);
@@ -474,16 +476,50 @@ class JudgingUseCasesTest {
 		when(approvalDirectory.reviewerKey(hod)).thenReturn(Optional.of("owner-hod@example.test"));
 		when(ideaRepository.findAllByHackathonId(award)).thenReturn(List.of(individual, team));
 		when(shortlist.qualifiedIds(award)).thenReturn(java.util.Set.of(individual.getId(), team.getId()));
-		assertThat(submitScore.eligibleNominations(award, hod)).containsExactly(team.getId());
-		assertThatThrownBy(() -> submitScore.execute(award, individual.getId(), hod, null, 8, null))
-				.isInstanceOf(AccessDeniedException.class);
-		assertThatThrownBy(() -> submitScore.submitEvaluation(award, individual.getId(), hod, List.of(), null))
-				.isInstanceOf(AccessDeniedException.class);
+		assertThat(submitScore.eligibleNominations(award, hod)).containsExactly(individual.getId(), team.getId());
 		assertThatThrownBy(() -> submitScore.execute(award, team.getId(), hod, null, 8, null))
 				.isInstanceOf(AccessDeniedException.class).hasMessageContaining("shortlisted");
+		when(shortlist.contains(award, individual.getId())).thenReturn(true);
 		when(shortlist.contains(award, team.getId())).thenReturn(true);
 		when(scoreRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+		assertThat(submitScore.execute(award, individual.getId(), hod, null, 8, null).getScore()).isEqualTo(8);
 		assertThat(submitScore.execute(award, team.getId(), hod, null, 8, null).getScore()).isEqualTo(8);
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void bd_scoring_suspension_overrides_committee_membership_for_all_writes(boolean committee) {
+		var award = UUID.randomUUID();
+		var vinod = UUID.randomUUID();
+		var idea = UUID.randomUUID();
+		when(hackathonRepository.findDigitalPioneerCampaignId()).thenReturn(Optional.of(award));
+		when(approvalDirectory.reviewerKey(vinod)).thenReturn(Optional.of("vio2kor@bosch.com"));
+		when(judgeRepository.existsByHackathonIdAndUserId(award, vinod)).thenReturn(committee);
+
+		assertThat(submitScore.eligibleNominations(award, vinod)).isEmpty();
+		assertThatThrownBy(() -> submitScore.execute(award, idea, vinod, null, 8, null))
+				.isInstanceOf(SubmitJudgeScoreUseCase.NotAJudgeException.class);
+		assertThatThrownBy(() -> submitScore.submitEvaluation(award, idea, vinod, List.of(), null))
+				.isInstanceOf(SubmitJudgeScoreUseCase.NotAJudgeException.class);
+		assertThatThrownBy(() -> submitScore.deleteEvaluation(award, idea, vinod))
+				.isInstanceOf(SubmitJudgeScoreUseCase.NotAJudgeException.class);
+		assertThatThrownBy(() -> submitScore.checkBdScoringRestrictions(pendingNomination(award, false), vinod))
+				.isInstanceOf(AccessDeniedException.class);
+		verifyNoInteractions(mutationLock, scoreRepository);
+	}
+
+	@Test
+	void bd_scoring_suspension_does_not_change_scoring_for_another_campaign() {
+		var award = UUID.randomUUID();
+		var vinod = UUID.randomUUID();
+		var idea = pendingNomination(award, false);
+		idea.decideApproval("approved", null, "HoD");
+		ReflectionTestUtils.setField(idea, "id", UUID.randomUUID());
+		when(hackathonRepository.findDigitalPioneerCampaignId()).thenReturn(Optional.of(UUID.randomUUID()));
+		when(approvalDirectory.reviewerKey(vinod)).thenReturn(Optional.of("vio2kor@bosch.com"));
+		when(ideaRepository.findAllByHackathonId(award)).thenReturn(List.of(idea));
+
+		assertThat(submitScore.eligibleNominations(award, vinod)).containsExactly(idea.getId());
 	}
 
 	@Test

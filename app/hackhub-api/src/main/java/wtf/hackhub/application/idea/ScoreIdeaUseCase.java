@@ -2,6 +2,7 @@ package wtf.hackhub.application.idea;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import wtf.hackhub.application.judging.SubmitJudgeScoreUseCase;
 import wtf.hackhub.domain.Idea;
 import wtf.hackhub.domain.IdeaScore;
 import wtf.hackhub.domain.VotingCriteria;
@@ -22,12 +23,14 @@ public class ScoreIdeaUseCase {
 	private final IdeaScoreRepository scoreRepository;
 	private final IdeaRepository ideaRepository;
 	private final VotingCriteriaRepository criteriaRepository;
+	private final SubmitJudgeScoreUseCase judging;
 
 	public ScoreIdeaUseCase(IdeaScoreRepository scoreRepository, IdeaRepository ideaRepository,
-			VotingCriteriaRepository criteriaRepository) {
+			VotingCriteriaRepository criteriaRepository, SubmitJudgeScoreUseCase judging) {
 		this.scoreRepository = scoreRepository;
 		this.ideaRepository = ideaRepository;
 		this.criteriaRepository = criteriaRepository;
+		this.judging = judging;
 	}
 
 	/**
@@ -44,6 +47,7 @@ public class ScoreIdeaUseCase {
 		Idea idea = ideaRepository.findById(ideaId)
 				.orElseThrow(() -> new VoteIdeaUseCase.IdeaNotFoundException(ideaId));
 		idea.requireApprovalPublished();
+		judging.checkBdScoringRestrictions(idea, userId);
 
 		var rubric = criteriaRepository.findAllByHackathonIdOrderByDisplayOrder(idea.getHackathonId());
 		if (rubric.stream().anyMatch(c -> c.getWeight() == 70 && c.getName().toLowerCase(Locale.ROOT).contains("behavior"))

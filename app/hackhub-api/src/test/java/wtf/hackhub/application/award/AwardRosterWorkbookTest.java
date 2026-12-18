@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import wtf.hackhub.application.idea.NominationApprovalDirectory;
@@ -93,7 +94,23 @@ class AwardRosterWorkbookTest {
 		var path = Path.of("../data/BDCN EE List_11162026.xlsx");
 		assumeTrue(Files.isRegularFile(path), "Reference workbook is supplied separately from the API.");
 		try (var input = Files.newInputStream(path)) {
-			var people = AwardRosterWorkbook.read(new MockMultipartFile("roster", input));
+			var source = new MockMultipartFile("roster", input);
+			// The full workbook also has disciplinary-manager columns used by configured events.
+			var configured = AwardRosterWorkbook.read(source);
+			assertThat(configured.stream().filter(AwardRosterWorkbook.Person::employee).count()).isEqualTo(557);
+			assertThat(configured.stream().filter(AwardRosterWorkbook.Person::hod).count()).isEqualTo(60);
+
+			// Compare BD to its Nominating HoD column using the original four-column format.
+			var bdRows = AwardRosterWorkbook.read(source, sheet -> {
+				var rows = new ArrayList<String[]>();
+				for (var row : sheet) {
+					if (row.getRowNum() == 0) continue;
+					rows.add(new String[]{AwardRosterWorkbook.value(row, 1), AwardRosterWorkbook.value(row, 3),
+							AwardRosterWorkbook.value(row, 4), AwardRosterWorkbook.value(row, 7)});
+				}
+				return rows.toArray(String[][]::new);
+			});
+			var people = AwardRosterWorkbook.read(workbook(bdRows));
 			assertThat(people.stream().filter(AwardRosterWorkbook.Person::employee).count()).isEqualTo(557);
 			assertThat(people.stream().filter(AwardRosterWorkbook.Person::hod).count()).isEqualTo(14);
 			assertThat(people.stream().filter(AwardRosterWorkbook.Person::self).count()).isEqualTo(1);
