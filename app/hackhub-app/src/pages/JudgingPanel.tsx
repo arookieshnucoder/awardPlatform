@@ -30,6 +30,7 @@ import {
 import {
   IconAlertCircle,
   IconArrowLeft,
+  IconBook2,
   IconChevronDown,
   IconChevronUp,
   IconClipboardCheck,
@@ -78,6 +79,55 @@ function getScoreTone(score: number): string {
   if (score >= 7) return 'green'
   if (score >= 5) return 'yellow'
   return 'red'
+}
+
+const scoringGuide = [
+  {
+    range: '9–10', max: 10, label: 'Benchmark',
+    description: 'Perfect alignment with award criteria. Actions are highly breakthrough, demonstrating initiative beyond core duties to fill gaps or lead transformation.',
+  },
+  {
+    range: '7–8', max: 8, label: 'Strong',
+    description: 'Meets the fundamental requirements. Performs well within the defined scope without overstepping or underperforming.',
+  },
+  {
+    range: '5–6', max: 6, label: 'Marginal',
+    description: "Contains vague descriptions with a lack of concrete actions, or shows weak relevance to the award's purpose.",
+  },
+  {
+    range: '≤ 4', max: 4, label: 'Non-compliant',
+    description: 'Demonstrates low relevance to the award, or merely lists routine daily tasks.',
+  },
+]
+
+function ScoringGuide() {
+  return (
+    <Popover position="bottom-end" width="clamp(360px, 28vw, 432px)" shadow="md" radius="md" trapFocus returnFocus
+      middlewares={{ size: { padding: 12 }, shift: { padding: 12 } }}>
+      <Popover.Target>
+        <Button type="button" size="compact-sm" variant="light" color="blue" c="blue.9" radius="xl"
+          leftSection={<IconBook2 size={16} aria-hidden />}>
+          Scoring guide
+        </Button>
+      </Popover.Target>
+      <Popover.Dropdown p="md" style={{ overflowY: 'auto' }}>
+        <Stack gap="sm">
+          {scoringGuide.map(({ range, max, label, description }) => (
+            <Group key={range} align="flex-start" wrap="nowrap" gap="sm">
+              <Badge color={getScoreTone(max)} variant="light" size="lg" w={62}
+                style={{ flexShrink: 0, color: 'color-mix(in srgb, var(--badge-color) 60%, black)' }}>
+                {range}
+              </Badge>
+              <Box>
+                <Text fw={700} size="sm">{label}</Text>
+                <Text size="sm" c="dark.5" lh={1.4}>{description}</Text>
+              </Box>
+            </Group>
+          ))}
+        </Stack>
+      </Popover.Dropdown>
+    </Popover>
+  )
 }
 
 function isImageAttachment(attachment: ProjectAttachment): boolean {
@@ -253,7 +303,10 @@ function IdeaJudgingCard({
 
         <Grid.Col span={{ base: 12, lg: 8 }}>
           <Stack gap="xl">
-            <Title order={3}>Score the Evidence</Title>
+            <Group justify="space-between" gap="xs" pr={onCollapse ? { lg: 32 } : undefined}>
+              <Title order={3}>Score the Evidence</Title>
+              {digitalPioneer && <ScoringGuide />}
+            </Group>
 
             {criteria.map((criterion, index) => {
               const score = scores[criterion.id] ?? ''

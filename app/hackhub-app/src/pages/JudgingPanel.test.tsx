@@ -17,7 +17,7 @@ vi.mock('../contexts/LanguageContext', () => ({ useLanguage: () => ({ language: 
 
 const mocks = vi.hoisted(() => ({
   user: { id: 'judge-1', role: 'participant' }, hod: false,
-  coreMembers: '', searchMembers: vi.fn(),
+  coreMembers: '', searchMembers: vi.fn(), digitalPioneer: true,
   getCriteria: vi.fn(), applyAwardTemplate: vi.fn(),
   getJudges: vi.fn(), getMyScores: vi.fn(), getEligibleNominations: vi.fn(), submitEvaluation: vi.fn(), notify: vi.fn(),
 }))
@@ -27,7 +27,7 @@ vi.mock('@mantine/notifications', () => ({ notifications: { show: mocks.notify }
 vi.mock('../services/judgingService', () => ({ JudgingService: mocks }))
 vi.mock('../services/teamMemberService', () => ({ TeamMemberService: { search: mocks.searchMembers } }))
 vi.mock('../services/votingService', () => ({ VotingService: { getCriteria: mocks.getCriteria, applyAwardTemplate: mocks.applyAwardTemplate } }))
-vi.mock('../services/hackathonService', () => ({ HackathonService: { getHackathon: async () => ({ votingRules: { digitalPioneer: true } }) } }))
+vi.mock('../services/hackathonService', () => ({ HackathonService: { getHackathon: async () => ({ votingRules: { digitalPioneer: mocks.digitalPioneer } }) } }))
 vi.mock('../services/ideaService', () => ({ IdeaService: { getIdeas: vi.fn(async () => ({ content: [
   { id: 'case-1', title: 'Customer value case', description: 'Executive Summary\nMeasured impact', category: 'Customer Values', tags: [], status: 'submitted',
     projectAttachments: [{ type: 'nomination', name: 'Example nominee', nomineeOrgCode: 'BD/DEV-ONE' },
@@ -48,6 +48,7 @@ function show(location = '/hackathons/award-1/judge?type=individual') {
 
 beforeEach(() => {
   vi.clearAllMocks(); mocks.hod = false
+  mocks.digitalPioneer = true
   mocks.coreMembers = 'Example team;Member One;Member Two;Member One'
   mocks.searchMembers.mockResolvedValue([])
   mocks.getCriteria.mockResolvedValue([{ id: 'behavior', name: 'DPA track criterion 1', weight: 40 }, { id: 'impact', name: 'DPA track criterion 2', weight: 30 }, { id: 'growth', name: 'DPA track criterion 3', weight: 30 }])
@@ -56,6 +57,32 @@ beforeEach(() => {
   mocks.getMyScores.mockResolvedValue([])
   mocks.getEligibleNominations.mockResolvedValue(['case-1', 'case-2', 'case-3'])
   mocks.submitEvaluation.mockResolvedValue([])
+})
+
+it('opens one scoring guide per BD nomination without changing or submitting a rating', async () => {
+  const user = userEvent.setup()
+  show()
+  const guides = await screen.findAllByRole('button', { name: 'Scoring guide' })
+  expect(guides).toHaveLength(2)
+  const impact = screen.getByRole('combobox', { name: /Customer Impact score/ })
+  await user.selectOptions(impact, '8')
+  await user.click(guides[0])
+  const guide = screen.getByRole('dialog', { name: 'Scoring guide' })
+  expect(guides[1]).toHaveAttribute('aria-expanded', 'false')
+  for (const label of ['9–10', 'Benchmark', '7–8', 'Strong', '5–6', 'Marginal', '≤ 4', 'Non-compliant']) {
+    expect(within(guide).getByText(label)).toBeVisible()
+  }
+  await user.click(guides[0])
+  expect(guide).not.toBeInTheDocument()
+  expect(impact).toHaveValue('8')
+  expect(mocks.submitEvaluation).not.toHaveBeenCalled()
+})
+
+it('keeps the BD scoring guide off other judging panels', async () => {
+  mocks.digitalPioneer = false
+  show()
+  expect((await screen.findAllByText('Score the Evidence')).length).toBeGreaterThan(0)
+  expect(screen.queryByRole('button', { name: 'Scoring guide' })).not.toBeInTheDocument()
 })
 
 it('submits all three dropdown scores and collapses the saved rating until reopened', async () => {
